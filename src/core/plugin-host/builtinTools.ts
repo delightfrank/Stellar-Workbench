@@ -256,4 +256,105 @@ export function registerBuiltinPluginTools(
       return `已结束进程 PID ${pid}${port ? `（端口 ${port}）` : ''}`;
     },
   });
+
+  pluginActionBus.register({
+    toolId: 'clipboard.search',
+    pluginId: 'com.stellar.clipboard',
+    pluginName: '剪贴板历史',
+    description: '搜索剪贴板历史记录（可指定关键词，不传则返回最近 6 条）',
+    risk: 'safe',
+    paramsHint: '{"keyword": "关键词"}',
+    execute: async (args) => {
+      const kw = String(args.keyword ?? '').trim().toLowerCase();
+      const history =
+        (await tauriBridge.pluginStorageGet<Array<{ id: string; text: string; pinned: boolean }>>(
+          'com.stellar.clipboard',
+          'history',
+        )) ?? [];
+      const matched = (kw ? history.filter((e) => e.text.toLowerCase().includes(kw)) : history).slice(
+        0,
+        6,
+      );
+      if (matched.length === 0) {
+        return kw ? `剪贴板历史中未找到包含「${kw}」的记录` : '当前剪贴板历史为空';
+      }
+      return matched
+        .map((e, idx) => {
+          const singleLine = e.text.replace(/\s+/g, ' ').trim();
+          const preview = singleLine.length > 80 ? `${singleLine.slice(0, 80)}…` : singleLine;
+          return `${idx + 1}. ${e.pinned ? '📌 ' : ''}${preview}`;
+        })
+        .join('\n');
+    },
+  });
+
+  pluginActionBus.register({
+    toolId: 'script.run',
+    pluginId: 'com.stellar.script-deck',
+    pluginName: '一键指令 & 脚本面板',
+    description: '按名称匹配并运行脚本面板中的预设命令',
+    risk: 'confirm',
+    paramsHint: '{"name": "刷新 DNS"}',
+    execute: async (args) => {
+      const targetName = String(args.name ?? '').trim().toLowerCase();
+      if (!targetName) return '请指定要运行的脚本名称';
+      const wid = getActiveWidgetIdByPlugin('com.stellar.script-deck');
+      const saved =
+        (await tauriBridge.pluginStorageGet<
+          Array<{ id: string; name: string; command: string; cwd: string; detach: boolean }>
+        >(`scripts_${wid || 'default'}`, 'list')) ?? [];
+      const defaults = [
+        { id: 's1', name: '刷新 DNS', command: 'ipconfig /flushdns', cwd: '', detach: false },
+        { id: 's2', name: '本机局域网 IP', command: 'ipconfig | findstr IPv4', cwd: '', detach: false },
+        {
+          id: 's3',
+          name: '在线串口设备',
+          command: 'Get-CimInstance Win32_SerialPort | Select DeviceID,Description',
+          cwd: '',
+          detach: false,
+        },
+      ];
+      const pool = saved.length > 0 ? saved : defaults;
+      const item = pool.find((s) => s.name.toLowerCase().includes(targetName));
+      if (!item) return `未在脚本面板中找到名称包含「${targetName}」的脚本`;
+      const res = await tauriBridge.runCustomScript(item.command, item.cwd || null, item.detach);
+      const out = (res.stdout || res.stderr || '').trim();
+      return `[${item.name}] exit=${res.exitCode} (${res.durationMs}ms)${out ? `\n${out}` : ''}`;
+    },
+  });
+
+  pluginActionBus.register({
+    toolId: 'recent.search',
+    pluginId: 'com.stellar.recent-radar',
+    pluginName: '最近文件雷达',
+    description: '检索最近修改或访问的文件（可按关键词与今日/文档/压缩包过滤）',
+    risk: 'safe',
+    paramsHint: '{"keyword": "周报", "filter": "today|doc|archive"}',
+    execute: async (args) => {
+      const kw = String(args.keyword ?? '').trim().toLowerCase();
+      const filter = String(args.filter ?? 'all');
+      const files = await tauriBridge.getRecentFiles(25);
+      const startOfDay = new Date().setHours(0, 0, 0, 0);
+      const matched = files
+        .filter((f) => {
+          if (filter === 'today' && f.modifiedMs < startOfDay) return false;
+          if (filter === 'doc' && f.category !== 'doc') return false;
+          if (
+            filter === 'archive' &&
+            !['zip', 'rar', '7z', 'tar', 'gz'].includes(f.extension.toLowerCase())
+          ) {
+            return false;
+          }
+          if (kw && !f.name.toLowerCase().includes(kw) && !f.path.toLowerCase().includes(kw)) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 8);
+      if (matched.length === 0) {
+        return kw ? `最近文件中未找到包含「${kw}」的项目` : '暂无符合条件的最近文件';
+      }
+      return matched.map((f, idx) => `${idx + 1}. ${f.name} (${f.path})`).join('\n');
+    },
+  });
 }

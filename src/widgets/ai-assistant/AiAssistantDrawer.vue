@@ -293,6 +293,12 @@ onMounted(async () => {
       <button type="button" class="skill-chip" @click="sendPrompt('切换原生桌面图标')">
         👁 桌面图标
       </button>
+      <button type="button" class="skill-chip" @click="sendPrompt('查看剪贴板')">
+        📋 查剪贴板
+      </button>
+      <button type="button" class="skill-chip" @click="sendPrompt('查看最近文件')">
+        🕒 最近文件
+      </button>
     </div>
 
     <div ref="listRef" class="ai-messages">
@@ -541,12 +547,16 @@ onMounted(async () => {
 }
 
 .exec-badge {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(65, 195, 125, 0.18);
-  border: 1px solid rgba(65, 195, 125, 0.4);
-  color: #a8f5c9;
+  font-size: 11.5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(65, 195, 125, 0.16);
+  border: 1px solid rgba(65, 195, 125, 0.35);
+  color: #b8f7d4;
+  white-space: pre-wrap;
+  line-height: 1.45;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .confirm-card {

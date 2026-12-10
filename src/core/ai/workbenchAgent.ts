@@ -87,13 +87,99 @@ const WIDGET_ALIASES: Array<[string[], string]> = [
   [['每日', '日报', '脉冲'], 'com.stellar.daily-pulse'],
 ];
 
-export function parseLocalWorkbenchCommand(
+function parseSingleLocalCommand(
   input: string,
   ctx: WorkbenchAgentContext,
 ): { reply: string; actions: WorkbenchAction[] } | null {
   const raw = input.trim();
   if (!raw) return null;
   const q = normalize(raw);
+
+  // 0a. 组合场景：进入专注模式
+  if (/^(?:进入|开启|打开)专注模式$/.test(q)) {
+    return {
+      reply: '已为你开启专注模式：启动 25 分钟番茄钟并切换原生桌面图标。',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: '开启 25 分钟番茄钟',
+          toolId: 'pomodoro.start',
+          pluginId: 'com.stellar.pomodoro',
+          pluginName: '番茄专注钟',
+          args: { minutes: 25 },
+        },
+        {
+          type: 'toggle_native_icons',
+          risk: 'safe',
+          summary: '切换原生桌面图标显示',
+        },
+      ],
+    };
+  }
+
+  // 0b. 剪贴板检索
+  const clipMatch = raw.match(/^(?:搜(?:索)?|查(?:找)?|看)?剪贴板[：:\s]*(.*)$/);
+  if (clipMatch) {
+    const keyword = (clipMatch[1] ?? '').trim();
+    return {
+      reply: keyword ? `正在剪贴板历史中搜索「${keyword}」：` : '最近剪贴板记录：',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: keyword ? `搜索剪贴板「${keyword}」` : '查看剪贴板历史',
+          toolId: 'clipboard.search',
+          pluginId: 'com.stellar.clipboard',
+          pluginName: '剪贴板历史',
+          args: keyword ? { keyword } : {},
+        },
+      ],
+    };
+  }
+
+  // 0c. 运行脚本（需确认）
+  const scriptMatch = raw.match(/^(?:运行|执行)脚本[：:\s]*(.+)$/);
+  if (scriptMatch?.[1]) {
+    const name = scriptMatch[1].trim();
+    return {
+      reply: `已准备好运行脚本「${name}」，请确认是否执行。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'confirm',
+          summary: `运行脚本「${name}」`,
+          toolId: 'script.run',
+          pluginId: 'com.stellar.script-deck',
+          pluginName: '一键指令 & 脚本面板',
+          args: { name },
+        },
+      ],
+    };
+  }
+
+  // 0d. 最近文件检索
+  const recentMatch = raw.match(
+    /^(?:查看|找|搜)?(?:最近(?:文件|文档)|今天改了什么文件)[：:\s]*(.*)$/,
+  );
+  if (recentMatch) {
+    const keyword = (recentMatch[1] ?? '').trim();
+    const filter = raw.includes('今天') ? 'today' : raw.includes('文档') ? 'doc' : 'all';
+    return {
+      reply: keyword ? `正在最近文件中查找「${keyword}」：` : '近期修改的文件：',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: keyword ? `查找最近文件「${keyword}」` : '查看最近文件',
+          toolId: 'recent.search',
+          pluginId: 'com.stellar.recent-radar',
+          pluginName: '最近文件雷达',
+          args: { keyword, filter },
+        },
+      ],
+    };
+  }
 
   // 0. 插件能力本地直达（便签 / 月历 / 番茄钟 / 分屏置顶 / 端口透视）
   const addTodoMatch = raw.match(/^(?:记一条待办|加待办|添加待办|提醒我)[：:\s]*(.+)$/);
@@ -515,6 +601,39 @@ export function parseLocalWorkbenchCommand(
   }
 
   return null;
+}
+
+export function parseLocalWorkbenchCommand(
+  input: string,
+  ctx: WorkbenchAgentContext,
+): { reply: string; actions: WorkbenchAction[] } | null {
+  const raw = input.trim();
+  if (!raw) return null;
+
+  const clauses = raw
+    .split(/[，,]?\s*(?:然后|并且|同时|并|再)\s*|[;；]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (clauses.length > 1) {
+    const combinedActions: WorkbenchAction[] = [];
+    const replies: string[] = [];
+    for (const clause of clauses) {
+      const res = parseSingleLocalCommand(clause, ctx);
+      if (res) {
+        combinedActions.push(...res.actions);
+        replies.push(res.reply);
+      }
+    }
+    if (combinedActions.length > 0) {
+      return {
+        reply: replies.join('\n'),
+        actions: combinedActions,
+      };
+    }
+  }
+
+  return parseSingleLocalCommand(raw, ctx);
 }
 
 export function buildAgentSystemPrompt(ctx: WorkbenchAgentContext): string {

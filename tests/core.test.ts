@@ -581,3 +581,37 @@ test('parseLocalWorkbenchCommand and parseAgentResponse support 5 built-in plugi
   assert.equal(extParsed.actions.length, 1);
   assert.equal(extParsed.actions[0].risk, 'confirm');
 });
+
+
+test('parseLocalWorkbenchCommand supports clipboard, script, recent files, focus mode, and chaining', () => {
+  const ctx = makeAgentCtx();
+
+  const clipRes = parseLocalWorkbenchCommand('搜索剪贴板 token', ctx);
+  assert.ok(clipRes);
+  assert.equal(clipRes.actions[0].type, 'invoke_plugin_tool');
+  assert.equal((clipRes.actions[0] as { toolId: string }).toolId, 'clipboard.search');
+  assert.equal(clipRes.actions[0].risk, 'safe');
+
+  const scriptRes = parseLocalWorkbenchCommand('运行脚本 刷新 DNS', ctx);
+  assert.ok(scriptRes);
+  assert.equal((scriptRes.actions[0] as { toolId: string }).toolId, 'script.run');
+  assert.equal(scriptRes.actions[0].risk, 'confirm');
+
+  const recentRes = parseLocalWorkbenchCommand('今天改了什么文件', ctx);
+  assert.ok(recentRes);
+  assert.equal((recentRes.actions[0] as { toolId: string }).toolId, 'recent.search');
+
+  const focusRes = parseLocalWorkbenchCommand('进入专注模式', ctx);
+  assert.ok(focusRes);
+  assert.equal(focusRes.actions.length, 2);
+
+  const chainRes = parseLocalWorkbenchCommand(
+    '切换到开发星域，然后开启25分钟番茄钟，同时隐藏桌面图标',
+    ctx,
+  );
+  assert.ok(chainRes);
+  assert.equal(chainRes.actions.length, 3);
+  assert.equal(chainRes.actions[0].type, 'switch_workspace');
+  assert.equal(chainRes.actions[1].type, 'invoke_plugin_tool');
+  assert.equal(chainRes.actions[2].type, 'toggle_native_icons');
+});

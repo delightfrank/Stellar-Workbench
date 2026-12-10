@@ -105,11 +105,19 @@ pub fn ensure_sample_external_plugin() {
   "offlineCapable": true,
   "description": "plugins/ 热插拔外部插件示例：支持自定义目标日倒数与本地持久化。",
   "defaultSize": { "w": 4, "h": 3 },
-  "permissions": ["storage:local"]
+  "permissions": ["storage:local"],
+  "agentTools": [
+    {
+      "name": "set_target",
+      "description": "设置星历倒数日目标标题与日期",
+      "risk": "safe",
+      "paramsHint": "{\"title\":\"新年星历\",\"date\":\"2027-01-01\"}"
+    }
+  ]
 }"#;
 
     let script = r#"export async function mount(container, sdk) {
-  const saved = (await sdk.storage.get('target')) || { title: '新年星历', date: '2027-01-01' };
+  let saved = (await sdk.storage.get('target')) || { title: '新年星历', date: '2027-01-01' };
 
   const render = () => {
     const diffMs = new Date(saved.date).setHours(0,0,0,0) - new Date().setHours(0,0,0,0);
@@ -123,6 +131,16 @@ pub fn ensure_sample_external_plugin() {
       </div>
     `;
   };
+
+  sdk.registerAgentTool?.('set_target', async (args) => {
+    saved = {
+      title: String(args.title || saved.title),
+      date: String(args.date || saved.date),
+    };
+    await sdk.storage.set('target', saved);
+    render();
+    return `已更新倒数日：${saved.title} (${saved.date})`;
+  });
 
   render();
 }
