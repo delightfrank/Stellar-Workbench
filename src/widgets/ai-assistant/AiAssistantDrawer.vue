@@ -252,7 +252,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <aside v-if="open" class="ai-drawer" @click.stop>
+  <Transition name="sw-drawer">
+    <aside v-if="open" class="ai-drawer" @click.stop>
     <header class="ai-header">
       <div class="ai-title">
         <span class="star">✦</span>
@@ -364,7 +365,8 @@ onMounted(async () => {
       />
       <button type="button" class="send-btn" :disabled="loading" @click="sendPrompt()">发送</button>
     </footer>
-  </aside>
+    </aside>
+  </Transition>
 </template>
 
 <style scoped>

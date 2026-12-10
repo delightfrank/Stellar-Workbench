@@ -49,10 +49,39 @@ select {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(180, 206, 255, 0.14);
+  background: transparent;
   border-radius: 999px;
 }
 
+:hover::-webkit-scrollbar-thumb {
+  background: rgba(180, 206, 255, 0.22);
+}
+
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(180, 206, 255, 0.36);
+  background: rgba(180, 206, 255, 0.4);
+}
+
+/* Smooth drawer & modal transitions */
+.sw-drawer-enter-active,
+.sw-drawer-leave-active {
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sw-drawer-enter-from,
+.sw-drawer-leave-to {
+  opacity: 0;
+  transform: translateX(18px);
+}
+
+.sw-modal-enter-active,
+.sw-modal-leave-active {
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sw-modal-enter-from,
+.sw-modal-leave-to {
+  opacity: 0;
+  transform: scale(0.97);
 }

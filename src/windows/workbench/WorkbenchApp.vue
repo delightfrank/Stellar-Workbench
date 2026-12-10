@@ -27,6 +27,7 @@ import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
 import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
+import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
@@ -1368,7 +1369,7 @@ onUnmounted(() => {
             title="打开全局软件与文件极速指挥台 (Ctrl+K / Alt+Space)"
             @click="paletteOpen = true"
           >
-            <span class="brand-star">✦</span>
+            <span class="brand-star"><MinimalIcon name="search" :size="14" /></span>
             <span class="search-placeholder">搜索软件、拼音首字母、文档或文件夹…</span>
             <kbd class="search-kbd">Ctrl K</kbd>
           </button>
@@ -1382,7 +1383,7 @@ onUnmounted(() => {
               title="一键工作流场景"
               @click.stop="workflowOpen = !workflowOpen"
             >
-              ⚡
+              <MinimalIcon name="workflow" :size="14" />
             </button>
             <WorkflowPopover
               :open="workflowOpen"
@@ -1402,7 +1403,7 @@ onUnmounted(() => {
             title="AI 工作台副驾"
             @click.stop="aiOpen = !aiOpen"
           >
-            ✦
+            <MinimalIcon name="sparkle" :size="14" />
           </button>
 
           <button
@@ -1411,7 +1412,7 @@ onUnmounted(() => {
             title="星域组装中心（新建分类盒 / 添加组件与插件）"
             @click.stop="hubOpen = true"
           >
-            ＋
+            <MinimalIcon name="plus" :size="15" />
           </button>
 
           <button
@@ -1420,7 +1421,7 @@ onUnmounted(() => {
             title="一键隐藏工作台（双击空白处也可隐藏，点悬浮球或 Alt+Space 恢复）"
             @click="handleOneClickHide"
           >
-            👁
+            <MinimalIcon name="eye-off" :size="14" />
           </button>
           <button
             class="icon-pill-btn"
@@ -1428,7 +1429,7 @@ onUnmounted(() => {
             title="工作台设置"
             @click="settingsOpen = !settingsOpen"
           >
-            ⚙
+            <MinimalIcon name="settings" :size="14" />
           </button>
         </div>
       </header>
@@ -1594,7 +1595,8 @@ onUnmounted(() => {
       @apply-categorize="handleApplyAiCategorize"
     />
 
-    <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
+    <Transition name="sw-drawer">
+      <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
       <div class="drawer-header">
         <h2>工作台设置</h2>
         <button class="close-btn" type="button" @click="settingsOpen = false">✕</button>
@@ -1913,6 +1915,7 @@ onUnmounted(() => {
         </template>
       </div>
     </aside>
+    </Transition>
 
     <!-- Virtual Alias Modal -->
     <div v-if="aliasModal" class="modal-mask" @click.self="aliasModal = null">
@@ -2089,14 +2092,19 @@ onUnmounted(() => {
 .workspace-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+  backdrop-filter: blur(var(--sw-blur));
 }
 
 .tab-btn {
-  padding: 5px 13px;
+  padding: 4px 12px;
   border-radius: 999px;
-  border: 1px solid var(--sw-border);
-  background: var(--sw-surface);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--sw-text-muted);
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
@@ -2177,7 +2185,12 @@ onUnmounted(() => {
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+  backdrop-filter: blur(var(--sw-blur));
 }
 
 .add-menu-wrap {
@@ -2185,21 +2198,26 @@ onUnmounted(() => {
 }
 
 .icon-pill-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 1px solid var(--sw-border);
-  background: var(--sw-surface);
-  backdrop-filter: blur(var(--sw-blur));
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sw-text-muted);
   cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
 }
 
 .icon-pill-btn:hover,
 .icon-pill-btn.active {
-  border-color: var(--sw-border-strong);
-  background: var(--sw-surface-elevated);
+  background: var(--sw-surface-hover);
+  color: var(--sw-starlight);
+}
+
+.icon-pill-btn:active {
+  transform: scale(0.94);
 }
 
 .add-popover,

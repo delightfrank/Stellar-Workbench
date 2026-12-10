@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import type { GridWidgetPlacement } from '@/core/plugin-host/types';
 
 defineProps<{
@@ -44,7 +45,7 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
           :title="widget.collapsed ? '展开' : '折叠'"
           @click.stop="emit('toggleCollapse', widget.id)"
         >
-          {{ widget.collapsed ? '▾' : '▴' }}
+          <MinimalIcon :name="widget.collapsed ? 'chevron-down' : 'chevron-up'" :size="13" />
         </button>
         <button
           class="icon-btn danger"
@@ -52,7 +53,7 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
           title="移除组件"
           @click.stop="emit('deleteWidget', widget.id)"
         >
-          ✕
+          <MinimalIcon name="close" :size="13" />
         </button>
       </div>
     </header>
@@ -82,6 +83,11 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   border-radius: var(--sw-radius);
   box-shadow: var(--sw-shadow), var(--sw-highlight);
   overflow: hidden;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.widget-shell:hover {
+  border-color: var(--sw-border-strong);
 }
 
 .widget-shell.is-collapsed {
@@ -94,7 +100,6 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   justify-content: space-between;
   min-height: 40px;
   padding: 8px 12px;
-  border-bottom: 1px solid rgba(180, 206, 255, 0.08);
   cursor: grab;
 }
 
@@ -138,8 +143,8 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   display: flex;
   align-items: center;
   gap: 4px;
-  opacity: 0.35;
-  transition: opacity 150ms ease;
+  opacity: 0;
+  transition: opacity 160ms ease;
 }
 
 .widget-shell:hover .widget-actions {
@@ -192,5 +197,11 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   border-right: 2px solid rgba(180, 206, 255, 0.4);
   border-bottom: 2px solid rgba(180, 206, 255, 0.4);
   border-bottom-right-radius: 3px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.widget-shell:hover .resize-handle::after {
+  opacity: 0.65;
 }
 </style>

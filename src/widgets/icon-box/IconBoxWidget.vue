@@ -496,7 +496,6 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   justify-content: space-between;
   min-height: 42px;
   padding: 9px 14px;
-  border-bottom: 1px solid rgba(180, 206, 255, 0.08);
   cursor: grab;
 }
 
@@ -577,8 +576,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   align-items: center;
   gap: 4px;
   cursor: default;
-  opacity: 0.25;
-  transition: opacity 150ms ease;
+  opacity: 0;
+  transition: opacity 160ms ease;
 }
 
 .icon-box:hover .box-actions,
@@ -888,7 +887,16 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border-right: 2px solid rgba(180, 206, 255, 0.4);
   border-bottom: 2px solid rgba(180, 206, 255, 0.4);
   border-bottom-right-radius: 3px;
-  transition: border-color 120ms ease;
+  opacity: 0;
+  transition: opacity 160ms ease, border-color 120ms ease;
+}
+
+.icon-box:hover .resize-handle::after {
+  opacity: 0.65;
+}
+
+.icon-tile:active {
+  transform: scale(0.96);
 }
 
 .resize-handle:hover::after {

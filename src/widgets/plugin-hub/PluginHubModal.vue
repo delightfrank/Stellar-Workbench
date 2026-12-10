@@ -72,7 +72,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="open" class="hub-mask" @click.self="emit('close')">
+  <Transition name="sw-modal">
+    <div v-if="open" class="hub-mask" @click.self="emit('close')">
     <div class="hub-card">
       <header class="hub-header">
         <div>
@@ -190,7 +191,8 @@ onMounted(() => {
         </div>
       </section>
     </div>
-  </div>
+    </div>
+  </Transition>
 </template>
 
 <style scoped>

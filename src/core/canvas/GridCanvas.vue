@@ -350,11 +350,11 @@ onUnmounted(() => {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: 16px 22px 22px;
+  padding: 12px 24px 20px;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   grid-auto-rows: 58px;
-  gap: 16px;
+  gap: 14px;
   overflow-y: auto;
 }
 
