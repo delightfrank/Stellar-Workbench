@@ -15,6 +15,7 @@ import WindowManagerWidget from '@/widgets/window-ctrl/WindowManagerWidget.vue';
 import DropShelfWidget from '@/widgets/drop-shelf/DropShelfWidget.vue';
 import ScriptDeckWidget from '@/widgets/script-deck/ScriptDeckWidget.vue';
 import PortProcessWidget from '@/widgets/port-process/PortProcessWidget.vue';
+import ToolboxLauncherWidget, { type MiniToolId } from '@/widgets/toolbox-launcher/ToolboxLauncherWidget.vue';
 import ExternalPluginWidget from '@/widgets/external-plugin/ExternalPluginWidget.vue';
 import { clampWidgetBounds } from './layoutMath';
 
@@ -52,6 +53,7 @@ const emit = defineEmits<{
   hideItem: [itemPath: string];
   requestRecycle: [item: DesktopItem];
   removeExternal: [itemPath: string];
+  launchTool: [toolId: MiniToolId];
   moveWidget: [widgetId: string, col: number, row: number];
   resizeWidget: [widgetId: string, w: number, h: number];
   dblclickEmpty: [];
@@ -331,6 +333,15 @@ onUnmounted(() => {
           @delete-widget="(id) => emit('deleteBox', id)"
           @start-move="(id, ev) => beginDrag('move', id, ev)"
           @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <ToolboxLauncherWidget
+          v-else-if="widget.pluginId === 'com.stellar.toolbox-launcher'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+          @launch-tool="(toolId) => emit('launchTool', toolId)"
         />
         <ExternalPluginWidget
           v-else

@@ -118,6 +118,12 @@ const devToolboxOpen = ref(false);
 const lanDropOpen = ref(false);
 const lanReceivedFiles = ref<string[]>([]);
 const screenPinOpen = ref(false);
+
+function handleLaunchMiniTool(toolId: 'screen-pin' | 'dev-toolbox' | 'lan-drop'): void {
+  if (toolId === 'screen-pin') screenPinOpen.value = true;
+  else if (toolId === 'dev-toolbox') devToolboxOpen.value = true;
+  else if (toolId === 'lan-drop') lanDropOpen.value = true;
+}
 let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1258,33 +1264,6 @@ onUnmounted(() => {
           </div>
 
           <button
-            class="icon-pill-btn"
-            type="button"
-            title="屏幕贴图截屏"
-            @click.stop="screenPinOpen = true"
-          >
-            ✂
-          </button>
-
-          <button
-            class="icon-pill-btn"
-            type="button"
-            title="离线工程师百宝箱"
-            @click.stop="devToolboxOpen = true"
-          >
-            🧰
-          </button>
-
-          <button
-            class="icon-pill-btn"
-            type="button"
-            title="局域网双向快传"
-            @click.stop="lanDropOpen = true"
-          >
-            📱
-          </button>
-
-          <button
             v-if="config?.aiEnabled !== false"
             class="icon-pill-btn"
             type="button"
@@ -1441,6 +1420,7 @@ onUnmounted(() => {
       @hide-item="(p) => handleHideItems([p])"
       @request-recycle="(item) => (recycleConfirmModal = item)"
       @remove-external="handleRemoveExternal"
+      @launch-tool="handleLaunchMiniTool"
       @move-widget="handleMoveWidget"
       @resize-widget="handleResizeWidget"
       @dblclick-empty="onEmptyDoubleClick"
@@ -1452,6 +1432,7 @@ onUnmounted(() => {
       @create-box="createCategoryBox"
       @open-external="openExternalModal"
       @add-widget="handleAddWidget"
+      @launch-tool="handleLaunchMiniTool"
     />
 
     <CommandPalette
