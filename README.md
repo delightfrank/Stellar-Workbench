@@ -32,6 +32,14 @@ pnpm build
 pnpm tauri dev
 ```
 
+## 打包与分发说明
+
+最终用户**无需**安装 Rust、Node.js 或 VS Build Tools，Windows 10/11 可直接运行。项目支持双形态打包与 GitHub Actions 云端自动构建（[.github/workflows/release.yml](.github/workflows/release.yml)）：
+
+- **NSIS 标准安装器**（当前用户安装模式，约 6~10 MB，缺 WebView2 时采用 `downloadBootstrapper` 轻量在线兜底）。
+- **绿色便携压缩包**（`Stellar-Workbench-portable-x64.zip`）：内置 `portable.flag`，解压后所有配置、图标缓存与插件自动保存在同级 `data/` 目录。
+- **触发云端打包**：在 GitHub Actions 页面手动运行 `Build & Release Windows Artifacts`，或推送语义化版本标签（如 `v0.2.0`）自动生成 GitHub Release 并附带安装包与便携包。
+
 ## 相关文档
 
 - [系统架构设计](docs/architecture.md)
