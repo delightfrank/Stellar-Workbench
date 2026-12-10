@@ -83,43 +83,89 @@ fn clear_desktop_owner(win: &WebviewWindow) {
 fn clear_desktop_owner(_win: &WebviewWindow) {}
 
 #[cfg(windows)]
-fn is_main_obscured_by_foreground(app: &AppHandle, main_win: &WebviewWindow) -> bool {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -> bool {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible,
+        GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+    };
 
-    let fg = unsafe { GetForegroundWindow() };
-    if fg.0.is_null() {
+    let Ok(raw_main) = main_win.hwnd() else {
         return false;
+    };
+    let main_hwnd = HWND(raw_main.0);
+    let orb_hwnd = app
+        .get_webview_window("floating-ball")
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| HWND(h.0));
+
+    struct ScanCtx {
+        main: HWND,
+        orb: Option<HWND>,
+        obscured: bool,
     }
-    if let Ok(raw_main) = main_win.hwnd() {
-        if fg == HWND(raw_main.0) {
-            return false;
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut ScanCtx);
+        if hwnd == ctx.main {
+            // Reached our main workbench window in Z-order; nothing above it obscured it.
+            return BOOL(0);
         }
-    }
-    if let Some(orb) = app.get_webview_window("floating-ball") {
-        if let Ok(raw_orb) = orb.hwnd() {
-            if fg == HWND(raw_orb.0) {
-                return false;
+        if let Some(orb) = ctx.orb {
+            if hwnd == orb {
+                return BOOL(1);
             }
         }
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+            return BOOL(1);
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return BOOL(1);
+        }
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if w < 200 || h < 200 {
+            return BOOL(1);
+        }
+        let mut buf = [0u16; 64];
+        let len = GetClassNameW(hwnd, &mut buf);
+        if len > 0 {
+            let cls = String::from_utf16_lossy(&buf[..len as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "NotifyIconOverflowWindow"
+                    | "TopLevelWindowForOverflowXamlIsland"
+                    | "Windows.UI.Core.CoreWindow"
+            ) {
+                return BOOL(1);
+            }
+        }
+        ctx.obscured = true;
+        BOOL(0)
     }
 
-    let mut buf = [0u16; 64];
-    let len = unsafe { GetClassNameW(fg, &mut buf) };
-    if len > 0 {
-        let cls = String::from_utf16_lossy(&buf[..len as usize]);
-        if matches!(
-            cls.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-        ) {
-            return false;
-        }
+    let mut ctx = ScanCtx {
+        main: main_hwnd,
+        orb: orb_hwnd,
+        obscured: false,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut ScanCtx as isize));
     }
-    true
+    ctx.obscured
 }
 
 #[cfg(not(windows))]
-fn is_main_obscured_by_foreground(_app: &AppHandle, _main_win: &WebviewWindow) -> bool {
+fn is_main_obscured_by_other_window(_app: &AppHandle, _main_win: &WebviewWindow) -> bool {
     false
 }
 
@@ -169,7 +215,7 @@ pub fn apply_initial_window_state(
     }
 
     if let Some(orb_win) = app.get_webview_window("floating-ball") {
-        shield_from_show_desktop(&orb_win);
+        let _ = orb_win.set_always_on_top(true);
         if let Some(m) = orb_win.primary_monitor().ok().flatten() {
             let area = m.work_area();
             let ball_w = orb_win.outer_size().map(|s| s.width as i32).unwrap_or(68);
@@ -310,11 +356,10 @@ pub fn toggle_workbench(
         .ok_or_else(|| "Main window not found".to_string())?;
 
     let is_visible = win.is_visible().unwrap_or(false);
-    let obscured = is_main_obscured_by_foreground(&app, &win);
+    let obscured = is_main_obscured_by_other_window(&app, &win);
 
     if !is_visible {
         fit_main_to_work_area(&win);
-        win.show().map_err(|e| e.to_string())?;
         if let Ok(mut hidden) = state.hidden_by_user.lock() {
             *hidden = false;
         }
@@ -325,6 +370,8 @@ pub fn toggle_workbench(
             if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
                 *restore = true;
             }
+            clear_desktop_owner(&win);
+            win.show().map_err(|e| e.to_string())?;
             let _ = win.set_always_on_top(true);
             let _ = win.set_focus();
             emit_elevation(&app, true, false);
@@ -335,6 +382,8 @@ pub fn toggle_workbench(
             if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
                 *restore = false;
             }
+            shield_from_show_desktop(&win);
+            win.show().map_err(|e| e.to_string())?;
             let _ = win.set_always_on_top(false);
             send_window_to_bottom(&win);
             let _ = win.set_focus();
@@ -367,6 +416,7 @@ pub fn toggle_workbench(
         if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
             *restore = false;
         }
+        clear_desktop_owner(&win);
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
         emit_elevation(&app, true, false);
@@ -396,10 +446,9 @@ pub fn summon_existing_workbench(app: &AppHandle) {
         return;
     };
     let state = app.state::<WorkbenchRuntimeState>();
-    let obscured = is_main_obscured_by_foreground(app, &win);
+    let obscured = is_main_obscured_by_other_window(app, &win);
 
     fit_main_to_work_area(&win);
-    let _ = win.show();
     if let Ok(mut hidden) = state.hidden_by_user.lock() {
         *hidden = false;
     }
@@ -411,6 +460,8 @@ pub fn summon_existing_workbench(app: &AppHandle) {
         if let Ok(mut elevated) = state.elevated.lock() {
             *elevated = true;
         }
+        clear_desktop_owner(&win);
+        let _ = win.show();
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
         emit_elevation(app, true, false);
@@ -418,6 +469,8 @@ pub fn summon_existing_workbench(app: &AppHandle) {
         if let Ok(mut elevated) = state.elevated.lock() {
             *elevated = false;
         }
+        shield_from_show_desktop(&win);
+        let _ = win.show();
         let _ = win.set_always_on_top(false);
         send_window_to_bottom(&win);
         let _ = win.set_focus();

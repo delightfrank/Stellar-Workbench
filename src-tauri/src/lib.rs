@@ -52,6 +52,9 @@ pub fn run() {
                 if label == "main" || label == "floating-ball" {
                     if let Ok(true) = window.is_minimized() {
                         let _ = window.unminimize();
+                        if label == "floating-ball" {
+                            let _ = window.set_always_on_top(true);
+                        }
                     }
                 }
             }

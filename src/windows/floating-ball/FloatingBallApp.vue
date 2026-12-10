@@ -7,7 +7,6 @@ const dockedSide = ref<'left' | 'right'>('right');
 const isIdle = ref(false);
 const isHovered = ref(false);
 
-let lastDragEndTime = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearIdleTimer(): void {
@@ -38,57 +37,73 @@ function onStageLeave(): void {
 }
 
 function onPointerDown(e: MouseEvent): void {
-  if (e.button !== 0 || !isTauriRuntime()) return;
+  if (e.button !== 0) return;
+  isIdle.value = false;
+  clearIdleTimer();
+
   const downX = e.screenX;
   const downY = e.screenY;
+  let didDrag = false;
 
   const cleanup = () => {
     window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', cleanup);
-    window.removeEventListener('blur', cleanup);
+    window.removeEventListener('mouseup', onUp);
+    window.removeEventListener('blur', onBlur);
   };
 
   const onMove = async (moveEv: MouseEvent) => {
     const dist = Math.hypot(moveEv.screenX - downX, moveEv.screenY - downY);
-    if (dist > 5) {
+    if (dist > 6) {
+      didDrag = true;
       cleanup();
-      isIdle.value = false;
-      clearIdleTimer();
-      lastDragEndTime = Date.now();
-      const { getCurrentWindow } = await import('@tauri-apps/api/window');
-      await getCurrentWindow().startDragging();
-      lastDragEndTime = Date.now();
-      dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
+      if (isTauriRuntime()) {
+        const { getCurrentWindow } = await import('@tauri-apps/api/window');
+        await getCurrentWindow().startDragging();
+        dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
+      }
       scheduleIdle();
     }
   };
 
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', cleanup);
-  window.addEventListener('blur', cleanup);
-}
+  const onUp = () => {
+    cleanup();
+    if (!didDrag) {
+      if (menuOpen.value) {
+        menuOpen.value = false;
+      } else {
+        void tauriBridge.toggleWorkbench();
+      }
+    }
+    scheduleIdle();
+  };
 
-async function onOrbClick(): Promise<void> {
-  if (Date.now() - lastDragEndTime < 200) {
-    return;
-  }
-  if (menuOpen.value) {
-    menuOpen.value = false;
-    return;
-  }
-  await tauriBridge.toggleWorkbench();
+  const onBlur = () => {
+    cleanup();
+    scheduleIdle();
+  };
+
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  window.addEventListener('blur', onBlur);
 }
 
 function onContextMenu(e: MouseEvent): void {
   e.preventDefault();
+  isIdle.value = false;
+  clearIdleTimer();
   if (isTauriRuntime()) {
     void tauriBridge.showOrbContextMenu();
+    scheduleIdle();
     return;
   }
   menuOpen.value = !menuOpen.value;
 }
 
-onMounted(() => {
+onMounted(async () => {
+  const cfg = await tauriBridge.loadConfig();
+  if (cfg.orbSide === 'left' || cfg.orbSide === 'right') {
+    dockedSide.value = cfg.orbSide;
+  }
   scheduleIdle();
 });
 
@@ -100,10 +115,6 @@ onUnmounted(() => {
 <template>
   <div
     class="orb-stage"
-    :class="[
-      `dock-${dockedSide}`,
-      { 'is-idle': isIdle && !isHovered && !menuOpen },
-    ]"
     @mouseenter="onStageEnter"
     @mouseleave="onStageLeave"
     @contextmenu="onContextMenu"
@@ -111,9 +122,12 @@ onUnmounted(() => {
     <button
       class="stellar-orb"
       type="button"
+      :class="[
+        `dock-${dockedSide}`,
+        { 'is-idle': isIdle && !isHovered && !menuOpen },
+      ]"
       title="左键显示/隐藏工作台 · 按住自由拖动并贴边 · 右键快捷菜单"
       @mousedown="onPointerDown"
-      @click="onOrbClick"
     >
       <span class="orb-star">✦</span>
     </button>
@@ -136,19 +150,10 @@ onUnmounted(() => {
   height: 68px;
   display: grid;
   place-items: center;
-  background: transparent;
+  /* Non-zero alpha keeps the entire 68x68 hit-test zone clickable in transparent WebView2 */
+  background: rgba(10, 14, 30, 0.012);
   overflow: hidden;
-  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
-}
-
-.orb-stage.is-idle.dock-right {
-  transform: translateX(22px);
-  opacity: 0.38;
-}
-
-.orb-stage.is-idle.dock-left {
-  transform: translateX(-22px);
-  opacity: 0.38;
+  cursor: pointer;
 }
 
 .stellar-orb {
@@ -169,18 +174,28 @@ onUnmounted(() => {
   cursor: pointer;
   display: grid;
   place-items: center;
-  opacity: 0.92;
-  transition: opacity 150ms ease, transform 150ms ease, border-color 150ms ease;
+  opacity: 0.94;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease, border-color 150ms ease;
+}
+
+.stellar-orb.is-idle.dock-right {
+  transform: translateX(14px);
+  opacity: 0.52;
+}
+
+.stellar-orb.is-idle.dock-left {
+  transform: translateX(-14px);
+  opacity: 0.52;
 }
 
 .stellar-orb:hover {
   opacity: 1;
-  transform: scale(1.06);
+  transform: translateX(0) scale(1.06);
   border-color: rgba(210, 228, 255, 0.85);
 }
 
 .stellar-orb:active {
-  transform: scale(0.96);
+  transform: translateX(0) scale(0.96);
 }
 
 .orb-star {
