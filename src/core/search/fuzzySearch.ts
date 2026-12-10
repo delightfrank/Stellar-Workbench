@@ -1,12 +1,5 @@
-import type { DesktopItem } from '@/core/plugin-host/types';
-
-function extractAcronym(text: string): string {
-  return text
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .map((part) => part[0]?.toLowerCase() ?? '')
-    .join('');
-}
+import type { DesktopItem } from '../plugin-host/types.ts';
+import { extractSearchInitials } from './pinyin.ts';
 
 function isSubsequence(needle: string, haystack: string): boolean {
   let i = 0;
@@ -19,26 +12,52 @@ function isSubsequence(needle: string, haystack: string): boolean {
 }
 
 /**
- * Zero-dependency fuzzy matcher for Phase 0.
- * Matches display name, custom alias, filename, and English/word acronyms.
- * Phase 1 will extend this with a compact offline Chinese pinyin-initial lookup table.
+ * Offline fuzzy matcher supporting display name, custom alias,
+ * extension, and Chinese/English search initials.
  */
 export function scoreDesktopItem(item: DesktopItem, rawQuery: string): number {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return 1;
 
-  const candidates = [item.alias ?? '', item.name, item.extension]
-    .map((v) => v.toLowerCase())
-    .filter(Boolean);
+  // Give custom alias a slight tie-breaker boost over raw filename
+  const weightedCandidates: Array<{ text: string; boost: number }> = [];
+  if (item.alias) {
+    weightedCandidates.push({ text: item.alias, boost: 2 });
+  }
+  weightedCandidates.push({ text: item.name, boost: 0 });
+  if (item.extension) {
+    weightedCandidates.push({ text: item.extension, boost: 0 });
+  }
 
   let best = 0;
-  for (const text of candidates) {
-    if (text === q) return 100;
-    if (text.startsWith(q)) best = Math.max(best, 85);
-    else if (text.includes(q)) best = Math.max(best, 70);
-    else if (extractAcronym(text).startsWith(q)) best = Math.max(best, 60);
-    else if (isSubsequence(q, text)) best = Math.max(best, 35);
+  for (const { text, boost } of weightedCandidates) {
+    const lower = text.toLowerCase();
+    if (lower === q) {
+      best = Math.max(best, 100 + boost);
+      continue;
+    }
+    if (lower.startsWith(q)) {
+      best = Math.max(best, 85 + boost);
+      continue;
+    }
+    if (lower.includes(q)) {
+      best = Math.max(best, 70 + boost);
+    }
+
+    const initials = extractSearchInitials(text);
+    if (initials) {
+      if (initials.startsWith(q)) {
+        best = Math.max(best, 65 + boost);
+      } else if (initials.includes(q)) {
+        best = Math.max(best, 55 + boost);
+      }
+    }
+
+    if (best === 0 && isSubsequence(q, lower)) {
+      best = Math.max(best, 35);
+    }
   }
+
   return best;
 }
 

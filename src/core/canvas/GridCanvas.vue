@@ -6,6 +6,7 @@ import IconBoxWidget from '@/widgets/icon-box/IconBoxWidget.vue';
 defineProps<{
   widgets: GridWidgetPlacement[];
   itemsByWidget: Record<string, DesktopItem[]>;
+  newPaths?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -14,6 +15,12 @@ const emit = defineEmits<{
   toggleCollapse: [widgetId: string];
   toggleViewMode: [widgetId: string];
   moveItem: [itemPath: string, targetWidgetId: string];
+  renameBox: [widgetId: string, title: string];
+  deleteBox: [widgetId: string];
+  smartOrganize: [];
+  editAlias: [item: DesktopItem];
+  returnToInbox: [itemPath: string];
+  removeExternal: [itemPath: string];
 }>();
 
 function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
@@ -38,11 +45,18 @@ function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
           v-if="widget.pluginId === 'com.stellar.icon-box'"
           :widget="widget"
           :items="itemsByWidget[widget.id] ?? []"
+          :new-paths="newPaths"
           @launch="(p, admin) => emit('launch', p, admin)"
           @reveal="(p) => emit('reveal', p)"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
           @toggle-view-mode="(id) => emit('toggleViewMode', id)"
           @move-item="(itemPath, targetId) => emit('moveItem', itemPath, targetId)"
+          @rename-box="(id, title) => emit('renameBox', id, title)"
+          @delete-box="(id) => emit('deleteBox', id)"
+          @smart-organize="emit('smartOrganize')"
+          @edit-alias="(item) => emit('editAlias', item)"
+          @return-to-inbox="(p) => emit('returnToInbox', p)"
+          @remove-external="(p) => emit('removeExternal', p)"
         />
       </WidgetErrorBoundary>
     </div>

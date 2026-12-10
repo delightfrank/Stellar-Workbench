@@ -1,16 +1,20 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopItem {
     pub path: String,
     pub name: String,
+    #[serde(default)]
     pub extension: String,
+    #[serde(default)]
     pub source: String,
+    #[serde(default)]
     pub is_dir: bool,
+    #[serde(default)]
     pub modified_ms: u64,
 }
 
@@ -46,6 +50,10 @@ fn desktop_folders() -> Vec<(&'static str, PathBuf)> {
         }
     }
     folders
+}
+
+pub fn desktop_folder_paths() -> Vec<PathBuf> {
+    desktop_folders().into_iter().map(|(_, p)| p).collect()
 }
 
 fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {

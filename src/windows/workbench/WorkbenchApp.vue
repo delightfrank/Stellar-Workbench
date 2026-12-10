@@ -3,7 +3,14 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
 import { filterDesktopItems } from '@/core/search/fuzzySearch';
 import { tauriBridge } from '@/core/tauri-bridge';
+import {
+  applyAutoRouteToInbox,
+  deleteWidgetSafely,
+  mergeDesktopAndExternal,
+  reconcileWorkspaceState,
+} from '@/core/workspace/reconciler';
 import type {
+  AutoRouteRule,
   DataPathsInfo,
   DesktopItem,
   WorkbenchConfig,
@@ -15,11 +22,59 @@ const searchQuery = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const settingsOpen = ref(false);
 const isElevated = ref(false);
+const statusToast = ref<string | null>(null);
 
-const items = ref<DesktopItem[]>([]);
+const scannedItems = ref<DesktopItem[]>([]);
+const iconCache = ref<Record<string, string>>({});
+const newPaths = ref<Set<string>>(new Set());
+
 const config = ref<WorkbenchConfig | null>(null);
 const workspacesData = ref<WorkspacesData | null>(null);
 const dataPaths = ref<DataPathsInfo | null>(null);
+
+// Inline modal: edit virtual alias
+const aliasModal = ref<{ item: DesktopItem; draft: string } | null>(null);
+
+// Inline modal: add external reference
+const externalModal = ref<{
+  open: boolean;
+  path: string;
+  name: string;
+  isDir: boolean;
+  targetBoxId: string;
+}>({
+  open: false,
+  path: '',
+  name: '',
+  isDir: false,
+  targetBoxId: '',
+});
+
+// Inline draft for adding an auto-route rule in settings
+const newRuleDraft = ref<{
+  name: string;
+  extensions: string;
+  keyword: string;
+  onlyDir: boolean;
+  targetBoxId: string;
+}>({
+  name: '',
+  extensions: '',
+  keyword: '',
+  onlyDir: false,
+  targetBoxId: 'box-docs',
+});
+
+let unlistenDesktopChanged: (() => void) | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function showToast(msg: string): void {
+  statusToast.value = msg;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    statusToast.value = null;
+  }, 2600);
+}
 
 const activeWorkspace = computed(() => {
   if (!workspacesData.value) return null;
@@ -30,11 +85,30 @@ const activeWorkspace = computed(() => {
   );
 });
 
+const allCategoryBoxes = computed(() => {
+  if (!workspacesData.value) return [];
+  return workspacesData.value.workspaces.flatMap((ws) =>
+    ws.widgets
+      .filter((w) => !w.isInbox)
+      .map((w) => ({ id: w.id, label: `${ws.name} · ${w.title}` })),
+  );
+});
+
+const mergedItems = computed<DesktopItem[]>(() => {
+  const aliases = workspacesData.value?.itemAliases ?? {};
+  const external = workspacesData.value?.externalEntries ?? [];
+  const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases);
+  return merged.map((item) => ({
+    ...item,
+    iconDataUrl: iconCache.value[item.path] || item.iconDataUrl,
+  }));
+});
+
 const itemsByWidget = computed<Record<string, DesktopItem[]>>(() => {
   const map: Record<string, DesktopItem[]> = {};
   if (!activeWorkspace.value) return map;
 
-  const itemLookup = new Map(items.value.map((i) => [i.path, i]));
+  const itemLookup = new Map(mergedItems.value.map((i) => [i.path, i]));
   const assignedPaths = new Set<string>();
   for (const ws of workspacesData.value?.workspaces ?? []) {
     for (const w of ws.widgets) {
@@ -47,7 +121,7 @@ const itemsByWidget = computed<Record<string, DesktopItem[]>>(() => {
   const query = searchQuery.value.trim();
   for (const widget of activeWorkspace.value.widgets) {
     const rawList = widget.isInbox
-      ? items.value.filter((item) => !assignedPaths.has(item.path))
+      ? mergedItems.value.filter((item) => !assignedPaths.has(item.path))
       : widget.itemPaths
           .map((p) => itemLookup.get(p))
           .filter((v): v is DesktopItem => Boolean(v));
@@ -57,22 +131,67 @@ const itemsByWidget = computed<Record<string, DesktopItem[]>>(() => {
   return map;
 });
 
+async function persistWorkspaces(): Promise<void> {
+  if (workspacesData.value) {
+    await tauriBridge.saveWorkspaces(workspacesData.value);
+  }
+}
+
+async function hydrateIcons(items: DesktopItem[]): Promise<void> {
+  const pending = items
+    .filter((i) => !i.path.startsWith('http://') && !i.path.startsWith('https://'))
+    .filter((i) => !iconCache.value[i.path])
+    .map((i) => ({ path: i.path, modifiedMs: i.modifiedMs }));
+
+  if (pending.length === 0) return;
+  const fetched = await tauriBridge.getItemIcons(pending);
+  if (Object.keys(fetched).length > 0) {
+    iconCache.value = { ...iconCache.value, ...fetched };
+  }
+}
+
 async function refreshDesktopItems(): Promise<void> {
-  items.value = await tauriBridge.scanDesktopItems();
+  scannedItems.value = await tauriBridge.scanDesktopItems();
+
+  if (workspacesData.value && config.value) {
+    const aliases = workspacesData.value.itemAliases ?? {};
+    const external = workspacesData.value.externalEntries ?? [];
+    const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases);
+    const result = reconcileWorkspaceState(workspacesData.value, merged, config.value);
+
+    const prevJson = JSON.stringify(workspacesData.value);
+    const nextJson = JSON.stringify(result.data);
+    workspacesData.value = result.data;
+
+    if (result.newInboxPaths.length > 0) {
+      const nextNew = new Set(newPaths.value);
+      result.newInboxPaths.forEach((p) => nextNew.add(p));
+      newPaths.value = nextNew;
+    }
+
+    if (prevJson !== nextJson) {
+      await persistWorkspaces();
+    }
+
+    if (result.autoRoutedCount > 0) {
+      showToast(`已自动分流 ${result.autoRoutedCount} 个新桌面图标`);
+    }
+  }
+
+  void hydrateIcons(mergedItems.value);
 }
 
 async function handleLaunch(path: string, asAdmin: boolean): Promise<void> {
+  if (newPaths.value.has(path)) {
+    const next = new Set(newPaths.value);
+    next.delete(path);
+    newPaths.value = next;
+  }
   await tauriBridge.launchItem(path, asAdmin);
 }
 
 async function handleReveal(path: string): Promise<void> {
   await tauriBridge.revealInExplorer(path);
-}
-
-async function persistWorkspaces(): Promise<void> {
-  if (workspacesData.value) {
-    await tauriBridge.saveWorkspaces(workspacesData.value);
-  }
 }
 
 async function handleMoveItem(itemPath: string, targetWidgetId: string): Promise<void> {
@@ -88,6 +207,19 @@ async function handleMoveItem(itemPath: string, targetWidgetId: string): Promise
   await persistWorkspaces();
 }
 
+async function handleReturnToInbox(itemPath: string): Promise<void> {
+  if (!workspacesData.value) return;
+  for (const ws of workspacesData.value.workspaces) {
+    for (const widget of ws.widgets) {
+      if (!widget.isInbox) {
+        widget.itemPaths = widget.itemPaths.filter((p) => p !== itemPath);
+      }
+    }
+  }
+  await persistWorkspaces();
+  showToast('已移回星尘收件箱');
+}
+
 async function handleToggleCollapse(widgetId: string): Promise<void> {
   const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
   if (!widget) return;
@@ -99,6 +231,174 @@ async function handleToggleViewMode(widgetId: string): Promise<void> {
   const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
   if (!widget) return;
   widget.viewMode = widget.viewMode === 'list' ? 'grid' : 'list';
+  await persistWorkspaces();
+}
+
+async function handleRenameBox(widgetId: string, title: string): Promise<void> {
+  const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
+  if (!widget || widget.isInbox) return;
+  widget.title = title;
+  await persistWorkspaces();
+}
+
+async function handleDeleteBox(widgetId: string): Promise<void> {
+  if (!workspacesData.value || !activeWorkspace.value) return;
+  workspacesData.value = deleteWidgetSafely(
+    workspacesData.value,
+    activeWorkspace.value.id,
+    widgetId,
+  );
+  await persistWorkspaces();
+  showToast('已移除分类盒，图标已自动回流至星尘收件箱');
+}
+
+async function handleSmartOrganize(): Promise<void> {
+  if (!workspacesData.value || !config.value) return;
+  const { data, movedCount } = applyAutoRouteToInbox(
+    workspacesData.value,
+    mergedItems.value,
+    config.value.autoRouteRules,
+  );
+  workspacesData.value = data;
+  if (movedCount > 0) {
+    await persistWorkspaces();
+    showToast(`已按规则整理 ${movedCount} 个图标`);
+  } else {
+    showToast('当前收件箱暂无匹配规则的图标');
+  }
+}
+
+function openAliasModal(item: DesktopItem): void {
+  aliasModal.value = { item, draft: item.alias ?? item.name };
+}
+
+async function saveAliasModal(): Promise<void> {
+  if (!aliasModal.value || !workspacesData.value) return;
+  const { item, draft } = aliasModal.value;
+  const nextAliases = { ...(workspacesData.value.itemAliases ?? {}) };
+  const trimmed = draft.trim();
+  if (!trimmed || trimmed === item.name) {
+    delete nextAliases[item.path];
+  } else {
+    nextAliases[item.path] = trimmed;
+  }
+  workspacesData.value.itemAliases = nextAliases;
+  aliasModal.value = null;
+  await persistWorkspaces();
+}
+
+function openExternalModal(): void {
+  externalModal.value = {
+    open: true,
+    path: '',
+    name: '',
+    isDir: false,
+    targetBoxId: allCategoryBoxes.value[0]?.id ?? '',
+  };
+}
+
+async function saveExternalModal(): Promise<void> {
+  if (!workspacesData.value) return;
+  const rawPath = externalModal.value.path.trim();
+  if (!rawPath) return;
+
+  const isUrl = rawPath.startsWith('http://') || rawPath.startsWith('https://');
+  const inferredName =
+    externalModal.value.name.trim() ||
+    (isUrl
+      ? rawPath.replace(/^https?:\/\//, '').split('/')[0] || rawPath
+      : rawPath.split(/[\\/]/).filter(Boolean).pop() || rawPath);
+
+  const extMatch = !externalModal.value.isDir && !isUrl ? rawPath.split('.').pop() ?? '' : isUrl ? 'url' : '';
+  const entry: DesktopItem = {
+    path: rawPath,
+    name: inferredName,
+    extension: extMatch === rawPath ? '' : extMatch,
+    source: 'external_ref',
+    isDir: externalModal.value.isDir && !isUrl,
+    modifiedMs: Date.now(),
+  };
+
+  const existing = workspacesData.value.externalEntries ?? [];
+  if (!existing.some((e) => e.path === entry.path)) {
+    workspacesData.value.externalEntries = [...existing, entry];
+  }
+
+  if (externalModal.value.targetBoxId) {
+    const target = workspacesData.value.workspaces
+      .flatMap((ws) => ws.widgets)
+      .find((w) => w.id === externalModal.value.targetBoxId && !w.isInbox);
+    if (target && !target.itemPaths.includes(entry.path)) {
+      target.itemPaths.push(entry.path);
+    }
+  }
+
+  externalModal.value.open = false;
+  await persistWorkspaces();
+  void hydrateIcons([entry]);
+  showToast(`已添加外部入口：${entry.name}`);
+}
+
+async function handleRemoveExternal(itemPath: string): Promise<void> {
+  if (!workspacesData.value) return;
+  workspacesData.value.externalEntries = (workspacesData.value.externalEntries ?? []).filter(
+    (e) => e.path !== itemPath,
+  );
+  for (const ws of workspacesData.value.workspaces) {
+    for (const w of ws.widgets) {
+      w.itemPaths = w.itemPaths.filter((p) => p !== itemPath);
+    }
+  }
+  await persistWorkspaces();
+  showToast('已移除外部入口');
+}
+
+async function createCategoryBox(): Promise<void> {
+  if (!workspacesData.value || !activeWorkspace.value) return;
+  const widgets = activeWorkspace.value.widgets;
+  const maxRow = widgets.reduce((m, w) => Math.max(m, w.row + w.h), 1);
+  const countInLastBand = widgets.filter((w) => w.row === 1).length;
+  const col = countInLastBand < 3 ? countInLastBand * 4 + 1 : 1;
+  const row = countInLastBand < 3 ? 1 : maxRow;
+
+  widgets.push({
+    id: `box-${Date.now()}`,
+    pluginId: 'com.stellar.icon-box',
+    title: `新分类盒 ${widgets.length + 1}`,
+    col,
+    row,
+    w: 4,
+    h: 6,
+    viewMode: 'grid',
+    isInbox: false,
+    itemPaths: [],
+  });
+  await persistWorkspaces();
+}
+
+async function createWorkspacePage(): Promise<void> {
+  if (!workspacesData.value) return;
+  const idx = workspacesData.value.workspaces.length + 1;
+  const newId = `ws-${Date.now()}`;
+  workspacesData.value.workspaces.push({
+    id: newId,
+    name: `星域 ${idx}`,
+    widgets: [
+      {
+        id: `box-${Date.now()}`,
+        pluginId: 'com.stellar.icon-box',
+        title: '快捷分组',
+        col: 1,
+        row: 1,
+        w: 6,
+        h: 6,
+        viewMode: 'grid',
+        isInbox: false,
+        itemPaths: [],
+      },
+    ],
+  });
+  workspacesData.value.activeWorkspaceId = newId;
   await persistWorkspaces();
 }
 
@@ -123,12 +423,72 @@ async function updateConfig(): Promise<void> {
   }
 }
 
+async function toggleAutoStart(): Promise<void> {
+  if (!config.value) return;
+  await tauriBridge.setAutostart(config.value.autoStart);
+  await updateConfig();
+}
+
+async function addAutoRouteRule(): Promise<void> {
+  if (!config.value) return;
+  const name = newRuleDraft.value.name.trim();
+  if (!name || !newRuleDraft.value.targetBoxId) return;
+
+  const exts = newRuleDraft.value.extensions
+    .split(/[,，\s]+/)
+    .map((s) => s.trim().toLowerCase().replace(/^\./, ''))
+    .filter(Boolean);
+  const kw = newRuleDraft.value.keyword.trim();
+  if (!newRuleDraft.value.onlyDir && exts.length === 0 && !kw) return;
+
+  const rule: AutoRouteRule = {
+    id: `rule-${Date.now()}`,
+    name,
+    enabled: true,
+    extensions: exts.length > 0 ? exts : undefined,
+    keyword: kw || undefined,
+    onlyDir: newRuleDraft.value.onlyDir || undefined,
+    targetBoxId: newRuleDraft.value.targetBoxId,
+  };
+  config.value.autoRouteRules.push(rule);
+  newRuleDraft.value = {
+    name: '',
+    extensions: '',
+    keyword: '',
+    onlyDir: false,
+    targetBoxId: allCategoryBoxes.value[0]?.id ?? 'box-docs',
+  };
+  await updateConfig();
+}
+
+async function deleteAutoRouteRule(ruleId: string): Promise<void> {
+  if (!config.value) return;
+  config.value.autoRouteRules = config.value.autoRouteRules.filter((r) => r.id !== ruleId);
+  await updateConfig();
+}
+
+function launchTopSearchResult(): void {
+  const q = searchQuery.value.trim();
+  if (!q || !activeWorkspace.value) return;
+  for (const w of activeWorkspace.value.widgets) {
+    const matches = itemsByWidget.value[w.id];
+    if (matches && matches.length > 0) {
+      void handleLaunch(matches[0].path, false);
+      return;
+    }
+  }
+}
+
 function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && document.activeElement !== searchInputRef.value)) {
     e.preventDefault();
     searchInputRef.value?.focus();
   } else if (e.key === 'Escape') {
-    if (searchQuery.value) {
+    if (aliasModal.value) {
+      aliasModal.value = null;
+    } else if (externalModal.value.open) {
+      externalModal.value.open = false;
+    } else if (searchQuery.value) {
       searchQuery.value = '';
     } else if (settingsOpen.value) {
       settingsOpen.value = false;
@@ -140,19 +500,26 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
-  const [loadedConfig, loadedWs, paths] = await Promise.all([
+  const [loadedConfig, loadedWs, paths, actualAutostart] = await Promise.all([
     tauriBridge.loadConfig(),
     tauriBridge.loadWorkspaces(),
     tauriBridge.getDataPaths(),
+    tauriBridge.getAutostart(),
   ]);
+  loadedConfig.autoStart = actualAutostart;
   config.value = loadedConfig;
   workspacesData.value = loadedWs;
   dataPaths.value = paths;
   await refreshDesktopItems();
+  unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
+    void refreshDesktopItems();
+  });
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
+  if (unlistenDesktopChanged) unlistenDesktopChanged();
+  if (toastTimer) clearTimeout(toastTimer);
 });
 </script>
 
@@ -175,6 +542,9 @@ onUnmounted(() => {
         >
           {{ ws.name }}
         </button>
+        <button class="tab-btn add-tab" type="button" title="新建星域分页" @click="createWorkspacePage">
+          +
+        </button>
       </nav>
 
       <div class="search-wrap">
@@ -183,14 +553,17 @@ onUnmounted(() => {
           v-model="searchQuery"
           class="search-input"
           type="text"
-          placeholder="搜索桌面图标、别名或首字母 (Ctrl+K)"
+          placeholder="搜索图标、别名或拼音首字母 (Ctrl+K · Enter 启动)"
+          @keydown.enter="launchTopSearchResult"
         />
       </div>
 
       <div class="top-actions">
-        <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面</button>
+        <button class="pill-btn" type="button" @click="createCategoryBox">+ 分类盒</button>
+        <button class="pill-btn" type="button" @click="openExternalModal">+ 外部入口</button>
+        <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新</button>
         <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
-          原生图标开关
+          原生图标
         </button>
         <button v-if="config" class="pill-btn" type="button" @click="toggleMode">
           {{ config.mode === 'desktop-pinned' ? '贴桌面底' : '后台隐藏' }}
@@ -199,15 +572,24 @@ onUnmounted(() => {
       </div>
     </header>
 
+    <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
+
     <GridCanvas
       v-if="activeWorkspace"
       :widgets="activeWorkspace.widgets"
       :items-by-widget="itemsByWidget"
+      :new-paths="newPaths"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-collapse="handleToggleCollapse"
       @toggle-view-mode="handleToggleViewMode"
       @move-item="handleMoveItem"
+      @rename-box="handleRenameBox"
+      @delete-box="handleDeleteBox"
+      @smart-organize="handleSmartOrganize"
+      @edit-alias="openAliasModal"
+      @return-to-inbox="handleReturnToInbox"
+      @remove-external="handleRemoveExternal"
     />
 
     <aside v-if="settingsOpen && config" class="settings-drawer">
@@ -218,7 +600,7 @@ onUnmounted(() => {
       <div class="drawer-body">
         <label class="setting-row">
           <span>开机静默自启</span>
-          <input v-model="config.autoStart" type="checkbox" @change="updateConfig" />
+          <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
         </label>
         <label class="setting-row">
           <span>全局快捷键唤出 ({{ config.hotkey }})</span>
@@ -229,13 +611,44 @@ onUnmounted(() => {
           <input v-model="config.floatingBallEnabled" type="checkbox" @change="updateConfig" />
         </label>
         <label class="setting-row">
-          <span>退出工作台时自动恢复原生桌面图标</span>
+          <span>退出时恢复原生桌面图标</span>
           <input v-model="config.restoreNativeIconsOnExit" type="checkbox" @change="updateConfig" />
         </label>
         <label class="setting-row">
           <span>新桌面图标自动规则分流</span>
           <input v-model="config.autoRouteEnabled" type="checkbox" @change="updateConfig" />
         </label>
+
+        <section class="rules-section">
+          <div class="rules-header">
+            <span>自动分流规则</span>
+            <button class="mini-pill" type="button" @click="handleSmartOrganize">立即整理收件箱</button>
+          </div>
+          <div v-for="rule in config.autoRouteRules" :key="rule.id" class="rule-item">
+            <label class="rule-check">
+              <input v-model="rule.enabled" type="checkbox" @change="updateConfig" />
+              <span>{{ rule.name }}</span>
+            </label>
+            <button class="rule-del" type="button" @click="deleteAutoRouteRule(rule.id)">✕</button>
+          </div>
+
+          <div class="rule-creator">
+            <input v-model="newRuleDraft.name" type="text" placeholder="规则名 (如: 图片)" />
+            <input v-model="newRuleDraft.extensions" type="text" placeholder="扩展名 (如: png,jpg)" />
+            <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (可选)" />
+            <label class="rule-check">
+              <input v-model="newRuleDraft.onlyDir" type="checkbox" />
+              <span>仅匹配文件夹</span>
+            </label>
+            <select v-model="newRuleDraft.targetBoxId">
+              <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
+                {{ box.label }}
+              </option>
+            </select>
+            <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
+          </div>
+        </section>
+
         <div v-if="dataPaths" class="data-path-box">
           <div class="path-label">
             数据目录 ({{ dataPaths.isPortable ? '便携模式' : '标准模式' }})
@@ -244,6 +657,59 @@ onUnmounted(() => {
         </div>
       </div>
     </aside>
+
+    <!-- Virtual Alias Modal -->
+    <div v-if="aliasModal" class="modal-mask" @click.self="aliasModal = null">
+      <div class="modal-card">
+        <h3>设置虚拟显示别名</h3>
+        <p class="modal-hint">仅改变工作台内显示名称，绝不修改桌面原文件。</p>
+        <input
+          v-model="aliasModal.draft"
+          class="modal-input"
+          type="text"
+          placeholder="留空则恢复原名称"
+          @keydown.enter="saveAliasModal"
+        />
+        <div class="modal-actions">
+          <button class="pill-btn" type="button" @click="aliasModal = null">取消</button>
+          <button class="pill-btn primary" type="button" @click="saveAliasModal">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- External Entry Modal -->
+    <div v-if="externalModal.open" class="modal-mask" @click.self="externalModal.open = false">
+      <div class="modal-card">
+        <h3>添加外部快捷入口</h3>
+        <p class="modal-hint">支持任意磁盘软件/文档路径、文件夹路径或 https:// 网址（只保存引用）。</p>
+        <input
+          v-model="externalModal.path"
+          class="modal-input"
+          type="text"
+          placeholder="路径或网址 (如 D:\Tools\app.exe 或 https://github.com)"
+        />
+        <input
+          v-model="externalModal.name"
+          class="modal-input"
+          type="text"
+          placeholder="显示名称 (可选)"
+        />
+        <label class="setting-row">
+          <span>这是文件夹</span>
+          <input v-model="externalModal.isDir" type="checkbox" />
+        </label>
+        <select v-model="externalModal.targetBoxId" class="modal-input">
+          <option value="">放入星尘收件箱</option>
+          <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
+            {{ box.label }}
+          </option>
+        </select>
+        <div class="modal-actions">
+          <button class="pill-btn" type="button" @click="externalModal.open = false">取消</button>
+          <button class="pill-btn primary" type="button" @click="saveExternalModal">添加</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -259,8 +725,9 @@ onUnmounted(() => {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 18px 4px;
+  flex-wrap: wrap;
 }
 
 .brand {
@@ -299,8 +766,13 @@ onUnmounted(() => {
   background: var(--sw-surface-elevated);
 }
 
+.tab-btn.add-tab {
+  padding: 6px 10px;
+}
+
 .search-wrap {
   flex: 1;
+  min-width: 220px;
   max-width: 420px;
 }
 
@@ -321,11 +793,12 @@ onUnmounted(() => {
 .top-actions {
   margin-left: auto;
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .pill-btn {
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
   background: var(--sw-surface);
@@ -338,12 +811,31 @@ onUnmounted(() => {
   background: var(--sw-surface-elevated);
 }
 
+.pill-btn.primary {
+  background: var(--sw-accent-soft);
+  border-color: var(--sw-accent);
+}
+
+.toast-banner {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border-strong);
+  box-shadow: var(--sw-shadow);
+  font-size: 12px;
+}
+
 .settings-drawer {
   position: fixed;
   top: 16px;
   right: 16px;
   bottom: 16px;
-  width: 320px;
+  width: 340px;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -389,8 +881,79 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+.rules-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--sw-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rules-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.mini-pill {
+  padding: 3px 9px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-accent-soft);
+  cursor: pointer;
+}
+
+.rule-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: var(--sw-radius-sm);
+  background: rgba(8, 12, 24, 0.45);
+}
+
+.rule-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rule-del {
+  border: none;
+  background: transparent;
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.rule-del:hover {
+  color: var(--sw-danger);
+}
+
+.rule-creator {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--sw-radius-sm);
+  border: 1px dashed var(--sw-border);
+}
+
+.rule-creator input,
+.rule-creator select {
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-border);
+  background: rgba(8, 12, 24, 0.72);
+  color: var(--sw-text);
+}
+
 .data-path-box {
-  margin-top: 8px;
+  margin-top: 4px;
   padding: 10px;
   border-radius: var(--sw-radius-sm);
   background: rgba(8, 12, 24, 0.55);
@@ -402,5 +965,60 @@ onUnmounted(() => {
 .path-label {
   color: var(--sw-text-muted);
   margin-bottom: 4px;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 8, 18, 0.58);
+  backdrop-filter: blur(6px);
+}
+
+.modal-card {
+  width: 360px;
+  max-width: 92vw;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: var(--sw-radius);
+  box-shadow: var(--sw-shadow);
+}
+
+.modal-card h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.modal-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sw-text-muted);
+}
+
+.modal-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--sw-radius-sm);
+  border: 1px solid var(--sw-border);
+  background: rgba(8, 12, 24, 0.72);
+  color: var(--sw-text);
+  outline: none;
+}
+
+.modal-input:focus {
+  border-color: var(--sw-accent);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 </style>

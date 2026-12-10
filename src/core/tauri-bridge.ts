@@ -38,6 +38,13 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
       extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md'],
       targetBoxId: 'box-docs',
     },
+    {
+      id: 'rule-folders',
+      name: '桌面文件夹归类',
+      enabled: true,
+      onlyDir: true,
+      targetBoxId: 'box-docs',
+    },
   ],
   useBuiltinBackdrop: false,
 };
@@ -45,6 +52,9 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
 const DEFAULT_WORKSPACES: WorkspacesData = {
   schemaVersion: 1,
   activeWorkspaceId: 'ws-main',
+  itemAliases: {},
+  externalEntries: [],
+  seenPaths: [],
   workspaces: [
     {
       id: 'ws-main',
@@ -124,6 +134,14 @@ const MOCK_ITEMS: DesktopItem[] = [
     modifiedMs: Date.now() - 7200_000,
   },
   {
+    path: 'C:\\Users\\Demo\\Desktop\\微信.lnk',
+    name: '微信',
+    extension: 'lnk',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: Date.now() - 5400_000,
+  },
+  {
     path: 'C:\\Users\\Demo\\Desktop\\项目规划.md',
     name: '项目规划.md',
     extension: 'md',
@@ -139,6 +157,14 @@ const MOCK_ITEMS: DesktopItem[] = [
     isDir: true,
     modifiedMs: Date.now() - 86400_000,
   },
+  {
+    path: 'https://github.com',
+    name: 'GitHub',
+    extension: 'url',
+    source: 'external_ref',
+    isDir: false,
+    modifiedMs: Date.now() - 900_000,
+  },
 ];
 
 const LS_CONFIG_KEY = 'stellar_workbench_config_v1';
@@ -150,6 +176,36 @@ export const tauriBridge = {
       return invokeTauri<DesktopItem[]>('scan_desktop_items');
     }
     return MOCK_ITEMS;
+  },
+
+  async getItemIcons(
+    items: Array<{ path: string; modifiedMs: number }>,
+  ): Promise<Record<string, string>> {
+    if (isTauriRuntime()) {
+      return invokeTauri<Record<string, string>>('get_item_icons', { items });
+    }
+    return {};
+  },
+
+  async onDesktopChanged(cb: () => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen('stellar://desktop-changed', () => cb());
+    }
+    return () => {};
+  },
+
+  async getAutostart(): Promise<boolean> {
+    if (isTauriRuntime()) {
+      return invokeTauri<boolean>('get_autostart');
+    }
+    return false;
+  },
+
+  async setAutostart(enabled: boolean): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('set_autostart', { enabled });
+    }
   },
 
   async launchItem(path: string, asAdmin = false): Promise<void> {

@@ -1,4 +1,6 @@
+use crate::desktop_scanner::DesktopItem;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +12,8 @@ pub struct AutoRouteRule {
     pub enabled: bool,
     pub extensions: Option<Vec<String>>,
     pub keyword: Option<String>,
+    #[serde(default)]
+    pub only_dir: Option<bool>,
     pub target_box_id: String,
 }
 
@@ -50,6 +54,7 @@ impl Default for WorkbenchConfig {
                         .collect(),
                 ),
                 keyword: None,
+                only_dir: None,
                 target_box_id: "box-docs".to_string(),
             }],
             use_builtin_backdrop: false,
@@ -87,6 +92,12 @@ pub struct WorkspacesData {
     pub schema_version: u32,
     pub active_workspace_id: String,
     pub workspaces: Vec<WorkspacePage>,
+    #[serde(default)]
+    pub item_aliases: HashMap<String, String>,
+    #[serde(default)]
+    pub external_entries: Vec<DesktopItem>,
+    #[serde(default)]
+    pub seen_paths: Vec<String>,
 }
 
 impl Default for WorkspacesData {
@@ -94,6 +105,9 @@ impl Default for WorkspacesData {
         Self {
             schema_version: 1,
             active_workspace_id: "ws-main".to_string(),
+            item_aliases: HashMap::new(),
+            external_entries: Vec::new(),
+            seen_paths: Vec::new(),
             workspaces: vec![
                 WorkspacePage {
                     id: "ws-main".to_string(),
@@ -187,6 +201,11 @@ pub fn ensure_data_dirs() -> Result<(PathBuf, bool), String> {
         fs::create_dir_all(root.join(sub)).map_err(|e| e.to_string())?;
     }
     Ok((root, is_portable))
+}
+
+pub fn icon_cache_dir() -> Result<PathBuf, String> {
+    let (root, _) = ensure_data_dirs()?;
+    Ok(root.join("icon-cache"))
 }
 
 fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {

@@ -20,6 +20,7 @@ export interface AutoRouteRule {
   enabled: boolean;
   extensions?: string[];
   keyword?: string;
+  onlyDir?: boolean;
   targetBoxId: string;
 }
 
@@ -60,6 +61,9 @@ export interface WorkspacesData {
   schemaVersion: number;
   activeWorkspaceId: string;
   workspaces: WorkspacePage[];
+  itemAliases?: Record<string, string>;
+  externalEntries?: DesktopItem[];
+  seenPaths?: string[];
 }
 
 export interface DataPathsInfo {

@@ -5,6 +5,7 @@ import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types'
 const props = defineProps<{
   widget: GridWidgetPlacement;
   items: DesktopItem[];
+  newPaths?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -13,9 +14,17 @@ const emit = defineEmits<{
   toggleCollapse: [widgetId: string];
   toggleViewMode: [widgetId: string];
   moveItem: [itemPath: string, targetWidgetId: string];
+  renameBox: [widgetId: string, title: string];
+  deleteBox: [widgetId: string];
+  smartOrganize: [];
+  editAlias: [item: DesktopItem];
+  returnToInbox: [itemPath: string];
+  removeExternal: [itemPath: string];
 }>();
 
 const isDragOver = ref(false);
+const editingTitle = ref(false);
+const titleDraft = ref('');
 const contextItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
@@ -24,9 +33,32 @@ function glyphFor(item: DesktopItem): string {
   if (item.isDir) return '📁';
   const ext = item.extension.toLowerCase();
   if (ext === 'lnk' || ext === 'exe') return '✦';
-  if (ext === 'url') return '🌐';
+  if (ext === 'url' || isHttpUrl(item.path)) return '🌐';
   if (['md', 'txt', 'pdf', 'docx'].includes(ext)) return '📄';
   return '◆';
+}
+
+function isHttpUrl(path: string): boolean {
+  return path.startsWith('http://') || path.startsWith('https://');
+}
+
+function isNewItem(path: string): boolean {
+  return Boolean(props.newPaths?.has(path));
+}
+
+function startRename(): void {
+  if (props.widget.isInbox) return;
+  titleDraft.value = props.widget.title;
+  editingTitle.value = true;
+}
+
+function commitRename(): void {
+  if (!editingTitle.value) return;
+  editingTitle.value = false;
+  const trimmed = titleDraft.value.trim();
+  if (trimmed && trimmed !== props.widget.title) {
+    emit('renameBox', props.widget.id, trimmed);
+  }
 }
 
 function onDragStart(e: DragEvent, item: DesktopItem): void {
@@ -56,7 +88,13 @@ function onDrop(e: DragEvent): void {
 
 function openContextMenu(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
-  contextItem.value = { item, x: e.clientX, y: e.clientY };
+  const maxX = Math.max(8, window.innerWidth - 188);
+  const maxY = Math.max(8, window.innerHeight - 190);
+  contextItem.value = {
+    item,
+    x: Math.min(e.clientX, maxX),
+    y: Math.min(e.clientY, maxY),
+  };
 }
 
 function closeContextMenu(): void {
@@ -76,10 +114,36 @@ function closeContextMenu(): void {
     <header class="box-header">
       <div class="box-title-group">
         <span class="box-dot" :class="{ inbox: widget.isInbox }" />
-        <h3 class="box-title">{{ widget.title }}</h3>
+        <input
+          v-if="editingTitle"
+          v-model="titleDraft"
+          class="title-input"
+          type="text"
+          autofocus
+          @blur="commitRename"
+          @keydown.enter="commitRename"
+          @keydown.esc="editingTitle = false"
+        />
+        <h3
+          v-else
+          class="box-title"
+          :title="widget.isInbox ? widget.title : '双击重命名分类盒'"
+          @dblclick="startRename"
+        >
+          {{ widget.title }}
+        </h3>
         <span class="box-count">{{ items.length }}</span>
       </div>
       <div class="box-actions">
+        <button
+          v-if="widget.isInbox && items.length > 0"
+          class="mini-action-btn"
+          type="button"
+          title="按自动分流规则整理收件箱"
+          @click.stop="emit('smartOrganize')"
+        >
+          一键整理
+        </button>
         <button
           class="icon-btn"
           type="button"
@@ -95,6 +159,15 @@ function closeContextMenu(): void {
           @click.stop="emit('toggleCollapse', widget.id)"
         >
           {{ widget.collapsed ? '▾' : '▴' }}
+        </button>
+        <button
+          v-if="!widget.isInbox"
+          class="icon-btn danger"
+          type="button"
+          title="删除分类盒（图标自动回流收件箱，不删原文件）"
+          @click.stop="emit('deleteBox', widget.id)"
+        >
+          ✕
         </button>
       </div>
     </header>
@@ -114,7 +187,17 @@ function closeContextMenu(): void {
         @click="emit('launch', item.path, false)"
         @contextmenu="openContextMenu($event, item)"
       >
-        <span class="item-glyph">{{ glyphFor(item) }}</span>
+        <span v-if="isNewItem(item.path)" class="new-badge" title="新发现图标">NEW</span>
+        <span class="item-glyph">
+          <img
+            v-if="item.iconDataUrl"
+            class="item-icon-img"
+            :src="item.iconDataUrl"
+            :alt="item.alias || item.name"
+            loading="lazy"
+          />
+          <template v-else>{{ glyphFor(item) }}</template>
+        </span>
         <span class="item-name">{{ item.alias || item.name }}</span>
       </button>
     </div>
@@ -128,11 +211,37 @@ function closeContextMenu(): void {
       <button type="button" @click="emit('launch', contextItem.item.path, false); closeContextMenu()">
         打开
       </button>
-      <button type="button" @click="emit('launch', contextItem.item.path, true); closeContextMenu()">
+      <button
+        v-if="!isHttpUrl(contextItem.item.path)"
+        type="button"
+        @click="emit('launch', contextItem.item.path, true); closeContextMenu()"
+      >
         以管理员身份运行
       </button>
-      <button type="button" @click="emit('reveal', contextItem.item.path); closeContextMenu()">
+      <button
+        v-if="!isHttpUrl(contextItem.item.path)"
+        type="button"
+        @click="emit('reveal', contextItem.item.path); closeContextMenu()"
+      >
         打开文件所在位置
+      </button>
+      <button type="button" @click="emit('editAlias', contextItem.item); closeContextMenu()">
+        设置显示别名
+      </button>
+      <button
+        v-if="!widget.isInbox"
+        type="button"
+        @click="emit('returnToInbox', contextItem.item.path); closeContextMenu()"
+      >
+        移回星尘收件箱
+      </button>
+      <button
+        v-if="contextItem.item.source === 'external_ref'"
+        class="danger-item"
+        type="button"
+        @click="emit('removeExternal', contextItem.item.path); closeContextMenu()"
+      >
+        移除外部入口
       </button>
     </div>
   </section>
@@ -171,6 +280,7 @@ function closeContextMenu(): void {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 1;
 }
 
 .box-dot {
@@ -194,6 +304,16 @@ function closeContextMenu(): void {
   text-overflow: ellipsis;
 }
 
+.title-input {
+  width: 140px;
+  padding: 2px 6px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-accent);
+  background: rgba(8, 12, 24, 0.72);
+  outline: none;
+}
+
 .box-count {
   padding: 1px 6px;
   font-size: 11px;
@@ -204,7 +324,22 @@ function closeContextMenu(): void {
 
 .box-actions {
   display: flex;
+  align-items: center;
   gap: 4px;
+}
+
+.mini-action-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-accent-soft);
+  color: var(--sw-starlight);
+  cursor: pointer;
+}
+
+.mini-action-btn:hover {
+  border-color: var(--sw-accent);
 }
 
 .icon-btn {
@@ -220,6 +355,10 @@ function closeContextMenu(): void {
 .icon-btn:hover {
   background: var(--sw-surface-hover);
   color: var(--sw-text);
+}
+
+.icon-btn.danger:hover {
+  color: var(--sw-danger);
 }
 
 .box-body {
@@ -250,6 +389,7 @@ function closeContextMenu(): void {
 }
 
 .desktop-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -274,22 +414,47 @@ function closeContextMenu(): void {
   border-color: var(--sw-border);
 }
 
+.new-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: rgba(255, 212, 121, 0.9);
+  color: #101628;
+}
+
 .item-glyph {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   border-radius: 8px;
   background: var(--sw-accent-soft);
   color: var(--sw-starlight);
-  font-size: 14px;
+  font-size: 15px;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.item-icon-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .box-body.list .item-glyph {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   font-size: 12px;
+}
+
+.box-body.list .item-icon-img {
+  width: 20px;
+  height: 20px;
 }
 
 .item-name {
@@ -310,7 +475,7 @@ function closeContextMenu(): void {
 .context-menu {
   position: fixed;
   z-index: 90;
-  min-width: 160px;
+  min-width: 172px;
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -331,5 +496,9 @@ function closeContextMenu(): void {
 
 .context-menu button:hover {
   background: var(--sw-accent-soft);
+}
+
+.context-menu button.danger-item {
+  color: var(--sw-danger);
 }
 </style>

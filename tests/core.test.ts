@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { extractSearchInitials } from '../src/core/search/pinyin.ts';
+import { filterDesktopItems } from '../src/core/search/fuzzySearch.ts';
+import {
+  applyAutoRouteToInbox,
+  deleteWidgetSafely,
+  matchAutoRouteRule,
+  mergeDesktopAndExternal,
+  reconcileWorkspaceState,
+} from '../src/core/workspace/reconciler.ts';
+import type {
+  AutoRouteRule,
+  DesktopItem,
+  WorkbenchConfig,
+  WorkspacesData,
+} from '../src/core/plugin-host/types.ts';
+
+function makeItem(overrides: Partial<DesktopItem> & { path: string; name: string }): DesktopItem {
+  return {
+    extension: '',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: 1000,
+    ...overrides,
+  };
+}
+
+function makeWorkspaces(): WorkspacesData {
+  return {
+    schemaVersion: 1,
+    activeWorkspaceId: 'ws-main',
+    itemAliases: {},
+    externalEntries: [],
+    seenPaths: [],
+    workspaces: [
+      {
+        id: 'ws-main',
+        name: '主星域',
+        widgets: [
+          {
+            id: 'box-inbox',
+            pluginId: 'com.stellar.icon-box',
+            title: '星尘收件箱',
+            col: 1,
+            row: 1,
+            w: 4,
+            h: 6,
+            isInbox: true,
+            itemPaths: [],
+          },
+          {
+            id: 'box-apps',
+            pluginId: 'com.stellar.icon-box',
+            title: '常用软件',
+            col: 5,
+            row: 1,
+            w: 4,
+            h: 6,
+            isInbox: false,
+            itemPaths: [],
+          },
+          {
+            id: 'box-docs',
+            pluginId: 'com.stellar.icon-box',
+            title: '文档资料',
+            col: 9,
+            row: 1,
+            w: 4,
+            h: 6,
+            isInbox: false,
+            itemPaths: [],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function makeConfig(autoRouteEnabled = true): WorkbenchConfig {
+  return {
+    schemaVersion: 1,
+    mode: 'desktop-pinned',
+    hotkeyEnabled: true,
+    hotkey: 'Alt+Space',
+    floatingBallEnabled: true,
+    autoStart: false,
+    restoreNativeIconsOnExit: true,
+    autoRouteEnabled,
+    autoRouteRules: [
+      {
+        id: 'r-docs',
+        name: '文档',
+        enabled: true,
+        extensions: ['md', 'pdf'],
+        targetBoxId: 'box-docs',
+      },
+      {
+        id: 'r-dir',
+        name: '目录',
+        enabled: true,
+        onlyDir: true,
+        targetBoxId: 'box-docs',
+      },
+    ],
+    useBuiltinBackdrop: false,
+  };
+}
+
+test('extractSearchInitials handles Chinese, English, and mixed text', () => {
+  assert.equal(extractSearchInitials('项目规划.md'), 'xmgh');
+  assert.equal(extractSearchInitials('星空工作台'), 'xkgzt');
+  assert.equal(extractSearchInitials('Visual Studio Code'), 'vsc');
+  assert.equal(extractSearchInitials('微信WeChat'), 'wxwc');
+});
+
+test('filterDesktopItems matches pinyin initials and prioritizes alias/exact match', () => {
+  const items: DesktopItem[] = [
+    makeItem({ path: 'C:\\Desktop\\项目规划.md', name: '项目规划.md', extension: 'md' }),
+    makeItem({ path: 'C:\\Desktop\\Visual Studio Code.lnk', name: 'Visual Studio Code', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\微信.lnk', name: '微信', extension: 'lnk', alias: '工作微信' }),
+  ];
+
+  const xmgh = filterDesktopItems(items, 'xmgh');
+  assert.equal(xmgh.length, 1);
+  assert.equal(xmgh[0].name, '项目规划.md');
+
+  const vsc = filterDesktopItems(items, 'vsc');
+  assert.equal(vsc.length, 1);
+  assert.equal(vsc[0].name, 'Visual Studio Code');
+
+  const gzwx = filterDesktopItems(items, 'gzwx');
+  assert.equal(gzwx.length, 1);
+  assert.equal(gzwx[0].name, '微信');
+});
+
+test('matchAutoRouteRule evaluates extensions, keyword, onlyDir, and validBoxIds', () => {
+  const valid = new Set(['box-apps', 'box-docs']);
+  const rules: AutoRouteRule[] = [
+    { id: 'r1', name: 'disabled', enabled: false, extensions: ['lnk'], targetBoxId: 'box-apps' },
+    { id: 'r2', name: 'missing-box', enabled: true, extensions: ['lnk'], targetBoxId: 'box-missing' },
+    { id: 'r3', name: 'docs', enabled: true, extensions: ['md', 'pdf'], targetBoxId: 'box-docs' },
+    { id: 'r4', name: 'dirs', enabled: true, onlyDir: true, targetBoxId: 'box-docs' },
+    { id: 'r5', name: 'kw', enabled: true, keyword: 'code', targetBoxId: 'box-apps' },
+  ];
+
+  assert.equal(
+    matchAutoRouteRule(makeItem({ path: 'a.md', name: 'a.md', extension: 'md' }), rules, valid),
+    'box-docs',
+  );
+  assert.equal(
+    matchAutoRouteRule(makeItem({ path: 'dir', name: '项目文件夹', isDir: true }), rules, valid),
+    'box-docs',
+  );
+  assert.equal(
+    matchAutoRouteRule(makeItem({ path: 'vsc.lnk', name: 'VS Code', extension: 'lnk' }), rules, valid),
+    'box-apps',
+  );
+  assert.equal(
+    matchAutoRouteRule(makeItem({ path: 'other.lnk', name: 'Other', extension: 'lnk' }), rules, valid),
+    null,
+  );
+});
+
+test('reconcileWorkspaceState prunes deleted items, auto-routes new ones, and keeps external refs', () => {
+  const ws = makeWorkspaces();
+  ws.workspaces[0].widgets[1].itemPaths = ['C:\\Desktop\\DeletedApp.lnk', 'https://github.com'];
+  ws.externalEntries = [
+    makeItem({ path: 'https://github.com', name: 'GitHub', extension: 'url', source: 'external_ref' }),
+  ];
+
+  const scanned = [
+    makeItem({ path: 'C:\\Desktop\\Notes.md', name: 'Notes.md', extension: 'md' }),
+    makeItem({ path: 'C:\\Desktop\\App.lnk', name: 'App', extension: 'lnk' }),
+  ];
+
+  const merged = mergeDesktopAndExternal(scanned, ws.externalEntries, ws.itemAliases);
+  const res = reconcileWorkspaceState(ws, merged, makeConfig(true));
+
+  assert.equal(res.prunedCount, 1);
+  assert.equal(res.autoRoutedCount, 1);
+  assert.deepEqual(res.newInboxPaths, ['C:\\Desktop\\App.lnk']);
+  assert.deepEqual(res.data.workspaces[0].widgets[1].itemPaths, ['https://github.com']);
+  assert.deepEqual(res.data.workspaces[0].widgets[2].itemPaths, ['C:\\Desktop\\Notes.md']);
+});
+
+test('applyAutoRouteToInbox and deleteWidgetSafely preserve inbox safety', () => {
+  const ws = makeWorkspaces();
+  const items = [
+    makeItem({ path: 'C:\\Desktop\\Spec.pdf', name: 'Spec.pdf', extension: 'pdf' }),
+    makeItem({ path: 'C:\\Desktop\\Folder', name: 'Folder', isDir: true }),
+  ];
+
+  const organized = applyAutoRouteToInbox(ws, items, makeConfig(true).autoRouteRules);
+  assert.equal(organized.movedCount, 2);
+  assert.equal(organized.data.workspaces[0].widgets[2].itemPaths.length, 2);
+
+  // Deleting inbox is refused
+  const afterInboxDel = deleteWidgetSafely(organized.data, 'ws-main', 'box-inbox');
+  assert.equal(afterInboxDel.workspaces[0].widgets.length, 3);
+
+  // Deleting category box removes only the box, returning items to inbox naturally
+  const afterBoxDel = deleteWidgetSafely(organized.data, 'ws-main', 'box-docs');
+  assert.equal(afterBoxDel.workspaces[0].widgets.length, 2);
+});
