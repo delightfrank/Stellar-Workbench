@@ -140,6 +140,77 @@ export interface ExternalPluginMeta {
   permissions: PluginPermission[];
 }
 
+export interface ExternalWindowInfo {
+  hwnd: number;
+  title: string;
+  isTopmost: boolean;
+  isMinimized: boolean;
+  pid: number;
+}
+
+export interface FilePreviewData {
+  kind: 'text' | 'image' | 'dir' | 'binary';
+  name: string;
+  path: string;
+  sizeBytes: number;
+  textContent?: string;
+  imageDataUrl?: string;
+  dirEntries?: Array<{ name: string; path: string; isDir: boolean }>;
+  truncated: boolean;
+}
+
+export interface ScriptRunOutput {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  durationMs: number;
+}
+
+export interface PickedColor {
+  hex: string;
+  rgb: string;
+  rgb565: string;
+  x: number;
+  y: number;
+}
+
+export interface ChecksumResult {
+  crc16Modbus: string;
+  crc32: string;
+  sha256: string;
+  byteLen: number;
+}
+
+export interface PortEntry {
+  protocol: string;
+  localAddr: string;
+  port: number;
+  state: string;
+  pid: number;
+  processName: string;
+}
+
+export interface ComPortEntry {
+  portName: string;
+  deviceName: string;
+}
+
+export interface LanDropInfo {
+  running: boolean;
+  url: string;
+  ip: string;
+  port: number;
+  token: string;
+}
+
+export interface ScreenCaptureResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  monitorX: number;
+  monitorY: number;
+}
+
 export interface DataPathsInfo {
   dataDir: string;
   isPortable: boolean;

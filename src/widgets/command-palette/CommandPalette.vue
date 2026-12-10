@@ -24,6 +24,9 @@ const emit = defineEmits<{
   iconsLoaded: [icons: Record<string, string>];
   runWorkflow: [scene: WorkflowScene];
   askAi: [prompt: string];
+  openScreenPin: [];
+  openDevToolbox: [];
+  openLanDrop: [];
 }>();
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';
@@ -193,6 +196,12 @@ async function executeResult(target: PaletteResult, ctrlKey = false): Promise<vo
     const id = String(target.payload ?? '');
     if (id === 'toggle_native_icons') {
       await tauriBridge.toggleNativeDesktopIcons();
+    } else if (id === 'open_screen_pin') {
+      emit('openScreenPin');
+    } else if (id === 'open_dev_toolbox') {
+      emit('openDevToolbox');
+    } else if (id === 'open_lan_drop') {
+      emit('openLanDrop');
     } else {
       await tauriBridge.runSystemAction(id);
     }

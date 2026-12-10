@@ -11,6 +11,10 @@ import ClipboardWidget from '@/widgets/clipboard/ClipboardWidget.vue';
 import DailyPulseWidget from '@/widgets/daily-pulse/DailyPulseWidget.vue';
 import RecentRadarWidget from '@/widgets/recent-radar/RecentRadarWidget.vue';
 import CalendarWidget from '@/widgets/calendar/CalendarWidget.vue';
+import WindowManagerWidget from '@/widgets/window-ctrl/WindowManagerWidget.vue';
+import DropShelfWidget from '@/widgets/drop-shelf/DropShelfWidget.vue';
+import ScriptDeckWidget from '@/widgets/script-deck/ScriptDeckWidget.vue';
+import PortProcessWidget from '@/widgets/port-process/PortProcessWidget.vue';
 import ExternalPluginWidget from '@/widgets/external-plugin/ExternalPluginWidget.vue';
 import { clampWidgetBounds } from './layoutMath';
 
@@ -211,8 +215,8 @@ onUnmounted(() => {
           :pinned-paths="pinnedPaths"
           :all-boxes="allBoxes"
           :external-hover-box-id="externalHoverBoxId"
-          @launch="(p, admin) => emit('launch', p, admin)"
-          @reveal="(p) => emit('reveal', p)"
+          @launch="(p: string, admin: boolean) => emit('launch', p, admin)"
+          @reveal="(p: string) => emit('reveal', p)"
           @select-item="(p, multi) => emit('selectItem', p, multi)"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
           @toggle-auto-rollup="(id) => emit('toggleAutoRollup', id)"
@@ -283,11 +287,45 @@ onUnmounted(() => {
           @delete-widget="(id) => emit('deleteBox', id)"
           @start-move="(id, ev) => beginDrag('move', id, ev)"
           @start-resize="(id, ev) => beginDrag('resize', id, ev)"
-          @launch="(p, admin) => emit('launch', p, admin)"
-          @reveal="(p) => emit('reveal', p)"
+          @launch="(p: string, admin: boolean) => emit('launch', p, admin)"
+          @reveal="(p: string) => emit('reveal', p)"
         />
         <CalendarWidget
           v-else-if="widget.pluginId === 'com.stellar.calendar'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <WindowManagerWidget
+          v-else-if="widget.pluginId === 'com.stellar.window-ctrl'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <DropShelfWidget
+          v-else-if="widget.pluginId === 'com.stellar.drop-shelf'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+          @launch="(p: string, admin: boolean) => emit('launch', p, admin)"
+          @reveal="(p: string) => emit('reveal', p)"
+        />
+        <ScriptDeckWidget
+          v-else-if="widget.pluginId === 'com.stellar.script-deck'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <PortProcessWidget
+          v-else-if="widget.pluginId === 'com.stellar.port-process'"
           :widget="widget"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
           @delete-widget="(id) => emit('deleteBox', id)"

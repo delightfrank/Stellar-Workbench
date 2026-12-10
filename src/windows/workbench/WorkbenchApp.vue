@@ -26,6 +26,10 @@ import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
 import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
 import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
+import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
+import DevToolboxModal from '@/widgets/dev-toolbox/DevToolboxModal.vue';
+import LanDropModal from '@/widgets/lan-drop/LanDropModal.vue';
+import ScreenCropOverlay from '@/widgets/screen-pin/ScreenCropOverlay.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
 import type { AiCategorizeSuggestion } from '@/core/ai/aiClient';
 import type {
@@ -105,6 +109,15 @@ const newRuleDraft = ref<{
 let unlistenDesktopChanged: (() => void) | null = null;
 let unlistenElevationChanged: (() => void) | null = null;
 let unlistenOpenAi: (() => void) | null = null;
+let unlistenOpenScreenPin: (() => void) | null = null;
+let unlistenOpenDevToolbox: (() => void) | null = null;
+let unlistenLanFile: (() => void) | null = null;
+
+const quickLookPath = ref<string | null>(null);
+const devToolboxOpen = ref(false);
+const lanDropOpen = ref(false);
+const lanReceivedFiles = ref<string[]>([]);
+const screenPinOpen = ref(false);
 let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1033,6 +1046,18 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   } else if (e.key === 'Delete' && !isTyping && selectedPaths.value.size > 0 && !paletteOpen.value) {
     e.preventDefault();
     void handleHideItems(Array.from(selectedPaths.value));
+  } else if (
+    e.code === 'Space' &&
+    !isTyping &&
+    !paletteOpen.value &&
+    !devToolboxOpen.value &&
+    !lanDropOpen.value &&
+    !screenPinOpen.value &&
+    !quickLookPath.value &&
+    selectedPaths.value.size === 1
+  ) {
+    e.preventDefault();
+    quickLookPath.value = Array.from(selectedPaths.value)[0];
   } else if (e.key === 'Escape') {
     if (paletteOpen.value) {
       paletteOpen.value = false;
@@ -1079,6 +1104,16 @@ onMounted(async () => {
     });
     unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
       aiOpen.value = true;
+    });
+    unlistenOpenScreenPin = await tauriBridge.onOpenScreenPin(() => {
+      screenPinOpen.value = true;
+    });
+    unlistenOpenDevToolbox = await tauriBridge.onOpenDevToolbox(() => {
+      devToolboxOpen.value = true;
+    });
+    unlistenLanFile = await tauriBridge.onLanFileReceived((filePath) => {
+      lanReceivedFiles.value = [filePath, ...lanReceivedFiles.value.slice(0, 19)];
+      showToast(`局域网快传收到文件：${filePath}`);
     });
     unlistenExternalDrop = await tauriBridge.onExternalDragDrop(async (ev) => {
       if (ev.type === 'enter' || ev.type === 'over') {
@@ -1136,6 +1171,9 @@ onUnmounted(() => {
   if (unlistenDesktopChanged) unlistenDesktopChanged();
   if (unlistenElevationChanged) unlistenElevationChanged();
   if (unlistenOpenAi) unlistenOpenAi();
+  if (unlistenOpenScreenPin) unlistenOpenScreenPin();
+  if (unlistenOpenDevToolbox) unlistenOpenDevToolbox();
+  if (unlistenLanFile) unlistenLanFile();
   if (unlistenExternalDrop) unlistenExternalDrop();
   if (toastTimer) clearTimeout(toastTimer);
 });
@@ -1218,6 +1256,33 @@ onUnmounted(() => {
               @delete-workflow="handleDeleteWorkflow"
             />
           </div>
+
+          <button
+            class="icon-pill-btn"
+            type="button"
+            title="屏幕贴图截屏"
+            @click.stop="screenPinOpen = true"
+          >
+            ✂
+          </button>
+
+          <button
+            class="icon-pill-btn"
+            type="button"
+            title="离线工程师百宝箱"
+            @click.stop="devToolboxOpen = true"
+          >
+            🧰
+          </button>
+
+          <button
+            class="icon-pill-btn"
+            type="button"
+            title="局域网双向快传"
+            @click.stop="lanDropOpen = true"
+          >
+            📱
+          </button>
 
           <button
             v-if="config?.aiEnabled !== false"
@@ -1400,6 +1465,30 @@ onUnmounted(() => {
       @icons-loaded="mergeIconCache"
       @run-workflow="handleRunWorkflow"
       @ask-ai="handleAskAiFromPalette"
+      @open-screen-pin="screenPinOpen = true"
+      @open-dev-toolbox="devToolboxOpen = true"
+      @open-lan-drop="lanDropOpen = true"
+    />
+
+    <QuickLookModal
+      :path="quickLookPath"
+      @close="quickLookPath = null"
+    />
+
+    <DevToolboxModal
+      :visible="devToolboxOpen"
+      @close="devToolboxOpen = false"
+    />
+
+    <LanDropModal
+      :visible="lanDropOpen"
+      :received-files="lanReceivedFiles"
+      @close="lanDropOpen = false"
+    />
+
+    <ScreenCropOverlay
+      :visible="screenPinOpen"
+      @close="screenPinOpen = false"
     />
 
     <AiAssistantDrawer

@@ -438,3 +438,44 @@ test('UndoStack and sortItemsInBox work reliably', () => {
   assert.equal(undone?.label, '移动图标');
   assert.equal(undone?.snapshot.workspaces[0].widgets[1].itemPaths.length, 0);
 });
+
+
+import {
+  inspectUint32,
+  parseUint32Input,
+  swapEndian32,
+  toggleBit32,
+} from '../src/core/toolbox/bitLab.ts';
+import { buildQrMatrix, renderQrSvg } from '../src/core/qrcode/qrSvg.ts';
+
+test('bitLab parses hex/bin/dec, swaps endian, and toggles bits', () => {
+  assert.equal(parseUint32Input('0xA55A00FF'), 0xa55a00ff);
+  assert.equal(parseUint32Input('0b1010'), 10);
+  assert.equal(parseUint32Input('42'), 42);
+  assert.equal(parseUint32Input('invalid'), 0);
+
+  assert.equal(swapEndian32(0x12345678), 0x78563412);
+  assert.equal(toggleBit32(0, 3), 8);
+  const inspected = inspectUint32(0x80000001);
+  assert.equal(inspected.hexBE, '0x80000001');
+  assert.equal(inspected.bits[0], 1);
+  assert.equal(inspected.bits[31], 1);
+});
+
+test('qrSvg builds valid matrix and svg string', () => {
+  const matrix = buildQrMatrix('http://192.168.1.10:45678/?token=123456');
+  assert.ok(matrix.length >= 21);
+  assert.equal(matrix.length, matrix[0].length);
+  const svg = renderQrSvg('http://192.168.1.10:45678/?token=123456');
+  assert.ok(svg.startsWith('<svg '));
+  assert.ok(svg.includes('<path '));
+});
+
+test('BUILTIN_WIDGET_CATALOG includes all V6.0 widgets', () => {
+  assert.ok(BUILTIN_WIDGET_CATALOG.length >= 11);
+  const ids = new Set(BUILTIN_WIDGET_CATALOG.map((w) => w.pluginId));
+  assert.ok(ids.has('com.stellar.window-ctrl'));
+  assert.ok(ids.has('com.stellar.drop-shelf'));
+  assert.ok(ids.has('com.stellar.script-deck'));
+  assert.ok(ids.has('com.stellar.port-process'));
+});

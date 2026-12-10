@@ -25,6 +25,9 @@ export const SYSTEM_COMMANDS: SystemCommandItem[] = [
   { id: 'system_settings', label: '打开系统设置', hint: 'Windows 设置', keywords: ['设置', 'shezhi', 'settings'] },
   { id: 'control_panel', label: '打开控制面板', hint: '经典控制面板', keywords: ['控制面板', 'kzmb', 'control'] },
   { id: 'toggle_native_icons', label: '显示 / 隐藏原生桌面图标', hint: '一键切换桌面图标', keywords: ['桌面图标', 'zmtb', 'icons'] },
+  { id: 'open_screen_pin', label: '屏幕贴图截屏', hint: '框选屏幕并置顶钉在桌面', keywords: ['贴图', '截屏', 'tietu', 'jieping', 'pin'] },
+  { id: 'open_dev_toolbox', label: '打开工程师百宝箱', hint: '取色器 / 位运算 / CRC 校验', keywords: ['工具箱', '取色', 'gongjuxiang', 'quse', 'toolbox'] },
+  { id: 'open_lan_drop', label: '打开局域网快传', hint: '手机扫码互传文件与文字', keywords: ['快传', 'kuaichuan', 'landrop'] },
 ];
 
 export function matchSystemCommands(query: string): SystemCommandItem[] {
