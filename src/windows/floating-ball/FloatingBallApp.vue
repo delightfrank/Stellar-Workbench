@@ -181,7 +181,22 @@ onUnmounted(() => {
         <span class="cpu-text">{{ cpuPercent }}%</span>
       </template>
       <span v-else-if="orbStyle === 'pill'" class="pill-bar" />
-      <span v-else class="orb-star">✦</span>
+      <svg v-else class="orb-svg" viewBox="0 0 32 32" aria-hidden="true">
+        <ellipse
+          cx="16"
+          cy="16"
+          rx="12"
+          ry="4.2"
+          transform="rotate(-28 16 16)"
+          fill="none"
+          stroke="rgba(138, 200, 255, 0.72)"
+          stroke-width="1.35"
+        />
+        <path
+          d="M16 5.5 Q16.8 15.2 26.5 16 Q16.8 16.8 16 26.5 Q15.2 16.8 5.5 16 Q15.2 15.2 16 5.5 Z"
+          fill="#eef6ff"
+        />
+      </svg>
     </button>
 
     <div v-if="menuOpen" class="orb-menu">
@@ -292,11 +307,11 @@ onUnmounted(() => {
   transform: translateX(0) scale(0.96);
 }
 
-.orb-star {
-  font-size: 19px;
-  line-height: 1;
+.orb-svg {
+  width: 26px;
+  height: 26px;
   pointer-events: none;
-  text-shadow: 0 0 8px rgba(178, 208, 255, 0.75);
+  filter: drop-shadow(0 0 6px rgba(138, 196, 255, 0.65));
 }
 
 .orb-menu {

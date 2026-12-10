@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/app-icon-1024.png" width="96" alt="Stellar Workbench Logo" />
+</p>
+
 # ✦ 星空工作台 · Stellar Workbench
 
 > **离线优先、零侵入桌面、可插拔演进**的 Windows 轻量桌面效率工作台（基于 **Tauri v2 + Vue 3 + TypeScript + Rust**）。
