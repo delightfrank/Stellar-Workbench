@@ -1,0 +1,246 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoRouteRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub extensions: Option<Vec<String>>,
+    pub keyword: Option<String>,
+    pub target_box_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbenchConfig {
+    pub schema_version: u32,
+    pub mode: String,
+    pub hotkey_enabled: bool,
+    pub hotkey: String,
+    pub floating_ball_enabled: bool,
+    pub auto_start: bool,
+    pub restore_native_icons_on_exit: bool,
+    pub auto_route_enabled: bool,
+    pub auto_route_rules: Vec<AutoRouteRule>,
+    pub use_builtin_backdrop: bool,
+}
+
+impl Default for WorkbenchConfig {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            mode: "desktop-pinned".to_string(),
+            hotkey_enabled: true,
+            hotkey: "Alt+Space".to_string(),
+            floating_ball_enabled: true,
+            auto_start: false,
+            restore_native_icons_on_exit: true,
+            auto_route_enabled: false,
+            auto_route_rules: vec![AutoRouteRule {
+                id: "rule-docs".to_string(),
+                name: "文档归类".to_string(),
+                enabled: true,
+                extensions: Some(
+                    ["pdf", "docx", "xlsx", "pptx", "txt", "md"]
+                        .into_iter()
+                        .map(String::from)
+                        .collect(),
+                ),
+                keyword: None,
+                target_box_id: "box-docs".to_string(),
+            }],
+            use_builtin_backdrop: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridWidgetPlacement {
+    pub id: String,
+    pub plugin_id: String,
+    pub title: String,
+    pub col: u32,
+    pub row: u32,
+    pub w: u32,
+    pub h: u32,
+    pub collapsed: Option<bool>,
+    pub view_mode: Option<String>,
+    pub is_inbox: Option<bool>,
+    pub item_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacePage {
+    pub id: String,
+    pub name: String,
+    pub widgets: Vec<GridWidgetPlacement>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspacesData {
+    pub schema_version: u32,
+    pub active_workspace_id: String,
+    pub workspaces: Vec<WorkspacePage>,
+}
+
+impl Default for WorkspacesData {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            active_workspace_id: "ws-main".to_string(),
+            workspaces: vec![
+                WorkspacePage {
+                    id: "ws-main".to_string(),
+                    name: "主星域".to_string(),
+                    widgets: vec![
+                        GridWidgetPlacement {
+                            id: "box-inbox".to_string(),
+                            plugin_id: "com.stellar.icon-box".to_string(),
+                            title: "星尘收件箱".to_string(),
+                            col: 1,
+                            row: 1,
+                            w: 4,
+                            h: 6,
+                            collapsed: Some(false),
+                            view_mode: Some("grid".to_string()),
+                            is_inbox: Some(true),
+                            item_paths: vec![],
+                        },
+                        GridWidgetPlacement {
+                            id: "box-apps".to_string(),
+                            plugin_id: "com.stellar.icon-box".to_string(),
+                            title: "常用软件".to_string(),
+                            col: 5,
+                            row: 1,
+                            w: 4,
+                            h: 6,
+                            collapsed: Some(false),
+                            view_mode: Some("grid".to_string()),
+                            is_inbox: Some(false),
+                            item_paths: vec![],
+                        },
+                        GridWidgetPlacement {
+                            id: "box-docs".to_string(),
+                            plugin_id: "com.stellar.icon-box".to_string(),
+                            title: "文档资料".to_string(),
+                            col: 9,
+                            row: 1,
+                            w: 4,
+                            h: 6,
+                            collapsed: Some(false),
+                            view_mode: Some("list".to_string()),
+                            is_inbox: Some(false),
+                            item_paths: vec![],
+                        },
+                    ],
+                },
+                WorkspacePage {
+                    id: "ws-dev".to_string(),
+                    name: "开发星域".to_string(),
+                    widgets: vec![GridWidgetPlacement {
+                        id: "box-dev-tools".to_string(),
+                        plugin_id: "com.stellar.icon-box".to_string(),
+                        title: "开发工具".to_string(),
+                        col: 1,
+                        row: 1,
+                        w: 6,
+                        h: 6,
+                        collapsed: Some(false),
+                        view_mode: Some("grid".to_string()),
+                        is_inbox: Some(false),
+                        item_paths: vec![],
+                    }],
+                },
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataPathsInfo {
+    pub data_dir: String,
+    pub is_portable: bool,
+}
+
+pub fn resolve_data_dir() -> (PathBuf, bool) {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            if parent.join("portable.flag").exists() {
+                return (parent.join("data"), true);
+            }
+        }
+    }
+    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+    (base.join("StellarWorkbench"), false)
+}
+
+pub fn ensure_data_dirs() -> Result<(PathBuf, bool), String> {
+    let (root, is_portable) = resolve_data_dir();
+    for sub in ["icon-cache", "plugins", "backups"] {
+        fs::create_dir_all(root.join(sub)).map_err(|e| e.to_string())?;
+    }
+    Ok((root, is_portable))
+}
+
+fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn read_or_init_json<T: Serialize + for<'de> Deserialize<'de> + Default>(
+    path: &Path,
+) -> Result<T, String> {
+    if path.exists() {
+        let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        serde_json::from_str::<T>(&content).map_err(|e| e.to_string())
+    } else {
+        let default_val = T::default();
+        atomic_write_json(path, &default_val)?;
+        Ok(default_val)
+    }
+}
+
+#[tauri::command]
+pub fn get_data_paths() -> Result<DataPathsInfo, String> {
+    let (dir, is_portable) = ensure_data_dirs()?;
+    Ok(DataPathsInfo {
+        data_dir: dir.to_string_lossy().to_string(),
+        is_portable,
+    })
+}
+
+#[tauri::command]
+pub fn load_config() -> Result<WorkbenchConfig, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    read_or_init_json(&dir.join("config.json"))
+}
+
+#[tauri::command]
+pub fn save_config(config: WorkbenchConfig) -> Result<(), String> {
+    let (dir, _) = ensure_data_dirs()?;
+    atomic_write_json(&dir.join("config.json"), &config)
+}
+
+#[tauri::command]
+pub fn load_workspaces() -> Result<WorkspacesData, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    read_or_init_json(&dir.join("workspaces.json"))
+}
+
+#[tauri::command]
+pub fn save_workspaces(data: WorkspacesData) -> Result<(), String> {
+    let (dir, _) = ensure_data_dirs()?;
+    atomic_write_json(&dir.join("workspaces.json"), &data)
+}
