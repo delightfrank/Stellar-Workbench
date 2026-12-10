@@ -24,6 +24,15 @@ export interface AutoRouteRule {
 
 export type ThemeId = 'starlight-mist' | 'aurora-cyan' | 'warm-amber' | 'frost-light';
 export type IconSizePreset = 'compact' | 'standard' | 'large';
+export type FontScalePreset = 'small' | 'standard' | 'large';
+export type OrbStylePreset = 'orb' | 'pill' | 'cpu-ring';
+
+export interface WorkflowScene {
+  id: string;
+  name: string;
+  icon: string;
+  targets: string[];
+}
 
 export interface WorkbenchConfig {
   schemaVersion: number;
@@ -43,6 +52,11 @@ export interface WorkbenchConfig {
   orbX?: number;
   orbY?: number;
   orbSide?: string;
+  wallpaperDim?: number;
+  cardRadius?: number;
+  fontScale?: FontScalePreset;
+  orbStyle?: OrbStylePreset;
+  aiEnabled?: boolean;
 }
 
 export interface GridWidgetPlacement {
@@ -64,6 +78,7 @@ export interface GridWidgetPlacement {
 export interface WorkspacePage {
   id: string;
   name: string;
+  accentColor?: string;
   widgets: GridWidgetPlacement[];
 }
 
@@ -71,6 +86,7 @@ export interface WorkspacesData {
   schemaVersion: number;
   activeWorkspaceId: string;
   workspaces: WorkspacePage[];
+  workflows?: WorkflowScene[];
   itemAliases?: Record<string, string>;
   externalEntries?: DesktopItem[];
   seenPaths?: string[];

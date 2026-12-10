@@ -20,6 +20,18 @@ fn default_icon_size() -> String {
     "standard".to_string()
 }
 
+fn default_font_scale() -> String {
+    "standard".to_string()
+}
+
+fn default_orb_style() -> String {
+    "orb".to_string()
+}
+
+fn default_card_radius() -> u32 {
+    18
+}
+
 fn default_true() -> bool {
     true
 }
@@ -82,6 +94,16 @@ pub struct WorkbenchConfig {
     pub orb_y: Option<i32>,
     #[serde(default)]
     pub orb_side: Option<String>,
+    #[serde(default)]
+    pub wallpaper_dim: u32,
+    #[serde(default = "default_card_radius")]
+    pub card_radius: u32,
+    #[serde(default = "default_font_scale")]
+    pub font_scale: String,
+    #[serde(default = "default_orb_style")]
+    pub orb_style: String,
+    #[serde(default = "default_true")]
+    pub ai_enabled: bool,
 }
 
 impl Default for WorkbenchConfig {
@@ -104,6 +126,11 @@ impl Default for WorkbenchConfig {
             orb_x: None,
             orb_y: None,
             orb_side: None,
+            wallpaper_dim: 0,
+            card_radius: default_card_radius(),
+            font_scale: default_font_scale(),
+            orb_style: default_orb_style(),
+            ai_enabled: true,
         }
     }
 }
@@ -229,9 +256,20 @@ pub struct GridWidgetPlacement {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkflowScene {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub targets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkspacePage {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub accent_color: Option<String>,
     pub widgets: Vec<GridWidgetPlacement>,
 }
 
@@ -241,6 +279,8 @@ pub struct WorkspacesData {
     pub schema_version: u32,
     pub active_workspace_id: String,
     pub workspaces: Vec<WorkspacePage>,
+    #[serde(default)]
+    pub workflows: Vec<WorkflowScene>,
     #[serde(default)]
     pub item_aliases: HashMap<String, String>,
     #[serde(default)]
@@ -292,10 +332,12 @@ impl Default for WorkspacesData {
             pinned_paths: Vec::new(),
             launch_counts: HashMap::new(),
             hidden_paths: Vec::new(),
+            workflows: Vec::new(),
             workspaces: vec![
                 WorkspacePage {
                     id: "ws-home".to_string(),
                     name: "星穹首页".to_string(),
+                    accent_color: None,
                     widgets: vec![
                         make_box("box-daily", "日常与 AI", 1, 1, 6, 4, false),
                         make_box("box-quick-files", "常用目录与文件", 7, 1, 6, 4, false),
@@ -305,6 +347,7 @@ impl Default for WorkspacesData {
                 WorkspacePage {
                     id: "ws-engineering".to_string(),
                     name: "工程星域".to_string(),
+                    accent_color: None,
                     widgets: vec![
                         make_box("box-coding", "编程与 AI 开发", 1, 1, 6, 4, false),
                         make_box("box-embedded", "嵌入式与硬件 EDA", 7, 1, 6, 4, false),
@@ -315,6 +358,7 @@ impl Default for WorkspacesData {
                 WorkspacePage {
                     id: "ws-fun".to_string(),
                     name: "娱乐星域".to_string(),
+                    accent_color: None,
                     widgets: vec![
                         make_box("box-games", "游戏与启动器", 1, 1, 7, 5, false),
                         make_box("box-media", "影音与辅助", 8, 1, 5, 5, false),
@@ -323,6 +367,7 @@ impl Default for WorkspacesData {
                 WorkspacePage {
                     id: "ws-files".to_string(),
                     name: "资料星域".to_string(),
+                    accent_color: None,
                     widgets: vec![
                         make_box("box-folders", "文件夹直达", 1, 1, 6, 5, false),
                         make_box("box-docs", "文档与工程文件", 7, 1, 6, 5, false),
@@ -415,10 +460,17 @@ pub fn load_config() -> Result<WorkbenchConfig, String> {
     Ok(cfg)
 }
 
-#[tauri::command]
-pub fn save_config(config: WorkbenchConfig) -> Result<(), String> {
+pub fn save_config_to_disk(config: &WorkbenchConfig) -> Result<(), String> {
     let (dir, _) = ensure_data_dirs()?;
-    atomic_write_json(&dir.join("config.json"), &config)
+    atomic_write_json(&dir.join("config.json"), config)
+}
+
+#[tauri::command]
+pub fn save_config(app: tauri::AppHandle, config: WorkbenchConfig) -> Result<(), String> {
+    use tauri::Emitter;
+    save_config_to_disk(&config)?;
+    let _ = app.emit("stellar://config-updated", &config);
+    Ok(())
 }
 
 #[tauri::command]

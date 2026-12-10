@@ -2,13 +2,19 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { filterDesktopItems } from '@/core/search/fuzzySearch';
 import { extractSearchInitials } from '@/core/search/pinyin';
+import {
+  evaluateMathOrBase,
+  matchSystemCommands,
+  parseWebSearchQuery,
+} from '@/core/search/superCommand';
 import { tauriBridge } from '@/core/tauri-bridge';
-import type { DesktopItem, IndexedFile, IndexStats } from '@/core/plugin-host/types';
+import type { DesktopItem, IndexedFile, IndexStats, WorkflowScene } from '@/core/plugin-host/types';
 
 const props = defineProps<{
   open: boolean;
   desktopItems: DesktopItem[];
   iconCache: Record<string, string>;
+  workflows?: WorkflowScene[];
 }>();
 
 const emit = defineEmits<{
@@ -16,11 +22,14 @@ const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
   iconsLoaded: [icons: Record<string, string>];
+  runWorkflow: [scene: WorkflowScene];
+  askAi: [prompt: string];
 }>();
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';
 
 interface PaletteResult {
+  kind: 'file' | 'math' | 'system' | 'web' | 'workflow' | 'ai';
   path: string;
   name: string;
   subtitle: string;
@@ -28,6 +37,7 @@ interface PaletteResult {
   isDir: boolean;
   iconDataUrl?: string;
   sourceBadge: string;
+  payload?: unknown;
 }
 
 const query = ref('');
@@ -52,12 +62,85 @@ const combinedResults = computed<PaletteResult[]>(() => {
   const seen = new Set<string>();
   const out: PaletteResult[] = [];
 
+  if (q) {
+    const aiMatch = q.match(/^(?:\?|ai)\s+(.+)$/i);
+    if (aiMatch) {
+      out.push({
+        kind: 'ai',
+        path: '__ai__',
+        name: `向 AI 工作台助手提问：${aiMatch[1]}`,
+        subtitle: '回车立即唤起 AI 副驾并发送问题',
+        category: 'app',
+        isDir: false,
+        sourceBadge: 'AI 副驾',
+        payload: aiMatch[1],
+      });
+    }
+
+    const math = evaluateMathOrBase(q);
+    if (math) {
+      const radix = [math.hex, math.bin].filter(Boolean).join(' · ');
+      out.push({
+        kind: 'math',
+        path: '__math__',
+        name: `= ${math.display}`,
+        subtitle: radix ? `${radix}（回车复制结果）` : '回车复制计算结果到剪贴板',
+        category: 'app',
+        isDir: false,
+        sourceBadge: '秒算',
+        payload: math.display,
+      });
+    }
+
+    const web = parseWebSearchQuery(q);
+    if (web) {
+      out.push({
+        kind: 'web',
+        path: web.url,
+        name: `${web.engine}：${web.query}`,
+        subtitle: web.url,
+        category: 'app',
+        isDir: false,
+        sourceBadge: '网页直搜',
+      });
+    }
+
+    for (const cmd of matchSystemCommands(q)) {
+      out.push({
+        kind: 'system',
+        path: `__sys_${cmd.id}`,
+        name: cmd.label,
+        subtitle: cmd.hint,
+        category: 'app',
+        isDir: false,
+        sourceBadge: '系统指令',
+        payload: cmd.id,
+      });
+    }
+
+    for (const wf of props.workflows ?? []) {
+      if (wf.name.toLowerCase().includes(q.toLowerCase())) {
+        out.push({
+          kind: 'workflow',
+          path: `__wf_${wf.id}`,
+          name: `${wf.icon} ${wf.name}`,
+          subtitle: `一键启动 ${wf.targets.length} 个关联项`,
+          category: 'app',
+          isDir: false,
+          sourceBadge: '工作流',
+          payload: wf,
+        });
+      }
+    }
+  }
+
   const matchedDesktop = q ? filterDesktopItems(props.desktopItems, q) : props.desktopItems.slice(0, 12);
   for (const item of matchedDesktop) {
     const cat = desktopCategory(item);
     if (category.value !== 'all' && cat !== category.value) continue;
     seen.add(item.path);
     out.push({
+      kind: 'file',
       path: item.path,
       name: item.alias || item.name,
       subtitle: item.source === 'external_ref' ? '外部快捷入口' : '桌面工作台',
@@ -74,6 +157,7 @@ const combinedResults = computed<PaletteResult[]>(() => {
     if (category.value !== 'all' && cat !== category.value) continue;
     seen.add(file.path);
     out.push({
+      kind: 'file',
       path: file.path,
       name: file.name,
       subtitle: file.parentDir,
@@ -86,6 +170,40 @@ const combinedResults = computed<PaletteResult[]>(() => {
 
   return out.slice(0, 36);
 });
+
+async function executeResult(target: PaletteResult, ctrlKey = false): Promise<void> {
+  if (target.kind === 'math') {
+    await tauriBridge.writeClipboardText(String(target.payload ?? ''));
+    emit('close');
+    return;
+  }
+  if (target.kind === 'ai') {
+    emit('close');
+    emit('askAi', String(target.payload ?? ''));
+    return;
+  }
+  if (target.kind === 'system') {
+    const id = String(target.payload ?? '');
+    if (id === 'toggle_native_icons') {
+      await tauriBridge.toggleNativeDesktopIcons();
+    } else {
+      await tauriBridge.runSystemAction(id);
+    }
+    emit('close');
+    return;
+  }
+  if (target.kind === 'workflow') {
+    emit('runWorkflow', target.payload as WorkflowScene);
+    emit('close');
+    return;
+  }
+  if (ctrlKey && target.kind === 'file') {
+    emit('reveal', target.path);
+    return;
+  }
+  emit('launch', target.path, false);
+  emit('close');
+}
 
 async function refreshStats(): Promise<void> {
   stats.value = await tauriBridge.getIndexStats();
@@ -169,12 +287,7 @@ function onKeydown(e: KeyboardEvent): void {
     e.preventDefault();
     const target = combinedResults.value[activeIndex.value];
     if (!target) return;
-    if (e.ctrlKey) {
-      emit('reveal', target.path);
-    } else {
-      emit('launch', target.path, false);
-      emit('close');
-    }
+    void executeResult(target, e.ctrlKey);
   } else if (e.key === 'Escape') {
     e.preventDefault();
     emit('close');
@@ -230,7 +343,7 @@ onMounted(() => {
           class="result-row"
           :class="{ active: idx === activeIndex }"
           @mouseenter="activeIndex = idx"
-          @click="emit('launch', res.path, false); emit('close')"
+          @click="executeResult(res, false)"
         >
           <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
           <span v-else class="result-glyph">{{ res.isDir ? '📁' : res.category === 'app' ? '✦' : '📄' }}</span>

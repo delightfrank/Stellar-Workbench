@@ -1,4 +1,4 @@
-import type { IconSizePreset, ThemeId, WorkbenchConfig } from '../plugin-host/types.ts';
+import type { FontScalePreset, IconSizePreset, ThemeId, WorkbenchConfig } from '../plugin-host/types.ts';
 
 export interface ThemePreset {
   id: ThemeId;
@@ -90,11 +90,19 @@ export const BOX_ACCENT_COLORS = [
   { id: 'emerald', label: '翡翠绿', color: '#4ade80' },
 ];
 
-export function computeThemeCssVars(config: Pick<WorkbenchConfig, 'themeId' | 'glassOpacity' | 'glassBlur' | 'iconSize'>): Record<string, string> {
+export function computeThemeCssVars(
+  config: Pick<
+    WorkbenchConfig,
+    'themeId' | 'glassOpacity' | 'glassBlur' | 'iconSize' | 'wallpaperDim' | 'cardRadius' | 'fontScale'
+  >,
+  workspaceAccentColor?: string,
+): Record<string, string> {
   const preset = THEME_PRESETS.find((t) => t.id === config.themeId) ?? THEME_PRESETS[0];
   const opacity = Math.max(25, Math.min(90, config.glassOpacity ?? 48)) / 100;
   const elevatedOpacity = Math.min(0.96, opacity + 0.34);
   const blur = Math.max(4, Math.min(32, config.glassBlur ?? 18));
+  const dim = Math.max(0, Math.min(65, config.wallpaperDim ?? 0)) / 100;
+  const radius = Math.max(8, Math.min(28, config.cardRadius ?? 18));
 
   const iconMap: Record<IconSizePreset, { px: string; cell: string }> = {
     compact: { px: '36px', cell: '74px' },
@@ -103,11 +111,19 @@ export function computeThemeCssVars(config: Pick<WorkbenchConfig, 'themeId' | 'g
   };
   const iconPreset = iconMap[config.iconSize ?? 'standard'] ?? iconMap.standard;
 
+  const fontMap: Record<FontScalePreset, string> = {
+    small: '12px',
+    standard: '13px',
+    large: '14.5px',
+  };
+  const fontSize = fontMap[config.fontScale ?? 'standard'] ?? '13px';
+  const accent = workspaceAccentColor || preset.accent;
+
   return {
     '--sw-surface': `rgba(${preset.surfaceRgb}, ${opacity.toFixed(2)})`,
     '--sw-surface-elevated': `rgba(${preset.elevatedRgb}, ${elevatedOpacity.toFixed(2)})`,
     '--sw-surface-hover': `rgba(${preset.hoverRgb}, 0.44)`,
-    '--sw-accent': preset.accent,
+    '--sw-accent': accent,
     '--sw-accent-soft': preset.accentSoft,
     '--sw-text': preset.text,
     '--sw-text-muted': preset.textMuted,
@@ -115,14 +131,17 @@ export function computeThemeCssVars(config: Pick<WorkbenchConfig, 'themeId' | 'g
     '--sw-border': preset.border,
     '--sw-border-strong': preset.borderStrong,
     '--sw-blur': `${blur}px`,
+    '--sw-radius': `${radius}px`,
+    '--sw-font-size': fontSize,
+    '--sw-wallpaper-dim': `rgba(6, 10, 22, ${dim.toFixed(2)})`,
     '--sw-icon-px': iconPreset.px,
     '--sw-cell-min': iconPreset.cell,
   };
 }
 
-export function applyThemeToRoot(config: WorkbenchConfig): void {
+export function applyThemeToRoot(config: WorkbenchConfig, workspaceAccentColor?: string): void {
   if (typeof document === 'undefined') return;
-  const vars = computeThemeCssVars(config);
+  const vars = computeThemeCssVars(config, workspaceAccentColor);
   const root = document.documentElement;
   for (const [k, v] of Object.entries(vars)) {
     root.style.setProperty(k, v);

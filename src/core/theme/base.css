@@ -14,7 +14,7 @@ body,
   background: transparent;
   color: var(--sw-text);
   font-family: var(--sw-font);
-  font-size: 13px;
+  font-size: var(--sw-font-size, 13px);
   line-height: 1.4;
   user-select: none;
   overflow: hidden;
@@ -29,6 +29,10 @@ select {
 }
 
 /* Soft backdrop veil only when temporarily elevated to TopMost */
+.workbench-shell {
+  background: var(--sw-wallpaper-dim, transparent);
+}
+
 .workbench-shell.is-elevated {
   background: radial-gradient(circle at 50% 20%, rgba(18, 28, 56, 0.24), rgba(8, 12, 24, 0.34));
   backdrop-filter: blur(4px);

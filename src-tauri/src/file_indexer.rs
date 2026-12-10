@@ -312,6 +312,28 @@ pub fn get_indexed_files_snapshot(
     guard.iter().take(max_items).cloned().collect()
 }
 
+pub fn collect_recent_files(entries: &[IndexedFile], limit: usize) -> Vec<IndexedFile> {
+    let mut filtered: Vec<IndexedFile> = entries
+        .iter()
+        .filter(|e| !e.is_dir && e.category != "app")
+        .cloned()
+        .collect();
+    filtered.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    filtered.truncate(limit);
+    filtered
+}
+
+#[tauri::command]
+pub fn get_recent_files(
+    state: State<'_, FileIndexState>,
+    limit: Option<usize>,
+) -> Vec<IndexedFile> {
+    let Ok(guard) = state.entries.read() else {
+        return Vec::new();
+    };
+    collect_recent_files(&guard, limit.unwrap_or(25))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +360,10 @@ mod tests {
         let hits = search_entries(&indexed, "report", Some("doc"), 10);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "report_2026.pdf");
+
+        let recent = collect_recent_files(&indexed, 10);
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].name, "report_2026.pdf");
 
         let _ = fs::remove_dir_all(&base);
     }

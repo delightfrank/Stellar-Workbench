@@ -27,6 +27,12 @@ import {
 import { computeThemeCssVars } from '../src/core/theme/themes.ts';
 import { createStellarSDK } from '../src/core/plugin-host/sdk.ts';
 import { BUILTIN_WIDGET_CATALOG } from '../src/core/plugin-host/registry.ts';
+import {
+  evaluateMathOrBase,
+  matchSystemCommands,
+  parseWebSearchQuery,
+} from '../src/core/search/superCommand.ts';
+import { parseAiCategorizePlan } from '../src/core/ai/aiClient.ts';
 import type {
   AutoRouteRule,
   DesktopItem,
@@ -385,4 +391,28 @@ test('computeThemeCssVars and StellarSDK permission gating work properly', async
   const stored = await sdk.storage.get<{ ok: boolean }>('k');
   assert.equal(stored?.ok, true);
   await assert.rejects(() => sdk.launchItem('C:\\Windows\\notepad.exe'), /lacks required permission/);
+});
+
+test('superCommand evaluates math/radix safely, parses web search, and parses AI JSON plan', () => {
+  const math = evaluateMathOrBase('128 * 2 + (16 / 4)');
+  assert.equal(math?.value, 260);
+  assert.equal(math?.hex, '0x104');
+
+  const hex = evaluateMathOrBase('0xFF');
+  assert.equal(hex?.value, 255);
+  assert.equal(hex?.bin, '0b11111111');
+
+  assert.equal(evaluateMathOrBase('not math'), null);
+
+  const web = parseWebSearchQuery('gh tauri');
+  assert.equal(web?.engine, 'GitHub 搜索');
+  assert.ok(web?.url.includes('tauri'));
+
+  const cmds = matchSystemCommands('>锁屏');
+  assert.equal(cmds.length, 1);
+  assert.equal(cmds[0].id, 'lock_screen');
+
+  const plan = parseAiCategorizePlan('```json\n[{"boxId":"box-coding","itemPaths":["a.lnk"]}]\n```');
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].boxId, 'box-coding');
 });

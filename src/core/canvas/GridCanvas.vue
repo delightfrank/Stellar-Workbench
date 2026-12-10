@@ -9,6 +9,8 @@ import PomodoroWidget from '@/widgets/pomodoro/PomodoroWidget.vue';
 import SysMonitorWidget from '@/widgets/sys-monitor/SysMonitorWidget.vue';
 import ClipboardWidget from '@/widgets/clipboard/ClipboardWidget.vue';
 import DailyPulseWidget from '@/widgets/daily-pulse/DailyPulseWidget.vue';
+import RecentRadarWidget from '@/widgets/recent-radar/RecentRadarWidget.vue';
+import CalendarWidget from '@/widgets/calendar/CalendarWidget.vue';
 import ExternalPluginWidget from '@/widgets/external-plugin/ExternalPluginWidget.vue';
 import { clampWidgetBounds } from './layoutMath';
 
@@ -262,6 +264,24 @@ onUnmounted(() => {
         />
         <DailyPulseWidget
           v-else-if="widget.pluginId === 'com.stellar.daily-pulse'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <RecentRadarWidget
+          v-else-if="widget.pluginId === 'com.stellar.recent-radar'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+          @launch="(p, admin) => emit('launch', p, admin)"
+          @reveal="(p) => emit('reveal', p)"
+        />
+        <CalendarWidget
+          v-else-if="widget.pluginId === 'com.stellar.calendar'"
           :widget="widget"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
           @delete-widget="(id) => emit('deleteBox', id)"

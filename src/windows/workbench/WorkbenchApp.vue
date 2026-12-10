@@ -21,18 +21,25 @@ import {
 import CommandPalette from '@/widgets/command-palette/CommandPalette.vue';
 import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
 import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
-import { applyThemeToRoot, THEME_PRESETS } from '@/core/theme/themes';
+import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
+import AiAssistantDrawer from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
+import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
+import type { AiCategorizeSuggestion } from '@/core/ai/aiClient';
 import type {
   AutoRouteRule,
   DataPathsInfo,
   DesktopItem,
   IndexStats,
   WorkbenchConfig,
+  WorkflowScene,
   WorkspacesData,
 } from '@/core/plugin-host/types';
 
 const paletteOpen = ref(false);
 const hubOpen = ref(false);
+const workflowOpen = ref(false);
+const aiOpen = ref(false);
+const aiInitialPrompt = ref('');
 const settingsOpen = ref(false);
 const settingsTab = ref<'general' | 'appearance' | 'search' | 'rules'>('general');
 const addMenuOpen = ref(false);
@@ -90,6 +97,7 @@ const newRuleDraft = ref<{
 
 let unlistenDesktopChanged: (() => void) | null = null;
 let unlistenElevationChanged: (() => void) | null = null;
+let unlistenOpenAi: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function showToast(msg: string): void {
@@ -639,7 +647,58 @@ async function switchWorkspace(id: string): Promise<void> {
   if (!workspacesData.value || workspacesData.value.activeWorkspaceId === id) return;
   workspacesData.value.activeWorkspaceId = id;
   selectedPaths.value = new Set();
+  if (config.value) {
+    applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
+  }
   await persistWorkspaces();
+}
+
+async function setWorkspaceAccentColor(id: string, color?: string): Promise<void> {
+  wsContextMenu.value = null;
+  const ws = workspacesData.value?.workspaces.find((w) => w.id === id);
+  if (!ws) return;
+  ws.accentColor = color;
+  if (config.value && activeWorkspace.value?.id === id) {
+    applyThemeToRoot(config.value, color);
+  }
+  await persistWorkspaces();
+}
+
+async function handleRunWorkflow(scene: WorkflowScene): Promise<void> {
+  for (const target of scene.targets) {
+    await tauriBridge.launchItem(target, false);
+  }
+  showToast(`已启动工作流「${scene.name}」(${scene.targets.length} 项)`);
+}
+
+async function handleSaveWorkflow(scene: WorkflowScene): Promise<void> {
+  if (!workspacesData.value) return;
+  const list = workspacesData.value.workflows ?? [];
+  workspacesData.value.workflows = [...list, scene];
+  await persistWorkspaces();
+  showToast(`已保存工作流场景「${scene.name}」`);
+}
+
+async function handleDeleteWorkflow(id: string): Promise<void> {
+  if (!workspacesData.value) return;
+  workspacesData.value.workflows = (workspacesData.value.workflows ?? []).filter((w) => w.id !== id);
+  await persistWorkspaces();
+}
+
+function handleAskAiFromPalette(prompt: string): void {
+  aiInitialPrompt.value = prompt;
+  aiOpen.value = true;
+}
+
+async function handleApplyAiCategorize(plan: AiCategorizeSuggestion[]): Promise<void> {
+  if (!workspacesData.value) return;
+  let moved = 0;
+  for (const step of plan) {
+    workspacesData.value = moveItemsToBox(workspacesData.value, step.itemPaths, step.boxId);
+    moved += step.itemPaths.length;
+  }
+  await persistWorkspaces();
+  showToast(`AI 已协助整理 ${moved} 个图标`);
 }
 
 function startRenameWorkspace(id: string, currentName: string): void {
@@ -880,6 +939,20 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping)) {
     e.preventDefault();
     paletteOpen.value = true;
+  } else if (e.ctrlKey && /^[1-9]$/.test(e.key) && !isTyping) {
+    const idx = Number.parseInt(e.key, 10) - 1;
+    const targetWs = workspacesData.value?.workspaces[idx];
+    if (targetWs) {
+      e.preventDefault();
+      void switchWorkspace(targetWs.id);
+    }
+  } else if (e.altKey && /^[1-9]$/.test(e.key) && !isTyping) {
+    const idx = Number.parseInt(e.key, 10) - 1;
+    const targetItem = dockItems.value[idx];
+    if (targetItem) {
+      e.preventDefault();
+      void handleLaunch(targetItem.path, false);
+    }
   } else if (e.key === 'Delete' && !isTyping && selectedPaths.value.size > 0 && !paletteOpen.value) {
     e.preventDefault();
     void handleHideItems(Array.from(selectedPaths.value));
@@ -919,13 +992,16 @@ onMounted(async () => {
     ]);
     loadedConfig.autoStart = actualAutostart;
     config.value = loadedConfig;
-    applyThemeToRoot(loadedConfig);
     workspacesData.value = loadedWs;
+    applyThemeToRoot(loadedConfig, activeWorkspace.value?.accentColor);
     dataPaths.value = paths;
     indexStats.value = stats;
     await refreshDesktopItems();
     unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
       void refreshDesktopItems();
+    });
+    unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
+      aiOpen.value = true;
     });
     unlistenElevationChanged = await tauriBridge.onElevationChanged(({ elevated, openPalette }) => {
       isElevated.value = elevated;
@@ -946,6 +1022,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   if (unlistenDesktopChanged) unlistenDesktopChanged();
   if (unlistenElevationChanged) unlistenElevationChanged();
+  if (unlistenOpenAi) unlistenOpenAi();
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>
@@ -1008,6 +1085,36 @@ onUnmounted(() => {
         </div>
 
         <div class="top-actions">
+          <div class="add-menu-wrap">
+            <button
+              class="icon-pill-btn"
+              type="button"
+              title="一键工作流场景"
+              @click.stop="workflowOpen = !workflowOpen"
+            >
+              ⚡
+            </button>
+            <WorkflowPopover
+              :open="workflowOpen"
+              :workflows="workspacesData?.workflows ?? []"
+              :desktop-items="mergedItems"
+              @close="workflowOpen = false"
+              @run-workflow="handleRunWorkflow"
+              @save-workflow="handleSaveWorkflow"
+              @delete-workflow="handleDeleteWorkflow"
+            />
+          </div>
+
+          <button
+            v-if="config?.aiEnabled !== false"
+            class="icon-pill-btn"
+            type="button"
+            title="AI 工作台副驾"
+            @click.stop="aiOpen = !aiOpen"
+          >
+            ✦
+          </button>
+
           <button
             class="icon-pill-btn"
             type="button"
@@ -1055,6 +1162,25 @@ onUnmounted(() => {
         <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, 1)">
           向右移动
         </button>
+        <div class="ws-color-row">
+          <button
+            v-for="c in BOX_ACCENT_COLORS"
+            :key="c.id"
+            type="button"
+            class="ws-color-dot"
+            :style="{ background: c.color }"
+            :title="`星域专属色：${c.label}`"
+            @click="setWorkspaceAccentColor(wsContextMenu.id, c.color)"
+          />
+          <button
+            type="button"
+            class="ws-color-reset"
+            title="跟随全局主题色"
+            @click="setWorkspaceAccentColor(wsContextMenu.id, undefined)"
+          >
+            ↺
+          </button>
+        </div>
         <button
           v-if="wsContextMenu.id !== 'ws-home'"
           class="danger-item"
@@ -1145,10 +1271,22 @@ onUnmounted(() => {
       :open="paletteOpen"
       :desktop-items="allItemsForSearch"
       :icon-cache="iconCache"
+      :workflows="workspacesData?.workflows ?? []"
       @close="paletteOpen = false"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @icons-loaded="mergeIconCache"
+      @run-workflow="handleRunWorkflow"
+      @ask-ai="handleAskAiFromPalette"
+    />
+
+    <AiAssistantDrawer
+      :open="aiOpen"
+      :initial-prompt="aiInitialPrompt"
+      :inbox-items="itemsByWidget['box-inbox'] ?? []"
+      :all-boxes="allCategoryBoxes"
+      @close="aiOpen = false; aiInitialPrompt = ''"
+      @apply-categorize="handleApplyAiCategorize"
     />
 
     <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
@@ -1314,6 +1452,80 @@ onUnmounted(() => {
                 class="pill-btn"
                 :class="{ primary: (config.iconSize ?? 'standard') === opt[0] }"
                 @click="config.iconSize = opt[0]; updateConfig()"
+              >
+                {{ opt[1] }}
+              </button>
+            </div>
+          </section>
+
+          <label class="slider-row">
+            <div class="slider-head">
+              <span>壁纸压暗柔光遮罩</span>
+              <span>{{ config.wallpaperDim ?? 0 }}%</span>
+            </div>
+            <input
+              v-model.number="config.wallpaperDim"
+              type="range"
+              min="0"
+              max="65"
+              @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
+              @change="updateConfig"
+            />
+          </label>
+
+          <label class="slider-row">
+            <div class="slider-head">
+              <span>卡片圆角大小</span>
+              <span>{{ config.cardRadius ?? 18 }}px</span>
+            </div>
+            <input
+              v-model.number="config.cardRadius"
+              type="range"
+              min="8"
+              max="28"
+              @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
+              @change="updateConfig"
+            />
+          </label>
+
+          <section class="rules-section">
+            <div class="rules-header">
+              <span>界面字号缩放</span>
+            </div>
+            <div class="density-row">
+              <button
+                v-for="opt in ([
+                  ['small', '小号'],
+                  ['standard', '标准'],
+                  ['large', '大号'],
+                ] as const)"
+                :key="opt[0]"
+                type="button"
+                class="pill-btn"
+                :class="{ primary: (config.fontScale ?? 'standard') === opt[0] }"
+                @click="config.fontScale = opt[0]; updateConfig()"
+              >
+                {{ opt[1] }}
+              </button>
+            </div>
+          </section>
+
+          <section class="rules-section">
+            <div class="rules-header">
+              <span>悬浮球外观形态</span>
+            </div>
+            <div class="density-row">
+              <button
+                v-for="opt in ([
+                  ['orb', '星芒球'],
+                  ['pill', '极简胶囊'],
+                  ['cpu-ring', 'CPU 星环'],
+                ] as const)"
+                :key="opt[0]"
+                type="button"
+                class="pill-btn"
+                :class="{ primary: (config.orbStyle ?? 'orb') === opt[0] }"
+                @click="config.orbStyle = opt[0]; updateConfig()"
               >
                 {{ opt[1] }}
               </button>
@@ -1691,6 +1903,26 @@ onUnmounted(() => {
 
 .ws-context-menu button.danger-item {
   color: var(--sw-danger);
+}
+
+.ws-color-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px 4px;
+}
+
+.ws-color-dot {
+  width: 12px !important;
+  height: 12px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+}
+
+.ws-color-reset {
+  width: auto !important;
+  padding: 1px 5px !important;
+  font-size: 11px;
 }
 
 .pointer-drag-ghost {

@@ -84,11 +84,11 @@ onUnmounted(() => {
       data-drop-dock="true"
     >
       <button
-        v-for="item in items"
+        v-for="(item, idx) in items"
         :key="item.path"
         class="dock-item"
         type="button"
-        :title="`${item.alias || item.name}${isPinned(item.path) ? ' (已固定)' : ' (高频直达)'}`"
+        :title="`${item.alias || item.name}${idx < 9 ? ` (Alt+${idx + 1})` : ''}`"
         @click.stop="emit('launch', item.path, false)"
         @contextmenu.stop="openCtx($event, item)"
       >

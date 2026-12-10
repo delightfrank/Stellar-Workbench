@@ -76,10 +76,9 @@ pub fn launch_item(path: String, as_admin: Option<bool>) -> Result<(), String> {
 pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     #[cfg(windows)]
     {
-        std::process::Command::new("explorer.exe")
+        let _ = std::process::Command::new("explorer.exe")
             .arg(format!("/select,{}", path))
-            .spawn()
-            .map_err(|e| e.to_string())?;
+            .spawn();
         Ok(())
     }
 
@@ -87,6 +86,51 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     {
         let _ = path;
         Err("reveal_in_explorer is only supported on Windows".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn run_system_action(action: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        match action.as_str() {
+            "lock_screen" => {
+                std::process::Command::new("rundll32.exe")
+                    .args(["user32.dll,LockWorkStation"])
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            "open_recycle_bin" => {
+                std::process::Command::new("explorer.exe")
+                    .arg("shell:RecycleBinFolder")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            "task_manager" => {
+                std::process::Command::new("taskmgr.exe")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            "system_settings" => {
+                std::process::Command::new("cmd")
+                    .args(["/C", "start", "", "ms-settings:"])
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            "control_panel" => {
+                std::process::Command::new("control.exe")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            _ => return Err(format!("Unsupported system action: {action}")),
+        }
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = action;
+        Ok(())
     }
 }
 

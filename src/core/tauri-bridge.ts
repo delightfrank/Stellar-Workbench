@@ -299,6 +299,35 @@ export const tauriBridge = {
     return { totalFiles: MOCK_ITEMS.length, indexing: false };
   },
 
+  async getRecentFiles(limit = 25): Promise<IndexedFile[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<IndexedFile[]>('get_recent_files', { limit });
+    }
+    return [];
+  },
+
+  async runSystemAction(action: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('run_system_action', { action });
+    }
+  },
+
+  async onConfigUpdated(cb: (cfg: WorkbenchConfig) => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen<WorkbenchConfig>('stellar://config-updated', (ev) => cb(ev.payload));
+    }
+    return () => {};
+  },
+
+  async onOpenAiAssistant(cb: () => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen('stellar://open-ai-assistant', () => cb());
+    }
+    return () => {};
+  },
+
   async getIndexedFilesSnapshot(limit = 10_000): Promise<IndexedFile[]> {
     if (isTauriRuntime()) {
       return invokeTauri<IndexedFile[]>('get_indexed_files_snapshot', { limit });

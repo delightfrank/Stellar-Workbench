@@ -1,13 +1,48 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { isTauriRuntime, tauriBridge } from '@/core/tauri-bridge';
+import type { OrbStylePreset } from '@/core/plugin-host/types';
 
 const menuOpen = ref(false);
 const dockedSide = ref<'left' | 'right'>('right');
+const orbStyle = ref<OrbStylePreset>('orb');
+const cpuPercent = ref(0);
 const isIdle = ref(false);
 const isHovered = ref(false);
 
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let cpuTimer: ReturnType<typeof setInterval> | null = null;
+let unlistenConfig: (() => void) | null = null;
+
+const cpuDash = computed(() => {
+  const c = 2 * Math.PI * 20;
+  const pct = Math.max(0, Math.min(100, cpuPercent.value)) / 100;
+  return `${(c * pct).toFixed(1)} ${c.toFixed(1)}`;
+});
+
+function startCpuPolling(): void {
+  if (cpuTimer) return;
+  const poll = async () => {
+    const m = await tauriBridge.getSystemMetrics();
+    cpuPercent.value = Math.round(m.cpuPercent);
+  };
+  void poll();
+  cpuTimer = setInterval(() => {
+    void poll();
+  }, 3000);
+}
+
+function stopCpuPolling(): void {
+  if (cpuTimer) {
+    clearInterval(cpuTimer);
+    cpuTimer = null;
+  }
+}
+
+watch(orbStyle, (val) => {
+  if (val === 'cpu-ring') startCpuPolling();
+  else stopCpuPolling();
+});
 
 function clearIdleTimer(): void {
   if (idleTimer) {
@@ -104,11 +139,19 @@ onMounted(async () => {
   if (cfg.orbSide === 'left' || cfg.orbSide === 'right') {
     dockedSide.value = cfg.orbSide;
   }
+  if (cfg.orbStyle) {
+    orbStyle.value = cfg.orbStyle;
+  }
+  unlistenConfig = await tauriBridge.onConfigUpdated((next) => {
+    if (next.orbStyle) orbStyle.value = next.orbStyle;
+  });
   scheduleIdle();
 });
 
 onUnmounted(() => {
   clearIdleTimer();
+  stopCpuPolling();
+  if (unlistenConfig) unlistenConfig();
 });
 </script>
 
@@ -124,12 +167,21 @@ onUnmounted(() => {
       type="button"
       :class="[
         `dock-${dockedSide}`,
+        `style-${orbStyle}`,
         { 'is-idle': isIdle && !isHovered && !menuOpen },
       ]"
       title="左键显示/隐藏工作台 · 按住自由拖动并贴边 · 右键快捷菜单"
       @mousedown="onPointerDown"
     >
-      <span class="orb-star">✦</span>
+      <template v-if="orbStyle === 'cpu-ring'">
+        <svg viewBox="0 0 48 48" class="cpu-svg">
+          <circle cx="24" cy="24" r="20" class="cpu-bg" />
+          <circle cx="24" cy="24" r="20" class="cpu-fg" :stroke-dasharray="cpuDash" />
+        </svg>
+        <span class="cpu-text">{{ cpuPercent }}%</span>
+      </template>
+      <span v-else-if="orbStyle === 'pill'" class="pill-bar" />
+      <span v-else class="orb-star">✦</span>
     </button>
 
     <div v-if="menuOpen" class="orb-menu">
@@ -150,7 +202,6 @@ onUnmounted(() => {
   height: 68px;
   display: grid;
   place-items: center;
-  /* Non-zero alpha keeps the entire 68x68 hit-test zone clickable in transparent WebView2 */
   background: rgba(10, 14, 30, 0.012);
   overflow: hidden;
   cursor: pointer;
@@ -175,7 +226,50 @@ onUnmounted(() => {
   display: grid;
   place-items: center;
   opacity: 0.94;
+  position: relative;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease, border-color 150ms ease;
+}
+
+.stellar-orb.style-pill {
+  width: 18px;
+  height: 52px;
+  border-radius: 999px;
+}
+
+.pill-bar {
+  width: 4px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(210, 228, 255, 0.88);
+  box-shadow: 0 0 8px rgba(138, 180, 255, 0.75);
+}
+
+.cpu-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.cpu-bg {
+  fill: none;
+  stroke: rgba(180, 206, 255, 0.16);
+  stroke-width: 3;
+}
+
+.cpu-fg {
+  fill: none;
+  stroke: #8ab4ff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dasharray 300ms ease;
+}
+
+.cpu-text {
+  font-size: 10.5px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .stellar-orb.is-idle.dock-right {

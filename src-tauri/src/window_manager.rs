@@ -530,7 +530,7 @@ pub fn snap_floating_ball_to_edge(app: AppHandle) -> Result<String, String> {
         cfg.orb_x = Some(target_x);
         cfg.orb_y = Some(target_y);
         cfg.orb_side = Some(side.clone());
-        let _ = crate::storage::save_config(cfg);
+        let _ = crate::storage::save_config_to_disk(&cfg);
     }
 
     Ok(side)
