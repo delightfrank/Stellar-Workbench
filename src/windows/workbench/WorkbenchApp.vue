@@ -22,7 +22,11 @@ import type {
 const searchQuery = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const settingsOpen = ref(false);
+const addMenuOpen = ref(false);
+const topbarHovered = ref(false);
+const topbarPinned = ref(false);
 const isElevated = ref(false);
+const selectedPath = ref<string | null>(null);
 const statusToast = ref<string | null>(null);
 
 const scannedItems = ref<DesktopItem[]>([]);
@@ -33,10 +37,8 @@ const config = ref<WorkbenchConfig | null>(null);
 const workspacesData = ref<WorkspacesData | null>(null);
 const dataPaths = ref<DataPathsInfo | null>(null);
 
-// Inline modal: edit virtual alias
 const aliasModal = ref<{ item: DesktopItem; draft: string } | null>(null);
 
-// Inline modal: add external reference
 const externalModal = ref<{
   open: boolean;
   path: string;
@@ -51,7 +53,6 @@ const externalModal = ref<{
   targetBoxId: '',
 });
 
-// Inline draft for adding an auto-route rule in settings
 const newRuleDraft = ref<{
   name: string;
   extensions: string;
@@ -69,6 +70,16 @@ const newRuleDraft = ref<{
 let unlistenDesktopChanged: (() => void) | null = null;
 let unlistenElevationChanged: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+const topbarVisible = computed(
+  () =>
+    topbarHovered.value ||
+    topbarPinned.value ||
+    isElevated.value ||
+    settingsOpen.value ||
+    addMenuOpen.value ||
+    searchQuery.value.trim().length > 0,
+);
 
 function showToast(msg: string): void {
   statusToast.value = msg;
@@ -176,7 +187,7 @@ async function refreshDesktopItems(): Promise<void> {
     }
 
     if (result.autoRoutedCount > 0) {
-      showToast(`已自动分流 ${result.autoRoutedCount} 个新桌面图标`);
+      showToast(`已自动分类 ${result.autoRoutedCount} 个桌面图标`);
     }
   }
 
@@ -286,6 +297,23 @@ async function handleSmartOrganize(): Promise<void> {
   }
 }
 
+async function handleResetAndReorganize(): Promise<void> {
+  if (!workspacesData.value || !config.value) return;
+  for (const ws of workspacesData.value.workspaces) {
+    for (const w of ws.widgets) {
+      if (!w.isInbox) w.itemPaths = [];
+    }
+  }
+  const { data, movedCount } = applyAutoRouteToInbox(
+    workspacesData.value,
+    mergedItems.value,
+    config.value.autoRouteRules,
+  );
+  workspacesData.value = data;
+  await persistWorkspaces();
+  showToast(`已按当前规则重新分类 ${movedCount} 个图标`);
+}
+
 function openAliasModal(item: DesktopItem): void {
   aliasModal.value = { item, draft: item.alias ?? item.name };
 }
@@ -306,6 +334,7 @@ async function saveAliasModal(): Promise<void> {
 }
 
 function openExternalModal(): void {
+  addMenuOpen.value = false;
   externalModal.value = {
     open: true,
     path: '',
@@ -372,12 +401,13 @@ async function handleRemoveExternal(itemPath: string): Promise<void> {
 }
 
 async function createCategoryBox(): Promise<void> {
+  addMenuOpen.value = false;
   if (!workspacesData.value || !activeWorkspace.value) return;
   const widgets = activeWorkspace.value.widgets;
   const maxRow = widgets.reduce((m, w) => Math.max(m, w.row + w.h), 1);
-  const countInLastBand = widgets.filter((w) => w.row === 1).length;
-  const col = countInLastBand < 3 ? countInLastBand * 4 + 1 : 1;
-  const row = countInLastBand < 3 ? 1 : maxRow;
+  const countInFirstBand = widgets.filter((w) => w.row === 1).length;
+  const col = countInFirstBand < 3 ? countInFirstBand * 4 + 1 : 1;
+  const row = countInFirstBand < 3 ? 1 : maxRow;
 
   widgets.push({
     id: `box-${Date.now()}`,
@@ -386,7 +416,7 @@ async function createCategoryBox(): Promise<void> {
     col,
     row,
     w: 4,
-    h: 6,
+    h: 5,
     viewMode: 'grid',
     isInbox: false,
     itemPaths: [],
@@ -560,6 +590,8 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       aliasModal.value = null;
     } else if (externalModal.value.open) {
       externalModal.value.open = false;
+    } else if (addMenuOpen.value) {
+      addMenuOpen.value = false;
     } else if (searchQuery.value) {
       searchQuery.value = '';
     } else if (settingsOpen.value) {
@@ -610,53 +642,83 @@ onUnmounted(() => {
       'is-elevated': isElevated,
       'has-builtin-backdrop': Boolean(config?.useBuiltinBackdrop),
     }"
+    @click="selectedPath = null; addMenuOpen = false"
   >
-    <header class="topbar">
-      <div class="brand">
+    <!-- Top auto-reveal hover trigger & subtle dock handle -->
+    <div
+      class="top-dock-area"
+      @mouseenter="topbarHovered = true"
+      @mouseleave="topbarHovered = false"
+    >
+      <div v-if="!topbarVisible" class="top-handle-pill" title="移到顶部展开导航与搜索">
         <span class="brand-star">✦</span>
-        <span class="brand-name">星空工作台</span>
+        <span>{{ activeWorkspace?.name ?? '星空工作台' }}</span>
       </div>
 
-      <nav v-if="workspacesData" class="workspace-tabs">
-        <button
-          v-for="ws in workspacesData.workspaces"
-          :key="ws.id"
-          type="button"
-          class="tab-btn"
-          :class="{ active: ws.id === activeWorkspace?.id }"
-          @click="switchWorkspace(ws.id)"
-        >
-          {{ ws.name }}
-        </button>
-        <button class="tab-btn add-tab" type="button" title="新建星域分页" @click="createWorkspacePage">
-          +
-        </button>
-      </nav>
+      <header class="topbar" :class="{ 'is-visible': topbarVisible }" @click.stop>
+        <nav v-if="workspacesData" class="workspace-tabs">
+          <button
+            v-for="ws in workspacesData.workspaces"
+            :key="ws.id"
+            type="button"
+            class="tab-btn"
+            :class="{ active: ws.id === activeWorkspace?.id }"
+            @click="switchWorkspace(ws.id)"
+          >
+            {{ ws.name }}
+          </button>
+          <button class="tab-btn add-tab" type="button" title="新建星域分页" @click="createWorkspacePage">
+            +
+          </button>
+        </nav>
 
-      <div class="search-wrap">
-        <input
-          ref="searchInputRef"
-          v-model="searchQuery"
-          class="search-input"
-          type="text"
-          placeholder="搜索图标、别名或拼音首字母 (Ctrl+K · Enter 启动)"
-          @keydown.enter="launchTopSearchResult"
-        />
-      </div>
+        <div class="search-wrap">
+          <input
+            ref="searchInputRef"
+            v-model="searchQuery"
+            class="search-input"
+            type="text"
+            placeholder="搜索图标、别名或拼音首字母 (Ctrl+K · Enter 打开)"
+            @keydown.enter="launchTopSearchResult"
+          />
+        </div>
 
-      <div class="top-actions">
-        <button class="pill-btn" type="button" @click="createCategoryBox">+ 分类盒</button>
-        <button class="pill-btn" type="button" @click="openExternalModal">+ 外部入口</button>
-        <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新</button>
-        <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
-          原生图标
-        </button>
-        <button v-if="config" class="pill-btn" type="button" @click="toggleMode">
-          {{ config.mode === 'desktop-pinned' ? '贴桌面底' : '后台隐藏' }}
-        </button>
-        <button class="pill-btn" type="button" @click="settingsOpen = !settingsOpen">设置</button>
-      </div>
-    </header>
+        <div class="top-actions">
+          <div class="add-menu-wrap">
+            <button
+              class="icon-pill-btn"
+              type="button"
+              title="新建分类盒 / 添加外部入口"
+              @click.stop="addMenuOpen = !addMenuOpen"
+            >
+              ＋
+            </button>
+            <div v-if="addMenuOpen" class="add-popover">
+              <button type="button" @click="createCategoryBox">新建分类盒</button>
+              <button type="button" @click="openExternalModal">添加外部入口</button>
+            </div>
+          </div>
+
+          <button
+            class="icon-pill-btn"
+            :class="{ active: topbarPinned }"
+            type="button"
+            :title="topbarPinned ? '取消固定顶栏（自动隐藏）' : '固定顶栏常驻显示'"
+            @click="topbarPinned = !topbarPinned"
+          >
+            📌
+          </button>
+          <button
+            class="icon-pill-btn"
+            type="button"
+            title="工作台设置"
+            @click="settingsOpen = !settingsOpen"
+          >
+            ⚙
+          </button>
+        </div>
+      </header>
+    </div>
 
     <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
 
@@ -665,6 +727,8 @@ onUnmounted(() => {
       :widgets="activeWorkspace.widgets"
       :items-by-widget="itemsByWidget"
       :new-paths="newPaths"
+      :selected-path="selectedPath"
+      @select-item="(p) => (selectedPath = p)"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-collapse="handleToggleCollapse"
@@ -680,12 +744,25 @@ onUnmounted(() => {
       @resize-widget="handleResizeWidget"
     />
 
-    <aside v-if="settingsOpen && config" class="settings-drawer">
+    <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
       <div class="drawer-header">
         <h2>工作台设置</h2>
         <button class="close-btn" type="button" @click="settingsOpen = false">✕</button>
       </div>
       <div class="drawer-body">
+        <div class="quick-tools-grid">
+          <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面图标</button>
+          <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
+            原生桌面图标开关
+          </button>
+          <button class="pill-btn" type="button" @click="toggleMode">
+            模式：{{ config.mode === 'desktop-pinned' ? '贴桌面底' : '后台隐藏' }}
+          </button>
+          <button class="pill-btn" type="button" @click="handleResetAndReorganize">
+            按规则重整全部图标
+          </button>
+        </div>
+
         <label class="setting-row">
           <span>开机静默自启</span>
           <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
@@ -703,12 +780,12 @@ onUnmounted(() => {
           <input v-model="config.floatingBallEnabled" type="checkbox" @change="toggleFloatingBall" />
         </label>
         <label class="setting-row">
-          <span>使用内置深空背景（替代透出原壁纸）</span>
-          <input v-model="config.useBuiltinBackdrop" type="checkbox" @change="updateConfig" />
-        </label>
-        <label class="setting-row">
           <span>退出时恢复原生桌面图标</span>
           <input v-model="config.restoreNativeIconsOnExit" type="checkbox" @change="updateConfig" />
+        </label>
+        <label class="setting-row">
+          <span>使用内置深空背景（替代透出原壁纸）</span>
+          <input v-model="config.useBuiltinBackdrop" type="checkbox" @change="updateConfig" />
         </label>
         <label class="setting-row">
           <span>新桌面图标自动规则分流</span>
@@ -718,7 +795,7 @@ onUnmounted(() => {
         <section class="rules-section">
           <div class="rules-header">
             <span>自动分流规则</span>
-            <button class="mini-pill" type="button" @click="handleSmartOrganize">立即整理收件箱</button>
+            <button class="mini-pill" type="button" @click="handleSmartOrganize">整理收件箱</button>
           </div>
           <div v-for="rule in config.autoRouteRules" :key="rule.id" class="rule-item">
             <label class="rule-check">
@@ -831,24 +908,49 @@ onUnmounted(() => {
   flex-direction: column;
 }
 
+.top-dock-area {
+  position: relative;
+  z-index: 40;
+  min-height: 14px;
+}
+
+.top-handle-pill {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--sw-text-muted);
+  background: rgba(13, 18, 34, 0.45);
+  border: 1px solid rgba(148, 179, 255, 0.16);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
 .topbar {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 18px 4px;
-  flex-wrap: wrap;
+  padding: 10px 18px 2px;
+  opacity: 0;
+  max-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateY(-8px);
+  transition: opacity 150ms ease, transform 150ms ease, max-height 150ms ease;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: var(--sw-surface);
-  border: 1px solid var(--sw-border);
-  backdrop-filter: blur(var(--sw-blur));
-  font-weight: 600;
+.topbar.is-visible {
+  opacity: 1;
+  max-height: 64px;
+  overflow: visible;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 
 .brand-star {
@@ -861,7 +963,7 @@ onUnmounted(() => {
 }
 
 .tab-btn {
-  padding: 6px 12px;
+  padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
   background: var(--sw-surface);
@@ -876,18 +978,18 @@ onUnmounted(() => {
 }
 
 .tab-btn.add-tab {
-  padding: 6px 10px;
+  padding: 5px 10px;
 }
 
 .search-wrap {
   flex: 1;
-  min-width: 220px;
-  max-width: 420px;
+  max-width: 440px;
+  margin: 0 auto;
 }
 
 .search-input {
   width: 100%;
-  padding: 7px 14px;
+  padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
   background: var(--sw-surface);
@@ -900,10 +1002,59 @@ onUnmounted(() => {
 }
 
 .top-actions {
-  margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+}
+
+.add-menu-wrap {
+  position: relative;
+}
+
+.icon-pill-btn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-surface);
+  backdrop-filter: blur(var(--sw-blur));
+  cursor: pointer;
+}
+
+.icon-pill-btn:hover,
+.icon-pill-btn.active {
+  border-color: var(--sw-border-strong);
+  background: var(--sw-surface-elevated);
+}
+
+.add-popover {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 70;
+  min-width: 132px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: var(--sw-radius-sm);
+  box-shadow: var(--sw-shadow);
+}
+
+.add-popover button {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-popover button:hover {
+  background: var(--sw-accent-soft);
 }
 
 .pill-btn {
@@ -911,7 +1062,6 @@ onUnmounted(() => {
   border-radius: 999px;
   border: 1px solid var(--sw-border);
   background: var(--sw-surface);
-  backdrop-filter: blur(var(--sw-blur));
   cursor: pointer;
 }
 
@@ -980,6 +1130,19 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+}
+
+.quick-tools-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--sw-border);
+}
+
+.quick-tools-grid .pill-btn {
+  font-size: 12px;
+  text-align: center;
 }
 
 .setting-row {

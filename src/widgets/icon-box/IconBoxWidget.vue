@@ -6,11 +6,13 @@ const props = defineProps<{
   widget: GridWidgetPlacement;
   items: DesktopItem[];
   newPaths?: Set<string>;
+  selectedPath?: string | null;
 }>();
 
 const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
+  selectItem: [path: string | null];
   toggleCollapse: [widgetId: string];
   toggleViewMode: [widgetId: string];
   moveItem: [itemPath: string, targetWidgetId: string];
@@ -46,6 +48,13 @@ function isHttpUrl(path: string): boolean {
 
 function isNewItem(path: string): boolean {
   return Boolean(props.newPaths?.has(path));
+}
+
+function onHeaderMouseDown(e: MouseEvent): void {
+  if (e.button !== 0 || editingTitle.value) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.box-actions') || target?.closest('input')) return;
+  emit('startMove', props.widget.id, e);
 }
 
 function startRename(): void {
@@ -90,6 +99,7 @@ function onDrop(e: DragEvent): void {
 
 function openContextMenu(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
+  emit('selectItem', item.path);
   const maxX = Math.max(8, window.innerWidth - 188);
   const maxY = Math.max(8, window.innerHeight - 190);
   contextItem.value = {
@@ -102,6 +112,11 @@ function openContextMenu(e: MouseEvent, item: DesktopItem): void {
 function closeContextMenu(): void {
   contextItem.value = null;
 }
+
+function onBoxClick(): void {
+  closeContextMenu();
+  emit('selectItem', null);
+}
 </script>
 
 <template>
@@ -111,17 +126,14 @@ function closeContextMenu(): void {
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
-    @click="closeContextMenu"
+    @click="onBoxClick"
   >
-    <header class="box-header">
+    <header
+      class="box-header"
+      title="按住标题栏可拖动位置"
+      @mousedown="onHeaderMouseDown"
+    >
       <div class="box-title-group">
-        <span
-          class="drag-grip"
-          title="按住拖拽移动位置"
-          @mousedown.stop.prevent="emit('startMove', widget.id, $event)"
-        >
-          ⋮⋮
-        </span>
         <span class="box-dot" :class="{ inbox: widget.isInbox }" />
         <input
           v-if="editingTitle"
@@ -136,8 +148,8 @@ function closeContextMenu(): void {
         <h3
           v-else
           class="box-title"
-          :title="widget.isInbox ? widget.title : '双击重命名分类盒'"
-          @dblclick="startRename"
+          :title="widget.isInbox ? widget.title : '按住拖动 · 双击重命名'"
+          @dblclick.stop="startRename"
         >
           {{ widget.title }}
         </h3>
@@ -183,30 +195,32 @@ function closeContextMenu(): void {
 
     <div v-if="!widget.collapsed" class="box-body" :class="viewMode">
       <div v-if="items.length === 0" class="empty-hint">
-        {{ widget.isInbox ? '桌面新增图标会自动进入这里' : '拖拽图标到此处进行收纳' }}
+        {{ widget.isInbox ? '未匹配规则的新图标会暂存在这里' : '拖拽图标到此处进行收纳' }}
       </div>
       <button
         v-for="item in items"
         :key="item.path"
         class="desktop-item"
+        :class="{ 'is-selected': selectedPath === item.path }"
         type="button"
         draggable="true"
         :title="item.path"
         @dragstart="onDragStart($event, item)"
-        @click="emit('launch', item.path, false)"
+        @click.stop="emit('selectItem', item.path); closeContextMenu()"
+        @dblclick.stop="emit('launch', item.path, false)"
+        @keydown.enter.prevent="emit('launch', item.path, false)"
         @contextmenu="openContextMenu($event, item)"
       >
         <span v-if="isNewItem(item.path)" class="new-badge" title="新发现图标">NEW</span>
-        <span class="item-glyph">
-          <img
-            v-if="item.iconDataUrl"
-            class="item-icon-img"
-            :src="item.iconDataUrl"
-            :alt="item.alias || item.name"
-            loading="lazy"
-          />
-          <template v-else>{{ glyphFor(item) }}</template>
-        </span>
+        <img
+          v-if="item.iconDataUrl"
+          class="native-icon"
+          :src="item.iconDataUrl"
+          :alt="item.alias || item.name"
+          loading="lazy"
+          draggable="false"
+        />
+        <span v-else class="fallback-glyph">{{ glyphFor(item) }}</span>
         <span class="item-name">{{ item.alias || item.name }}</span>
       </button>
     </div>
@@ -289,6 +303,11 @@ function closeContextMenu(): void {
   justify-content: space-between;
   padding: 10px 12px;
   border-bottom: 1px solid rgba(148, 179, 255, 0.12);
+  cursor: grab;
+}
+
+.box-header:active {
+  cursor: grabbing;
 }
 
 .box-title-group {
@@ -305,38 +324,6 @@ function closeContextMenu(): void {
   border-radius: 50%;
   background: var(--sw-accent);
   flex-shrink: 0;
-}
-
-.drag-grip {
-  color: var(--sw-text-muted);
-  font-size: 12px;
-  letter-spacing: -1px;
-  cursor: grab;
-  padding: 2px 3px;
-  border-radius: 4px;
-}
-
-.drag-grip:hover {
-  color: var(--sw-text);
-  background: var(--sw-surface-hover);
-}
-
-.resize-handle {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 12px;
-  height: 12px;
-  cursor: nwse-resize;
-  border-right: 2px solid rgba(148, 179, 255, 0.35);
-  border-bottom: 2px solid rgba(148, 179, 255, 0.35);
-  border-bottom-right-radius: 4px;
-  opacity: 0.65;
-}
-
-.resize-handle:hover {
-  opacity: 1;
-  border-color: var(--sw-accent);
 }
 
 .box-dot.inbox {
@@ -374,6 +361,7 @@ function closeContextMenu(): void {
   display: flex;
   align-items: center;
   gap: 4px;
+  cursor: default;
 }
 
 .mini-action-btn {
@@ -411,15 +399,15 @@ function closeContextMenu(): void {
 
 .box-body {
   flex: 1;
-  padding: 10px;
+  padding: 12px;
   overflow-y: auto;
 }
 
 .box-body.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   grid-auto-rows: max-content;
-  gap: 8px;
+  gap: 10px 8px;
 }
 
 .box-body.list {
@@ -448,18 +436,26 @@ function closeContextMenu(): void {
   background: transparent;
   cursor: pointer;
   text-align: center;
+  outline: none;
+  transition: background-color 100ms ease, border-color 100ms ease;
 }
 
 .box-body.list .desktop-item {
   flex-direction: row;
   justify-content: flex-start;
   padding: 6px 8px;
+  gap: 10px;
   text-align: left;
 }
 
 .desktop-item:hover {
-  background: var(--sw-surface-hover);
-  border-color: var(--sw-border);
+  background: rgba(148, 179, 255, 0.12);
+  border-color: rgba(148, 179, 255, 0.24);
+}
+
+.desktop-item.is-selected {
+  background: rgba(122, 162, 255, 0.24);
+  border-color: rgba(148, 179, 255, 0.65);
 }
 
 .new-badge {
@@ -470,44 +466,47 @@ function closeContextMenu(): void {
   font-size: 9px;
   font-weight: 700;
   border-radius: 999px;
-  background: rgba(255, 212, 121, 0.9);
+  background: rgba(255, 212, 121, 0.92);
   color: #101628;
 }
 
-.item-glyph {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--sw-accent-soft);
-  color: var(--sw-starlight);
-  font-size: 15px;
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-.item-icon-img {
-  width: 28px;
-  height: 28px;
+.native-icon {
+  width: 48px;
+  height: 48px;
   object-fit: contain;
   pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
 }
 
-.box-body.list .item-glyph {
+.box-body.list .native-icon {
   width: 24px;
   height: 24px;
-  font-size: 12px;
+  flex-shrink: 0;
 }
 
-.box-body.list .item-icon-img {
-  width: 20px;
-  height: 20px;
+.fallback-glyph {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  color: var(--sw-starlight);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.4));
+}
+
+.box-body.list .fallback-glyph {
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+  flex-shrink: 0;
 }
 
 .item-name {
   width: 100%;
   font-size: 12px;
+  line-height: 1.3;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -548,5 +547,32 @@ function closeContextMenu(): void {
 
 .context-menu button.danger-item {
   color: var(--sw-danger);
+}
+
+.resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 5px;
+}
+
+.resize-handle::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid rgba(148, 179, 255, 0.42);
+  border-bottom: 2px solid rgba(148, 179, 255, 0.42);
+  border-bottom-right-radius: 3px;
+  transition: border-color 120ms ease;
+}
+
+.resize-handle:hover::after {
+  border-color: var(--sw-accent);
 }
 </style>

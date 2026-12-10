@@ -69,6 +69,10 @@ async function toggleModeFromOrb(): Promise<void> {
 
 function onContextMenu(e: MouseEvent): void {
   e.preventDefault();
+  if (isTauriRuntime()) {
+    void tauriBridge.showOrbContextMenu();
+    return;
+  }
   menuOpen.value = !menuOpen.value;
 }
 

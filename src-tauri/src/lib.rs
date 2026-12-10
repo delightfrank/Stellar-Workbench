@@ -71,6 +71,7 @@ pub fn run() {
             storage::save_workspaces,
             storage::export_backup_json,
             storage::import_backup_json,
+            tray::show_orb_context_menu,
             quit_app,
         ])
         .run(tauri::generate_context!())

@@ -9,11 +9,13 @@ const props = defineProps<{
   widgets: GridWidgetPlacement[];
   itemsByWidget: Record<string, DesktopItem[]>;
   newPaths?: Set<string>;
+  selectedPath?: string | null;
 }>();
 
 const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
+  selectItem: [path: string | null];
   toggleCollapse: [widgetId: string];
   toggleViewMode: [widgetId: string];
   moveItem: [itemPath: string, targetWidgetId: string];
@@ -65,7 +67,7 @@ function stepSizes(): { colStep: number; rowStep: number } {
   const innerWidth = Math.max(240, width - 36);
   return {
     colStep: innerWidth / 12,
-    rowStep: 66, // 52px row + 14px gap
+    rowStep: 72, // 58px row + 14px gap
   };
 }
 
@@ -164,8 +166,10 @@ onUnmounted(() => {
           :widget="widget"
           :items="itemsByWidget[widget.id] ?? []"
           :new-paths="newPaths"
+          :selected-path="selectedPath"
           @launch="(p, admin) => emit('launch', p, admin)"
           @reveal="(p) => emit('reveal', p)"
+          @select-item="(p) => emit('selectItem', p)"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
           @toggle-view-mode="(id) => emit('toggleViewMode', id)"
           @move-item="(itemPath, targetId) => emit('moveItem', itemPath, targetId)"
@@ -188,10 +192,10 @@ onUnmounted(() => {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: 12px 18px 18px;
+  padding: 20px 18px 18px;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-auto-rows: 52px;
+  grid-auto-rows: 58px;
   gap: 14px;
   overflow-y: auto;
 }

@@ -22,35 +22,49 @@ async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Prom
 }
 
 const DEFAULT_CONFIG: WorkbenchConfig = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   mode: 'desktop-pinned',
   hotkeyEnabled: true,
   hotkey: 'Alt+Space',
   floatingBallEnabled: true,
   autoStart: false,
   restoreNativeIconsOnExit: true,
-  autoRouteEnabled: false,
+  autoRouteEnabled: true,
   autoRouteRules: [
     {
-      id: 'rule-docs',
-      name: '文档归类',
+      id: 'rule-apps',
+      name: '常用软件与快捷方式',
       enabled: true,
-      extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md'],
+      extensions: ['lnk', 'exe', 'msi', 'bat', 'cmd', 'appref-ms'],
+      targetBoxId: 'box-apps',
+    },
+    {
+      id: 'rule-docs',
+      name: '文档资料',
+      enabled: true,
+      extensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv', 'json', 'wps', 'et', 'dps'],
       targetBoxId: 'box-docs',
     },
     {
       id: 'rule-folders',
-      name: '桌面文件夹归类',
+      name: '桌面文件夹',
       enabled: true,
       onlyDir: true,
-      targetBoxId: 'box-docs',
+      targetBoxId: 'box-folders',
+    },
+    {
+      id: 'rule-archives',
+      name: '压缩包',
+      enabled: true,
+      extensions: ['zip', 'rar', '7z', 'tar', 'gz'],
+      targetBoxId: 'box-folders',
     },
   ],
   useBuiltinBackdrop: false,
 };
 
 const DEFAULT_WORKSPACES: WorkspacesData = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   activeWorkspaceId: 'ws-main',
   itemAliases: {},
   externalEntries: [],
@@ -61,25 +75,13 @@ const DEFAULT_WORKSPACES: WorkspacesData = {
       name: '主星域',
       widgets: [
         {
-          id: 'box-inbox',
-          pluginId: 'com.stellar.icon-box',
-          title: '星尘收件箱',
-          col: 1,
-          row: 1,
-          w: 4,
-          h: 6,
-          viewMode: 'grid',
-          isInbox: true,
-          itemPaths: [],
-        },
-        {
           id: 'box-apps',
           pluginId: 'com.stellar.icon-box',
           title: '常用软件',
-          col: 5,
+          col: 1,
           row: 1,
-          w: 4,
-          h: 6,
+          w: 6,
+          h: 7,
           viewMode: 'grid',
           itemPaths: [],
         },
@@ -87,11 +89,34 @@ const DEFAULT_WORKSPACES: WorkspacesData = {
           id: 'box-docs',
           pluginId: 'com.stellar.icon-box',
           title: '文档资料',
-          col: 9,
+          col: 7,
           row: 1,
-          w: 4,
-          h: 6,
-          viewMode: 'list',
+          w: 6,
+          h: 4,
+          viewMode: 'grid',
+          itemPaths: [],
+        },
+        {
+          id: 'box-folders',
+          pluginId: 'com.stellar.icon-box',
+          title: '文件夹与压缩包',
+          col: 7,
+          row: 5,
+          w: 3,
+          h: 3,
+          viewMode: 'grid',
+          itemPaths: [],
+        },
+        {
+          id: 'box-inbox',
+          pluginId: 'com.stellar.icon-box',
+          title: '星尘收件箱',
+          col: 10,
+          row: 5,
+          w: 3,
+          h: 3,
+          viewMode: 'grid',
+          isInbox: true,
           itemPaths: [],
         },
       ],
@@ -340,6 +365,12 @@ export const tauriBridge = {
     };
     if (parsed.config) await this.saveConfig(parsed.config);
     if (parsed.workspaces) await this.saveWorkspaces(parsed.workspaces);
+  },
+
+  async showOrbContextMenu(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('show_orb_context_menu');
+    }
   },
 
   async quitApp(): Promise<void> {
