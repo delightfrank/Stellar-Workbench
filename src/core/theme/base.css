@@ -28,22 +28,10 @@ select {
   color: inherit;
 }
 
-/* Optional static deep-space starry backdrop (zero GPU loop) */
-.workbench-shell.has-builtin-backdrop {
-  background-color: #080d1d;
-  background-image:
-    radial-gradient(1px 1px at 12% 18%, rgba(226, 236, 255, 0.7), transparent),
-    radial-gradient(1.5px 1.5px at 28% 64%, rgba(122, 162, 255, 0.75), transparent),
-    radial-gradient(1px 1px at 46% 32%, rgba(255, 255, 255, 0.55), transparent),
-    radial-gradient(1.5px 1.5px at 72% 24%, rgba(190, 214, 255, 0.65), transparent),
-    radial-gradient(1px 1px at 84% 72%, rgba(226, 236, 255, 0.6), transparent),
-    radial-gradient(ellipse at 50% 0%, rgba(36, 56, 114, 0.48), rgba(8, 12, 26, 0.96) 72%);
-}
-
 /* Soft backdrop veil only when temporarily elevated to TopMost */
 .workbench-shell.is-elevated {
-  background: radial-gradient(circle at 50% 20%, rgba(24, 34, 68, 0.46), rgba(8, 11, 22, 0.68));
-  backdrop-filter: blur(8px);
+  background: radial-gradient(circle at 50% 20%, rgba(18, 28, 56, 0.24), rgba(8, 12, 24, 0.34));
+  backdrop-filter: blur(4px);
 }
 
 /* Whisper-quiet scrollbars */

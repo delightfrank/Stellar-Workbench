@@ -4,6 +4,16 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+function effectiveHeight(widget: GridWidgetPlacement): number {
+  return widget.collapsed ? 1 : widget.h;
+}
+
+function overlaps(a: GridWidgetPlacement, b: GridWidgetPlacement): boolean {
+  const horiz = a.col < b.col + b.w && a.col + a.w > b.col;
+  if (!horiz) return false;
+  return a.row < b.row + effectiveHeight(b) && a.row + effectiveHeight(a) > b.row;
+}
+
 /**
  * Clamps a widget's grid coordinates and span within [1..maxCols] and [1..99].
  */
@@ -19,7 +29,78 @@ export function clampWidgetBounds(
 }
 
 /**
- * Moves a widget to a target (col, row) cell, clamping within grid bounds.
+ * Resolves grid overlaps by pushing colliding widgets downward, keeping `anchorId` fixed.
+ */
+export function resolveCollisions(
+  widgets: GridWidgetPlacement[],
+  anchorId?: string,
+  maxCols = 12,
+): GridWidgetPlacement[] {
+  const placed: GridWidgetPlacement[] = [];
+  const next = widgets.map((w) => clampWidgetBounds(w, maxCols));
+
+  const anchor = anchorId ? next.find((w) => w.id === anchorId) : undefined;
+  if (anchor) {
+    placed.push({ ...anchor });
+  }
+
+  const rest = next
+    .filter((w) => w.id !== anchorId)
+    .sort((a, b) => a.row - b.row || a.col - b.col);
+
+  for (const item of rest) {
+    const candidate = { ...item };
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const blocker of placed) {
+        if (overlaps(candidate, blocker)) {
+          candidate.row = blocker.row + effectiveHeight(blocker);
+          changed = true;
+        }
+      }
+    }
+    placed.push(candidate);
+  }
+
+  const byId = new Map(placed.map((w) => [w.id, w]));
+  return next.map((w) => byId.get(w.id) ?? w);
+}
+
+/**
+ * Finds the first non-overlapping (col, row) slot for a new widget of size (w, h).
+ */
+export function findNextOpenSlot(
+  widgets: GridWidgetPlacement[],
+  w: number,
+  h: number,
+  maxCols = 12,
+): { col: number; row: number } {
+  const spanW = clamp(w, 2, maxCols);
+  const spanH = clamp(h, 2, 16);
+  for (let row = 1; row <= 99; row += 1) {
+    for (let col = 1; col <= maxCols - spanW + 1; col += 1) {
+      const probe: GridWidgetPlacement = {
+        id: '__probe__',
+        pluginId: '',
+        title: '',
+        col,
+        row,
+        w: spanW,
+        h: spanH,
+        itemPaths: [],
+      };
+      if (!widgets.some((existing) => overlaps(probe, existing))) {
+        return { col, row };
+      }
+    }
+  }
+  const maxRow = widgets.reduce((m, item) => Math.max(m, item.row + effectiveHeight(item)), 1);
+  return { col: 1, row: maxRow };
+}
+
+/**
+ * Moves a widget to a target (col, row) cell and pushes colliding widgets downward.
  */
 export function moveWidgetToCell(
   widgets: GridWidgetPlacement[],
@@ -28,14 +109,15 @@ export function moveWidgetToCell(
   row: number,
   maxCols = 12,
 ): GridWidgetPlacement[] {
-  return widgets.map((widget) => {
+  const moved = widgets.map((widget) => {
     if (widget.id !== widgetId) return widget;
     return clampWidgetBounds({ ...widget, col, row }, maxCols);
   });
+  return resolveCollisions(moved, widgetId, maxCols);
 }
 
 /**
- * Resizes a widget to (w, h) grid cells, clamping within grid bounds.
+ * Resizes a widget to (w, h) grid cells and pushes colliding widgets downward.
  */
 export function resizeWidgetSpan(
   widgets: GridWidgetPlacement[],
@@ -44,8 +126,9 @@ export function resizeWidgetSpan(
   h: number,
   maxCols = 12,
 ): GridWidgetPlacement[] {
-  return widgets.map((widget) => {
+  const resized = widgets.map((widget) => {
     if (widget.id !== widgetId) return widget;
     return clampWidgetBounds({ ...widget, w, h }, maxCols);
   });
+  return resolveCollisions(resized, widgetId, maxCols);
 }

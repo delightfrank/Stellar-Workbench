@@ -1,10 +1,41 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { isTauriRuntime, tauriBridge } from '@/core/tauri-bridge';
 
 const menuOpen = ref(false);
-const currentMode = ref<'desktop-pinned' | 'background-hidden'>('desktop-pinned');
+const dockedSide = ref<'left' | 'right'>('right');
+const isIdle = ref(false);
+const isHovered = ref(false);
+
 let lastDragEndTime = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdle(): void {
+  clearIdleTimer();
+  idleTimer = setTimeout(() => {
+    if (!isHovered.value && !menuOpen.value) {
+      isIdle.value = true;
+    }
+  }, 3000);
+}
+
+function onStageEnter(): void {
+  isHovered.value = true;
+  isIdle.value = false;
+  clearIdleTimer();
+}
+
+function onStageLeave(): void {
+  isHovered.value = false;
+  scheduleIdle();
+}
 
 function onPointerDown(e: MouseEvent): void {
   if (e.button !== 0 || !isTauriRuntime()) return;
@@ -21,10 +52,14 @@ function onPointerDown(e: MouseEvent): void {
     const dist = Math.hypot(moveEv.screenX - downX, moveEv.screenY - downY);
     if (dist > 5) {
       cleanup();
+      isIdle.value = false;
+      clearIdleTimer();
       lastDragEndTime = Date.now();
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
       await getCurrentWindow().startDragging();
       lastDragEndTime = Date.now();
+      dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
+      scheduleIdle();
     }
   };
 
@@ -44,16 +79,6 @@ async function onOrbClick(): Promise<void> {
   await tauriBridge.toggleWorkbench();
 }
 
-async function toggleModeFromOrb(): Promise<void> {
-  const next = currentMode.value === 'desktop-pinned' ? 'background-hidden' : 'desktop-pinned';
-  currentMode.value = next;
-  await tauriBridge.setWorkbenchMode(next);
-  const cfg = await tauriBridge.loadConfig();
-  cfg.mode = next;
-  await tauriBridge.saveConfig(cfg);
-  menuOpen.value = false;
-}
-
 function onContextMenu(e: MouseEvent): void {
   e.preventDefault();
   if (isTauriRuntime()) {
@@ -63,18 +88,30 @@ function onContextMenu(e: MouseEvent): void {
   menuOpen.value = !menuOpen.value;
 }
 
-onMounted(async () => {
-  const cfg = await tauriBridge.loadConfig();
-  currentMode.value = cfg.mode;
+onMounted(() => {
+  scheduleIdle();
+});
+
+onUnmounted(() => {
+  clearIdleTimer();
 });
 </script>
 
 <template>
-  <div class="orb-stage" @contextmenu="onContextMenu">
+  <div
+    class="orb-stage"
+    :class="[
+      `dock-${dockedSide}`,
+      { 'is-idle': isIdle && !isHovered && !menuOpen },
+    ]"
+    @mouseenter="onStageEnter"
+    @mouseleave="onStageLeave"
+    @contextmenu="onContextMenu"
+  >
     <button
       class="stellar-orb"
       type="button"
-      title="左键唤出/收起 · 按住自由拖动 · 右键快捷菜单"
+      title="左键显示/隐藏工作台 · 按住自由拖动并贴边 · 右键快捷菜单"
       @mousedown="onPointerDown"
       @click="onOrbClick"
     >
@@ -83,10 +120,7 @@ onMounted(async () => {
 
     <div v-if="menuOpen" class="orb-menu">
       <button type="button" @click="tauriBridge.toggleWorkbench(); menuOpen = false">
-        唤出/收起
-      </button>
-      <button type="button" @click="toggleModeFromOrb">
-        {{ currentMode === 'desktop-pinned' ? '切至隐藏' : '切至贴底' }}
+        显示/隐藏
       </button>
       <button type="button" @click="tauriBridge.toggleNativeDesktopIcons(); menuOpen = false">
         原生图标
@@ -104,6 +138,17 @@ onMounted(async () => {
   place-items: center;
   background: transparent;
   overflow: hidden;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
+}
+
+.orb-stage.is-idle.dock-right {
+  transform: translateX(22px);
+  opacity: 0.38;
+}
+
+.orb-stage.is-idle.dock-left {
+  transform: translateX(-22px);
+  opacity: 0.38;
 }
 
 .stellar-orb {
@@ -124,7 +169,7 @@ onMounted(async () => {
   cursor: pointer;
   display: grid;
   place-items: center;
-  opacity: 0.88;
+  opacity: 0.92;
   transition: opacity 150ms ease, transform 150ms ease, border-color 150ms ease;
 }
 
@@ -151,8 +196,8 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1px;
-  padding: 3px;
+  gap: 2px;
+  padding: 4px;
   border-radius: 10px;
   background: rgba(16, 22, 42, 0.95);
   border: 1px solid rgba(148, 179, 255, 0.35);

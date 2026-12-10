@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
-import { moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
+import { findNextOpenSlot, moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import { tauriBridge } from '@/core/tauri-bridge';
 import {
@@ -26,17 +26,14 @@ import type {
   DesktopItem,
   IndexStats,
   WorkbenchConfig,
-  WorkbenchMode,
   WorkspacesData,
 } from '@/core/plugin-host/types';
 
 const paletteOpen = ref(false);
 const settingsOpen = ref(false);
+const settingsTab = ref<'general' | 'search' | 'rules'>('general');
 const addMenuOpen = ref(false);
-const topbarHovered = ref(false);
-const topbarPinned = ref(true);
 const isElevated = ref(false);
-const zenMode = ref(false);
 const selectedPaths = ref<Set<string>>(new Set());
 const statusToast = ref<string | null>(null);
 
@@ -91,17 +88,6 @@ const newRuleDraft = ref<{
 let unlistenDesktopChanged: (() => void) | null = null;
 let unlistenElevationChanged: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
-
-const topbarVisible = computed(
-  () =>
-    !zenMode.value &&
-    (topbarPinned.value ||
-      topbarHovered.value ||
-      pointerDragState.active ||
-      isElevated.value ||
-      settingsOpen.value ||
-      addMenuOpen.value),
-);
 
 function showToast(msg: string): void {
   statusToast.value = msg;
@@ -560,10 +546,7 @@ async function createCategoryBox(): Promise<void> {
   addMenuOpen.value = false;
   if (!workspacesData.value || !activeWorkspace.value) return;
   const widgets = activeWorkspace.value.widgets;
-  const maxRow = widgets.reduce((m, w) => Math.max(m, w.row + w.h), 1);
-  const countInFirstBand = widgets.filter((w) => w.row === 1).length;
-  const col = countInFirstBand < 3 ? countInFirstBand * 4 + 1 : 1;
-  const row = countInFirstBand < 3 ? 1 : maxRow;
+  const { col, row } = findNextOpenSlot(widgets, 4, 5);
 
   widgets.push({
     id: `box-${Date.now()}`,
@@ -634,7 +617,14 @@ async function commitRenameWorkspace(): Promise<void> {
 
 function openWorkspaceContextMenu(e: MouseEvent, ws: { id: string; name: string }): void {
   e.preventDefault();
-  wsContextMenu.value = { id: ws.id, name: ws.name, x: e.clientX, y: e.clientY + 6 };
+  const maxX = Math.max(8, window.innerWidth - 156);
+  const maxY = Math.max(8, window.innerHeight - 160);
+  wsContextMenu.value = {
+    id: ws.id,
+    name: ws.name,
+    x: Math.min(e.clientX, maxX),
+    y: Math.min(e.clientY + 6, maxY),
+  };
 }
 
 async function handleMoveWorkspace(id: string, dir: -1 | 1): Promise<void> {
@@ -662,13 +652,28 @@ async function confirmDeleteWorkspace(): Promise<void> {
   showToast(`已删除「${target.name}」，图标已安全回流至收件箱`);
 }
 
-async function toggleMode(): Promise<void> {
-  if (!config.value) return;
-  const next: WorkbenchMode =
-    config.value.mode === 'desktop-pinned' ? 'background-hidden' : 'desktop-pinned';
-  config.value.mode = next;
-  await tauriBridge.setWorkbenchMode(next);
-  await tauriBridge.saveConfig(config.value);
+async function handleImportBackup(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const raw = await file.text();
+    await tauriBridge.importBackupJson(raw);
+    const [loadedConfig, loadedWs] = await Promise.all([
+      tauriBridge.loadConfig(),
+      tauriBridge.loadWorkspaces(),
+    ]);
+    config.value = loadedConfig;
+    workspacesData.value = loadedWs;
+    await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
+    await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
+    await refreshDesktopItems();
+    showToast('已成功恢复配置与星域布局');
+  } catch (err) {
+    showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    input.value = '';
+  }
 }
 
 async function updateConfig(): Promise<void> {
@@ -741,31 +746,6 @@ async function handleExportBackup(): Promise<void> {
   showToast('已导出配置备份（同时已存至 backups/ 目录）');
 }
 
-async function handleImportBackup(e: Event): Promise<void> {
-  const input = e.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  try {
-    const raw = await file.text();
-    await tauriBridge.importBackupJson(raw);
-    const [loadedConfig, loadedWs] = await Promise.all([
-      tauriBridge.loadConfig(),
-      tauriBridge.loadWorkspaces(),
-    ]);
-    config.value = loadedConfig;
-    workspacesData.value = loadedWs;
-    await tauriBridge.setWorkbenchMode(loadedConfig.mode);
-    await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
-    await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
-    await refreshDesktopItems();
-    showToast('已成功恢复配置与星域布局');
-  } catch (err) {
-    showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
-  } finally {
-    input.value = '';
-  }
-}
-
 async function addAutoRouteRule(): Promise<void> {
   if (!config.value) return;
   const name = newRuleDraft.value.name.trim();
@@ -804,12 +784,31 @@ async function deleteAutoRouteRule(ruleId: string): Promise<void> {
   await updateConfig();
 }
 
-function toggleZenMode(): void {
-  zenMode.value = !zenMode.value;
-  if (zenMode.value) {
-    settingsOpen.value = false;
-    addMenuOpen.value = false;
-    paletteOpen.value = false;
+async function handleOneClickHide(): Promise<void> {
+  settingsOpen.value = false;
+  addMenuOpen.value = false;
+  paletteOpen.value = false;
+  wsContextMenu.value = null;
+  isElevated.value = false;
+  await tauriBridge.hideWorkbench();
+}
+
+function onShellClick(): void {
+  selectedPaths.value = new Set();
+  addMenuOpen.value = false;
+  wsContextMenu.value = null;
+  if (isElevated.value) {
+    isElevated.value = false;
+    void tauriBridge.dropWorkbench();
+  }
+}
+
+function onEmptyDoubleClick(): void {
+  if (isElevated.value) {
+    isElevated.value = false;
+    void tauriBridge.dropWorkbench();
+  } else {
+    void handleOneClickHide();
   }
 }
 
@@ -819,7 +818,6 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping)) {
     e.preventDefault();
-    zenMode.value = false;
     paletteOpen.value = true;
   } else if (e.key === 'Delete' && !isTyping && selectedPaths.value.size > 0 && !paletteOpen.value) {
     e.preventDefault();
@@ -841,8 +839,6 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       addMenuOpen.value = false;
     } else if (settingsOpen.value) {
       settingsOpen.value = false;
-    } else if (zenMode.value) {
-      zenMode.value = false;
     } else if (isElevated.value) {
       isElevated.value = false;
       void tauriBridge.dropWorkbench();
@@ -872,7 +868,6 @@ onMounted(async () => {
     unlistenElevationChanged = await tauriBridge.onElevationChanged(({ elevated, openPalette }) => {
       isElevated.value = elevated;
       if (elevated) {
-        zenMode.value = false;
         if (openPalette) {
           paletteOpen.value = true;
         }
@@ -896,27 +891,13 @@ onUnmounted(() => {
 <template>
   <div
     class="workbench-shell"
-    :class="{
-      'is-elevated': isElevated,
-      'has-builtin-backdrop': Boolean(config?.useBuiltinBackdrop),
-      'is-zen': zenMode,
-    }"
-    @click="selectedPaths = new Set(); addMenuOpen = false; wsContextMenu = null"
-    @dblclick.self="toggleZenMode"
+    :class="{ 'is-elevated': isElevated }"
+    @click="onShellClick"
+    @dblclick.self="onEmptyDoubleClick"
   >
-    <!-- Topbar (pinned by default; auto-reveals on hover when unpinned) -->
-    <div
-      v-if="!zenMode"
-      class="top-dock-area"
-      @mouseenter="topbarHovered = true"
-      @mouseleave="topbarHovered = false"
-    >
-      <div v-if="!topbarVisible" class="top-handle-pill" title="移到顶部展开星域切换与搜索">
-        <span class="brand-star">✦</span>
-        <span>{{ activeWorkspace?.name ?? '星空工作台' }}</span>
-      </div>
-
-      <header class="topbar" :class="{ 'is-visible': topbarVisible }" @click.stop>
+    <!-- Topbar (always visible) -->
+    <div class="top-dock-area">
+      <header class="topbar is-visible" @click.stop>
         <nav v-if="workspacesData" class="workspace-tabs">
           <template v-for="ws in workspacesData.workspaces" :key="ws.id">
             <input
@@ -983,19 +964,10 @@ onUnmounted(() => {
           <button
             class="icon-pill-btn"
             type="button"
-            title="纯净观壁纸模式（也可双击空白处）"
-            @click="toggleZenMode"
+            title="一键隐藏工作台（双击空白处也可隐藏，点悬浮球或 Alt+Space 恢复）"
+            @click="handleOneClickHide"
           >
             👁
-          </button>
-          <button
-            class="icon-pill-btn"
-            :class="{ active: topbarPinned }"
-            type="button"
-            :title="topbarPinned ? '取消固定顶栏（改为悬停显示）' : '固定顶栏常驻显示'"
-            @click="topbarPinned = !topbarPinned"
-          >
-            📌
           </button>
           <button
             class="icon-pill-btn"
@@ -1060,23 +1032,19 @@ onUnmounted(() => {
     </Teleport>
 
     <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
-    <div v-if="zenMode" class="zen-hint" @dblclick="toggleZenMode">
-      纯净观壁纸模式 · 双击任意空白处恢复
-    </div>
 
     <StarlightDock
       v-if="isHomeWorkspace && config"
       :items="dockItems"
       :pinned-paths="pinnedPaths"
       :show-clock="config.showClock !== false"
-      :zen-mode="zenMode"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-pin="handleTogglePin"
     />
 
     <GridCanvas
-      v-if="activeWorkspace && !zenMode"
+      v-if="activeWorkspace"
       :widgets="activeWorkspace.widgets"
       :items-by-widget="itemsByWidget"
       :new-paths="newPaths"
@@ -1105,7 +1073,7 @@ onUnmounted(() => {
       @remove-external="handleRemoveExternal"
       @move-widget="handleMoveWidget"
       @resize-widget="handleResizeWidget"
-      @dblclick-empty="toggleZenMode"
+      @dblclick-empty="onEmptyDoubleClick"
     />
 
     <CommandPalette
@@ -1123,129 +1091,153 @@ onUnmounted(() => {
         <h2>工作台设置</h2>
         <button class="close-btn" type="button" @click="settingsOpen = false">✕</button>
       </div>
+      <div class="drawer-tabs">
+        <button
+          type="button"
+          class="drawer-tab"
+          :class="{ active: settingsTab === 'general' }"
+          @click="settingsTab = 'general'"
+        >
+          常规
+        </button>
+        <button
+          type="button"
+          class="drawer-tab"
+          :class="{ active: settingsTab === 'search' }"
+          @click="settingsTab = 'search'"
+        >
+          文件检索
+        </button>
+        <button
+          type="button"
+          class="drawer-tab"
+          :class="{ active: settingsTab === 'rules' }"
+          @click="settingsTab = 'rules'"
+        >
+          分流规则
+        </button>
+      </div>
       <div class="drawer-body">
-        <div class="quick-tools-grid">
-          <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面图标</button>
-          <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
-            原生桌面图标开关
-          </button>
-          <button class="pill-btn" type="button" @click="toggleMode">
-            模式：{{ config.mode === 'desktop-pinned' ? '贴桌面底' : '后台隐藏' }}
-          </button>
-          <button class="pill-btn" type="button" @click="handleResetAndReorganize">
-            按规则重整全部图标
-          </button>
-        </div>
-
-        <label class="setting-row">
-          <span>显示首页极简时钟</span>
-          <input v-model="config.showClock" type="checkbox" @change="updateConfig" />
-        </label>
-        <label class="setting-row">
-          <span>开机静默自启</span>
-          <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
-        </label>
-        <label class="setting-row">
-          <span>全局快捷键唤出</span>
-          <input v-model="config.hotkeyEnabled" type="checkbox" @change="syncHotkey" />
-        </label>
-        <div v-if="config.hotkeyEnabled" class="hotkey-row">
-          <input v-model="config.hotkey" type="text" placeholder="如 Alt+Space" />
-          <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
-        </div>
-        <label class="setting-row">
-          <span>启用悬浮球唤出</span>
-          <input v-model="config.floatingBallEnabled" type="checkbox" @change="toggleFloatingBall" />
-        </label>
-        <label class="setting-row">
-          <span>退出时恢复原生桌面图标</span>
-          <input v-model="config.restoreNativeIconsOnExit" type="checkbox" @change="updateConfig" />
-        </label>
-        <label class="setting-row">
-          <span>使用内置深空背景（替代透出原壁纸）</span>
-          <input v-model="config.useBuiltinBackdrop" type="checkbox" @change="updateConfig" />
-        </label>
-        <label class="setting-row">
-          <span>新桌面图标自动规则分流</span>
-          <input v-model="config.autoRouteEnabled" type="checkbox" @change="updateConfig" />
-        </label>
-
-        <!-- Indexed Search Directories -->
-        <section class="rules-section">
-          <div class="rules-header">
-            <span>文件检索索引目录 ({{ indexStats.totalFiles }} 文件)</span>
-            <button class="mini-pill" type="button" @click="rebuildIndexNow">重建索引</button>
-          </div>
-          <div v-for="dir in config.searchDirs ?? []" :key="dir" class="rule-item">
-            <span class="dir-text" :title="dir">{{ dir }}</span>
-            <button class="rule-del" type="button" @click="removeSearchDir(dir)">✕</button>
-          </div>
-          <div class="hotkey-row">
-            <input v-model="newSearchDirDraft" type="text" placeholder="添加目录 (如 D:\Projects)" />
-            <button class="mini-pill" type="button" @click="addSearchDir">添加</button>
-          </div>
-        </section>
-
-        <!-- Hidden Items Restoration -->
-        <section v-if="hiddenPathsList.length > 0" class="rules-section">
-          <div class="rules-header">
-            <span>已从工作台隐藏 ({{ hiddenPathsList.length }})</span>
-          </div>
-          <div v-for="hp in hiddenPathsList" :key="hp" class="rule-item">
-            <span class="dir-text" :title="hp">{{ hp.split(/[\\/]/).pop() || hp }}</span>
-            <button class="mini-pill" type="button" @click="handleUnhideItem(hp)">恢复</button>
-          </div>
-        </section>
-
-        <section class="rules-section">
-          <div class="rules-header">
-            <span>自动分流规则</span>
-            <button class="mini-pill" type="button" @click="handleSmartOrganize">整理收件箱</button>
-          </div>
-          <div v-for="rule in config.autoRouteRules" :key="rule.id" class="rule-item">
-            <label class="rule-check">
-              <input v-model="rule.enabled" type="checkbox" @change="updateConfig" />
-              <span>{{ rule.name }}</span>
-            </label>
-            <button class="rule-del" type="button" @click="deleteAutoRouteRule(rule.id)">✕</button>
+        <template v-if="settingsTab === 'general'">
+          <div class="quick-tools-grid">
+            <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面图标</button>
+            <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
+              原生桌面图标开关
+            </button>
+            <button class="pill-btn" type="button" @click="handleResetAndReorganize">
+              按规则重整全部图标
+            </button>
           </div>
 
-          <div class="rule-creator">
-            <input v-model="newRuleDraft.name" type="text" placeholder="规则名 (如: 图片)" />
-            <input v-model="newRuleDraft.extensions" type="text" placeholder="扩展名 (如: png,jpg)" />
-            <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (支持 a|b)" />
-            <label class="rule-check">
-              <input v-model="newRuleDraft.onlyDir" type="checkbox" />
-              <span>仅匹配文件夹</span>
-            </label>
-            <select v-model="newRuleDraft.targetBoxId">
-              <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
-                {{ box.label }}
-              </option>
-            </select>
-            <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
+          <label class="setting-row">
+            <span>显示首页极简时钟</span>
+            <input v-model="config.showClock" type="checkbox" @change="updateConfig" />
+          </label>
+          <label class="setting-row">
+            <span>开机静默自启</span>
+            <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
+          </label>
+          <label class="setting-row">
+            <span>全局快捷键唤出</span>
+            <input v-model="config.hotkeyEnabled" type="checkbox" @change="syncHotkey" />
+          </label>
+          <div v-if="config.hotkeyEnabled" class="hotkey-row">
+            <input v-model="config.hotkey" type="text" placeholder="如 Alt+Space" />
+            <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
           </div>
-        </section>
+          <label class="setting-row">
+            <span>启用悬浮球唤出</span>
+            <input v-model="config.floatingBallEnabled" type="checkbox" @change="toggleFloatingBall" />
+          </label>
+          <label class="setting-row">
+            <span>退出时恢复原生桌面图标</span>
+            <input v-model="config.restoreNativeIconsOnExit" type="checkbox" @change="updateConfig" />
+          </label>
 
-        <section class="backup-section">
-          <div class="rules-header">
-            <span>配置备份与恢复</span>
-          </div>
-          <div class="backup-actions">
-            <button class="mini-pill" type="button" @click="handleExportBackup">导出配置备份</button>
-            <label class="mini-pill import-label">
-              导入配置恢复
-              <input type="file" accept=".json" hidden @change="handleImportBackup" />
-            </label>
-          </div>
-        </section>
+          <section class="backup-section">
+            <div class="rules-header">
+              <span>配置备份与恢复</span>
+            </div>
+            <div class="backup-actions">
+              <button class="mini-pill" type="button" @click="handleExportBackup">导出配置备份</button>
+              <label class="mini-pill import-label">
+                导入配置恢复
+                <input type="file" accept=".json" hidden @change="handleImportBackup" />
+              </label>
+            </div>
+          </section>
 
-        <div v-if="dataPaths" class="data-path-box">
-          <div class="path-label">
-            数据目录 ({{ dataPaths.isPortable ? '便携模式' : '标准模式' }})
+          <div v-if="dataPaths" class="data-path-box">
+            <div class="path-label">
+              数据目录 ({{ dataPaths.isPortable ? '便携模式' : '标准模式' }})
+            </div>
+            <code>{{ dataPaths.dataDir }}</code>
           </div>
-          <code>{{ dataPaths.dataDir }}</code>
-        </div>
+        </template>
+
+        <template v-else-if="settingsTab === 'search'">
+          <section class="rules-section" style="border-top: none; padding-top: 0">
+            <div class="rules-header">
+              <span>文件检索索引目录 ({{ indexStats.totalFiles }} 文件)</span>
+              <button class="mini-pill" type="button" @click="rebuildIndexNow">重建索引</button>
+            </div>
+            <div v-for="dir in config.searchDirs ?? []" :key="dir" class="rule-item">
+              <span class="dir-text" :title="dir">{{ dir }}</span>
+              <button class="rule-del" type="button" @click="removeSearchDir(dir)">✕</button>
+            </div>
+            <div class="hotkey-row">
+              <input v-model="newSearchDirDraft" type="text" placeholder="添加目录 (如 D:\Projects)" />
+              <button class="mini-pill" type="button" @click="addSearchDir">添加</button>
+            </div>
+          </section>
+        </template>
+
+        <template v-else>
+          <label class="setting-row">
+            <span>新桌面图标自动规则分流</span>
+            <input v-model="config.autoRouteEnabled" type="checkbox" @change="updateConfig" />
+          </label>
+
+          <section v-if="hiddenPathsList.length > 0" class="rules-section">
+            <div class="rules-header">
+              <span>已从工作台隐藏 ({{ hiddenPathsList.length }})</span>
+            </div>
+            <div v-for="hp in hiddenPathsList" :key="hp" class="rule-item">
+              <span class="dir-text" :title="hp">{{ hp.split(/[\\/]/).pop() || hp }}</span>
+              <button class="mini-pill" type="button" @click="handleUnhideItem(hp)">恢复</button>
+            </div>
+          </section>
+
+          <section class="rules-section">
+            <div class="rules-header">
+              <span>自动分流规则</span>
+              <button class="mini-pill" type="button" @click="handleSmartOrganize">整理收件箱</button>
+            </div>
+            <div v-for="rule in config.autoRouteRules" :key="rule.id" class="rule-item">
+              <label class="rule-check">
+                <input v-model="rule.enabled" type="checkbox" @change="updateConfig" />
+                <span>{{ rule.name }}</span>
+              </label>
+              <button class="rule-del" type="button" @click="deleteAutoRouteRule(rule.id)">✕</button>
+            </div>
+
+            <div class="rule-creator">
+              <input v-model="newRuleDraft.name" type="text" placeholder="规则名 (如: 图片)" />
+              <input v-model="newRuleDraft.extensions" type="text" placeholder="扩展名 (如: png,jpg)" />
+              <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (支持 a|b)" />
+              <label class="rule-check">
+                <input v-model="newRuleDraft.onlyDir" type="checkbox" />
+                <span>仅匹配文件夹</span>
+              </label>
+              <select v-model="newRuleDraft.targetBoxId">
+                <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
+                  {{ box.label }}
+                </option>
+              </select>
+              <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
+            </div>
+          </section>
+        </template>
       </div>
     </aside>
 
@@ -1672,6 +1664,30 @@ onUnmounted(() => {
 .drawer-header h2 {
   margin: 0;
   font-size: 15px;
+}
+
+.drawer-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 10px 16px 6px;
+  border-bottom: 1px solid var(--sw-border);
+}
+
+.drawer-tab {
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.drawer-tab.active {
+  color: var(--sw-starlight);
+  background: var(--sw-accent-soft);
+  border-color: var(--sw-border-strong);
 }
 
 .close-btn {

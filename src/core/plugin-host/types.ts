@@ -1,5 +1,3 @@
-export type WorkbenchMode = 'desktop-pinned' | 'background-hidden';
-
 export type DesktopSource = 'user_desktop' | 'public_desktop' | 'external_ref';
 
 export interface DesktopItem {
@@ -26,7 +24,6 @@ export interface AutoRouteRule {
 
 export interface WorkbenchConfig {
   schemaVersion: number;
-  mode: WorkbenchMode;
   hotkeyEnabled: boolean;
   hotkey: string;
   floatingBallEnabled: boolean;
@@ -34,7 +31,6 @@ export interface WorkbenchConfig {
   restoreNativeIconsOnExit: boolean;
   autoRouteEnabled: boolean;
   autoRouteRules: AutoRouteRule[];
-  useBuiltinBackdrop: boolean;
   showClock?: boolean;
   searchDirs?: string[];
 }

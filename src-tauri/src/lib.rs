@@ -27,9 +27,6 @@ fn quit_app(app: tauri::AppHandle) {
 pub fn run() {
     let initial_cfg = storage::load_config().unwrap_or_default();
     let runtime_state = WorkbenchRuntimeState::default();
-    if let Ok(mut guard) = runtime_state.mode.lock() {
-        *guard = initial_cfg.mode.clone();
-    }
     let file_index_state = FileIndexState::default();
     let initial_search_dirs = initial_cfg.search_dirs.clone();
 
@@ -42,7 +39,6 @@ pub fn run() {
             tray::bind_orb_menu_events(app.handle());
             window_manager::apply_initial_window_state(
                 app.handle(),
-                &initial_cfg.mode,
                 initial_cfg.floating_ball_enabled,
             );
             let _ = window_manager::apply_global_hotkey(
@@ -68,8 +64,8 @@ pub fn run() {
             file_indexer::get_index_stats,
             desktop_visibility::toggle_native_desktop_icons,
             window_manager::toggle_workbench,
+            window_manager::hide_workbench,
             window_manager::drop_workbench,
-            window_manager::set_workbench_mode,
             window_manager::set_floating_ball_visible,
             window_manager::snap_floating_ball_to_edge,
             window_manager::update_global_hotkey,

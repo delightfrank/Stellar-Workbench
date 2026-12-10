@@ -41,7 +41,6 @@ pub struct AutoRouteRule {
 #[serde(rename_all = "camelCase")]
 pub struct WorkbenchConfig {
     pub schema_version: u32,
-    pub mode: String,
     pub hotkey_enabled: bool,
     pub hotkey: String,
     pub floating_ball_enabled: bool,
@@ -49,7 +48,6 @@ pub struct WorkbenchConfig {
     pub restore_native_icons_on_exit: bool,
     pub auto_route_enabled: bool,
     pub auto_route_rules: Vec<AutoRouteRule>,
-    pub use_builtin_backdrop: bool,
     #[serde(default = "default_true")]
     pub show_clock: bool,
     #[serde(default = "default_search_dirs")]
@@ -60,7 +58,6 @@ impl Default for WorkbenchConfig {
     fn default() -> Self {
         Self {
             schema_version: 4,
-            mode: "desktop-pinned".to_string(),
             hotkey_enabled: true,
             hotkey: "Alt+Space".to_string(),
             floating_ball_enabled: true,
@@ -68,7 +65,6 @@ impl Default for WorkbenchConfig {
             restore_native_icons_on_exit: true,
             auto_route_enabled: true,
             auto_route_rules: default_auto_route_rules(),
-            use_builtin_backdrop: false,
             show_clock: true,
             search_dirs: default_search_dirs(),
         }

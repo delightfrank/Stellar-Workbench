@@ -4,7 +4,6 @@ import type {
   IndexedFile,
   IndexStats,
   WorkbenchConfig,
-  WorkbenchMode,
   WorkspacesData,
 } from '@/core/plugin-host/types';
 
@@ -25,7 +24,6 @@ async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Prom
 
 const DEFAULT_CONFIG: WorkbenchConfig = {
   schemaVersion: 4,
-  mode: 'desktop-pinned',
   hotkeyEnabled: true,
   hotkey: 'Alt+Space',
   floatingBallEnabled: true,
@@ -98,7 +96,6 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
       targetBoxId: 'box-sys',
     },
   ],
-  useBuiltinBackdrop: false,
   searchDirs: [],
 };
 
@@ -307,15 +304,15 @@ export const tauriBridge = {
     return true;
   },
 
-  async dropWorkbench(): Promise<void> {
+  async hideWorkbench(): Promise<void> {
     if (isTauriRuntime()) {
-      await invokeTauri<void>('drop_workbench');
+      await invokeTauri<void>('hide_workbench');
     }
   },
 
-  async setWorkbenchMode(mode: WorkbenchMode): Promise<void> {
+  async dropWorkbench(): Promise<void> {
     if (isTauriRuntime()) {
-      await invokeTauri<void>('set_workbench_mode', { mode });
+      await invokeTauri<void>('drop_workbench');
     }
   },
 

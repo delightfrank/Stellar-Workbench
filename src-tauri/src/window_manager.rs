@@ -3,15 +3,17 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub struct WorkbenchRuntimeState {
-    pub mode: Mutex<String>,
+    pub hidden_by_user: Mutex<bool>,
     pub elevated: Mutex<bool>,
+    pub restore_hide_after_elevate: Mutex<bool>,
 }
 
 impl Default for WorkbenchRuntimeState {
     fn default() -> Self {
         Self {
-            mode: Mutex::new("desktop-pinned".to_string()),
+            hidden_by_user: Mutex::new(false),
             elevated: Mutex::new(false),
+            restore_hide_after_elevate: Mutex::new(false),
         }
     }
 }
@@ -42,6 +44,47 @@ pub fn send_window_to_bottom(win: &WebviewWindow) {
 #[cfg(not(windows))]
 pub fn send_window_to_bottom(_win: &WebviewWindow) {}
 
+#[cfg(windows)]
+fn is_main_obscured_by_foreground(app: &AppHandle, main_win: &WebviewWindow) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() {
+        return false;
+    }
+    if let Ok(raw_main) = main_win.hwnd() {
+        if fg == HWND(raw_main.0) {
+            return false;
+        }
+    }
+    if let Some(orb) = app.get_webview_window("floating-ball") {
+        if let Ok(raw_orb) = orb.hwnd() {
+            if fg == HWND(raw_orb.0) {
+                return false;
+            }
+        }
+    }
+
+    let mut buf = [0u16; 64];
+    let len = unsafe { GetClassNameW(fg, &mut buf) };
+    if len > 0 {
+        let cls = String::from_utf16_lossy(&buf[..len as usize]);
+        if matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn is_main_obscured_by_foreground(_app: &AppHandle, _main_win: &WebviewWindow) -> bool {
+    false
+}
+
 pub fn fit_main_to_work_area(win: &WebviewWindow) {
     let monitor = win
         .current_monitor()
@@ -63,23 +106,29 @@ struct ElevationPayload {
     open_palette: bool,
 }
 
-pub fn apply_initial_window_state(app: &AppHandle, mode: &str, floating_ball_enabled: bool) {
+fn emit_elevation(app: &AppHandle, elevated: bool, open_palette: bool) {
+    let _ = app.emit(
+        "stellar://elevation-changed",
+        ElevationPayload {
+            elevated,
+            open_palette,
+        },
+    );
+}
+
+pub fn apply_initial_window_state(app: &AppHandle, floating_ball_enabled: bool) {
     if let Some(main_win) = app.get_webview_window("main") {
-        if mode == "background-hidden" {
-            let _ = main_win.set_always_on_top(false);
-            let _ = main_win.hide();
-        } else {
-            fit_main_to_work_area(&main_win);
-            let _ = main_win.set_always_on_top(false);
-            let _ = main_win.show();
-            send_window_to_bottom(&main_win);
-        }
+        fit_main_to_work_area(&main_win);
+        let _ = main_win.set_always_on_top(false);
+        let _ = main_win.show();
+        send_window_to_bottom(&main_win);
     }
 
     if let Some(orb_win) = app.get_webview_window("floating-ball") {
         if let Some(m) = orb_win.primary_monitor().ok().flatten() {
             let area = m.work_area();
-            let x = area.position.x + area.size.width as i32 - 92;
+            let ball_w = orb_win.outer_size().map(|s| s.width as i32).unwrap_or(68);
+            let x = area.position.x + area.size.width as i32 - ball_w;
             let y = area.position.y + (area.size.height as i32) / 2 - 34;
             let _ = orb_win.set_position(PhysicalPosition::new(x, y));
         }
@@ -102,74 +151,97 @@ pub fn apply_global_hotkey(app: &AppHandle, enabled: bool, hotkey: &str) -> Resu
     gs.on_shortcut(hotkey, |app, _shortcut, event| {
         if event.state == ShortcutState::Pressed {
             let state = app.state::<WorkbenchRuntimeState>();
-            let _ = toggle_workbench_inner(app, &state, true);
+            let _ = hotkey_summon_inner(app, &state);
         }
     })
     .map_err(|e| format!("Failed to register global shortcut '{hotkey}': {e}"))
 }
 
-fn toggle_workbench_inner(
-    app: &AppHandle,
-    state: &WorkbenchRuntimeState,
-    open_palette: bool,
-) -> Result<bool, String> {
+fn hotkey_summon_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Result<bool, String> {
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window not found".to_string())?;
 
-    let mode = state
-        .mode
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_else(|_| "desktop-pinned".to_string());
-
-    if mode == "background-hidden" {
-        let visible = win.is_visible().unwrap_or(false);
-        if visible {
-            let _ = win.set_always_on_top(false);
-            win.hide().map_err(|e| e.to_string())?;
-            let _ = app.emit(
-                "stellar://elevation-changed",
-                ElevationPayload {
-                    elevated: false,
-                    open_palette: false,
-                },
-            );
-            return Ok(false);
-        } else {
-            fit_main_to_work_area(&win);
-            win.show().map_err(|e| e.to_string())?;
-            let _ = win.set_always_on_top(true);
-            let _ = win.set_focus();
-            let _ = app.emit(
-                "stellar://elevation-changed",
-                ElevationPayload {
-                    elevated: true,
-                    open_palette,
-                },
-            );
-            return Ok(true);
-        }
+    let is_elevated = state.elevated.lock().map(|g| *g).unwrap_or(false);
+    if is_elevated {
+        let _ = drop_workbench_inner(app, state);
+        return Ok(false);
     }
 
-    // desktop-pinned mode: toggle temporary TopMost elevation
-    let mut elevated = state.elevated.lock().map_err(|e| e.to_string())?;
-    *elevated = !*elevated;
+    let was_hidden = !win.is_visible().unwrap_or(false);
+    if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+        *restore = was_hidden;
+    }
+    if let Ok(mut hidden) = state.hidden_by_user.lock() {
+        *hidden = false;
+    }
+    if let Ok(mut elevated) = state.elevated.lock() {
+        *elevated = true;
+    }
+
+    fit_main_to_work_area(&win);
     let _ = win.show();
-    let _ = win.set_always_on_top(*elevated);
-    if *elevated {
-        let _ = win.set_focus();
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_focus();
+    emit_elevation(app, true, true);
+    Ok(true)
+}
+
+fn drop_workbench_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Result<(), String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    if let Ok(mut elevated) = state.elevated.lock() {
+        *elevated = false;
+    }
+    let _ = win.set_always_on_top(false);
+
+    let should_hide = state
+        .restore_hide_after_elevate
+        .lock()
+        .map(|mut g| {
+            let v = *g;
+            *g = false;
+            v
+        })
+        .unwrap_or(false);
+
+    if should_hide {
+        if let Ok(mut hidden) = state.hidden_by_user.lock() {
+            *hidden = true;
+        }
+        let _ = win.hide();
     } else {
         send_window_to_bottom(&win);
     }
-    let _ = app.emit(
-        "stellar://elevation-changed",
-        ElevationPayload {
-            elevated: *elevated,
-            open_palette: *elevated && open_palette,
-        },
-    );
-    Ok(*elevated)
+
+    emit_elevation(app, false, false);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_workbench(
+    app: AppHandle,
+    state: State<'_, WorkbenchRuntimeState>,
+) -> Result<(), String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    if let Ok(mut hidden) = state.hidden_by_user.lock() {
+        *hidden = true;
+    }
+    if let Ok(mut elevated) = state.elevated.lock() {
+        *elevated = false;
+    }
+    if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+        *restore = false;
+    }
+    let _ = win.set_always_on_top(false);
+    win.hide().map_err(|e| e.to_string())?;
+    emit_elevation(&app, false, false);
+    Ok(())
 }
 
 #[tauri::command]
@@ -177,7 +249,82 @@ pub fn toggle_workbench(
     app: AppHandle,
     state: State<'_, WorkbenchRuntimeState>,
 ) -> Result<bool, String> {
-    toggle_workbench_inner(&app, &state, false)
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    let is_visible = win.is_visible().unwrap_or(false);
+    let obscured = is_main_obscured_by_foreground(&app, &win);
+
+    if !is_visible {
+        fit_main_to_work_area(&win);
+        win.show().map_err(|e| e.to_string())?;
+        if let Ok(mut hidden) = state.hidden_by_user.lock() {
+            *hidden = false;
+        }
+        if obscured {
+            if let Ok(mut elevated) = state.elevated.lock() {
+                *elevated = true;
+            }
+            if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+                *restore = true;
+            }
+            let _ = win.set_always_on_top(true);
+            let _ = win.set_focus();
+            emit_elevation(&app, true, false);
+        } else {
+            if let Ok(mut elevated) = state.elevated.lock() {
+                *elevated = false;
+            }
+            if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+                *restore = false;
+            }
+            let _ = win.set_always_on_top(false);
+            send_window_to_bottom(&win);
+            let _ = win.set_focus();
+            emit_elevation(&app, false, false);
+        }
+        return Ok(true);
+    }
+
+    let is_elevated = state.elevated.lock().map(|g| *g).unwrap_or(false);
+    if is_elevated {
+        if let Ok(mut elevated) = state.elevated.lock() {
+            *elevated = false;
+        }
+        if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+            *restore = false;
+        }
+        if let Ok(mut hidden) = state.hidden_by_user.lock() {
+            *hidden = true;
+        }
+        let _ = win.set_always_on_top(false);
+        win.hide().map_err(|e| e.to_string())?;
+        emit_elevation(&app, false, false);
+        return Ok(false);
+    }
+
+    if obscured {
+        if let Ok(mut elevated) = state.elevated.lock() {
+            *elevated = true;
+        }
+        if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+            *restore = false;
+        }
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+        emit_elevation(&app, true, false);
+        return Ok(true);
+    }
+
+    // Visible at desktop bottom and unobscured -> one-click hide
+    if let Ok(mut hidden) = state.hidden_by_user.lock() {
+        *hidden = true;
+    }
+    let _ = win.set_always_on_top(false);
+    win.hide().map_err(|e| e.to_string())?;
+    emit_elevation(&app, false, false);
+    Ok(false)
 }
 
 #[tauri::command]
@@ -185,67 +332,7 @@ pub fn drop_workbench(
     app: AppHandle,
     state: State<'_, WorkbenchRuntimeState>,
 ) -> Result<(), String> {
-    let win = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Main window not found".to_string())?;
-
-    let mode = state
-        .mode
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_else(|_| "desktop-pinned".to_string());
-
-    if let Ok(mut elevated) = state.elevated.lock() {
-        *elevated = false;
-    }
-    let _ = win.set_always_on_top(false);
-
-    if mode == "background-hidden" {
-        let _ = win.hide();
-    } else {
-        send_window_to_bottom(&win);
-    }
-    let _ = app.emit(
-        "stellar://elevation-changed",
-        ElevationPayload {
-            elevated: false,
-            open_palette: false,
-        },
-    );
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_workbench_mode(
-    app: AppHandle,
-    state: State<'_, WorkbenchRuntimeState>,
-    mode: String,
-) -> Result<(), String> {
-    if let Ok(mut guard) = state.mode.lock() {
-        *guard = mode.clone();
-    }
-    if let Ok(mut elevated) = state.elevated.lock() {
-        *elevated = false;
-    }
-
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.set_always_on_top(false);
-        if mode == "background-hidden" {
-            let _ = win.hide();
-        } else {
-            fit_main_to_work_area(&win);
-            let _ = win.show();
-            send_window_to_bottom(&win);
-        }
-        let _ = app.emit(
-            "stellar://elevation-changed",
-            ElevationPayload {
-                elevated: false,
-                open_palette: false,
-            },
-        );
-    }
-    Ok(())
+    drop_workbench_inner(&app, &state)
 }
 
 #[tauri::command]

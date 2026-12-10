@@ -20,6 +20,7 @@ import {
 import { cleanDisplayName } from '../src/core/workspace/nameCleaner.ts';
 import {
   clampWidgetBounds,
+  findNextOpenSlot,
   moveWidgetToCell,
   resizeWidgetSpan,
 } from '../src/core/canvas/layoutMath.ts';
@@ -94,7 +95,6 @@ function makeWorkspaces(): WorkspacesData {
 function makeConfig(autoRouteEnabled = true): WorkbenchConfig {
   return {
     schemaVersion: 1,
-    mode: 'desktop-pinned',
     hotkeyEnabled: true,
     hotkey: 'Alt+Space',
     floatingBallEnabled: true,
@@ -117,7 +117,6 @@ function makeConfig(autoRouteEnabled = true): WorkbenchConfig {
         targetBoxId: 'box-docs',
       },
     ],
-    useBuiltinBackdrop: false,
   };
 }
 
@@ -344,4 +343,22 @@ test('hide/unhide items and workspace rename/move/safe-delete work cleanly', () 
   assert.equal(homeProtected.workspaces.length, 3);
   const afterDel = deleteWorkspaceSafely(moved, 'ws-extra');
   assert.equal(afterDel.workspaces.length, 2);
+});
+
+test('layoutMath resolves collisions by pushing overlapping widgets downward and finds open slots', () => {
+  const ws = makeWorkspaces();
+  const widgets = ws.workspaces[0].widgets;
+
+  // Move box-inbox (1,1,4,6) on top of box-apps (5,1,4,6)
+  const moved = moveWidgetToCell(widgets, 'box-inbox', 5, 1);
+  const movedInbox = moved.find((w) => w.id === 'box-inbox')!;
+  const pushedApps = moved.find((w) => w.id === 'box-apps')!;
+  assert.equal(movedInbox.col, 5);
+  assert.equal(movedInbox.row, 1);
+  assert.equal(pushedApps.row, 7);
+
+  // First open slot when row 1 cols 1..12 are occupied should be row 7
+  const slot = findNextOpenSlot(widgets, 4, 4);
+  assert.equal(slot.col, 1);
+  assert.equal(slot.row, 7);
 });

@@ -49,7 +49,13 @@ const isHovered = ref(false);
 const editingTitle = ref(false);
 const titleDraft = ref('');
 const moveSubmenuOpen = ref(false);
-const contextItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
+const contextItem = ref<{
+  item: DesktopItem;
+  x: number;
+  y: number;
+  flipLeft: boolean;
+  flipUp: boolean;
+} | null>(null);
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
 const isDragOver = computed(
@@ -135,12 +141,18 @@ function openContextMenu(e: MouseEvent, item: DesktopItem): void {
   e.stopPropagation();
   emit('selectItem', item.path, false);
   moveSubmenuOpen.value = false;
-  const maxX = Math.max(8, window.innerWidth - 216);
-  const maxY = Math.max(8, window.innerHeight - 310);
+  const menuW = 204;
+  const menuH = 296;
+  const maxX = Math.max(8, window.innerWidth - menuW - 8);
+  const maxY = Math.max(8, window.innerHeight - menuH - 8);
+  const x = Math.min(e.clientX, maxX);
+  const y = Math.min(e.clientY, maxY);
   contextItem.value = {
     item,
-    x: Math.min(e.clientX, maxX),
-    y: Math.min(e.clientY, maxY),
+    x,
+    y,
+    flipLeft: x + menuW + 196 > window.innerWidth,
+    flipUp: y + 240 > window.innerHeight,
   };
   window.addEventListener('mousedown', onWindowMouseDown);
 }
@@ -321,11 +333,19 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
         <button type="button" @click="emit('togglePin', contextItem.item.path); closeContextMenu()">
           {{ isPinned(contextItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
         </button>
-        <div class="submenu-wrap">
+        <div
+          class="submenu-wrap"
+          @mouseenter="moveSubmenuOpen = true"
+          @mouseleave="moveSubmenuOpen = false"
+        >
           <button type="button" @click="moveSubmenuOpen = !moveSubmenuOpen">
             移动到分类盒 ▸
           </button>
-          <div v-if="moveSubmenuOpen && allBoxes" class="submenu-list">
+          <div
+            v-if="moveSubmenuOpen && allBoxes"
+            class="submenu-list"
+            :class="{ 'flip-left': contextItem.flipLeft, 'flip-up': contextItem.flipUp }"
+          >
             <button
               v-for="b in allBoxes.filter((x) => x.id !== widget.id)"
               :key="b.id"
@@ -698,13 +718,30 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .submenu-list {
-  margin: 2px 0 4px 10px;
-  padding-left: 6px;
-  border-left: 1px solid var(--sw-border);
-  max-height: 180px;
+  position: absolute;
+  left: calc(100% + 4px);
+  top: -4px;
+  min-width: 176px;
+  max-height: 220px;
   overflow-y: auto;
+  padding: 5px;
   display: flex;
   flex-direction: column;
+  background: rgba(16, 23, 46, 0.96);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+}
+
+.submenu-list.flip-left {
+  left: auto;
+  right: calc(100% + 4px);
+}
+
+.submenu-list.flip-up {
+  top: auto;
+  bottom: -4px;
 }
 
 .resize-handle {

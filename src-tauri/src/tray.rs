@@ -6,14 +6,13 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager};
 
 fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let toggle_item = MenuItem::with_id(app, "toggle", "唤出 / 收起工作台", true, None::<&str>)?;
-    let toggle_mode =
-        MenuItem::with_id(app, "toggle-mode", "切换贴底 / 隐藏模式", true, None::<&str>)?;
+    let toggle_item =
+        MenuItem::with_id(app, "toggle", "一键显示 / 隐藏工作台", true, None::<&str>)?;
     let toggle_desktop =
         MenuItem::with_id(app, "toggle-desktop", "显示 / 隐藏原生桌面图标", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "安全退出", true, None::<&str>)?;
 
-    Menu::with_items(app, &[&toggle_item, &toggle_mode, &toggle_desktop, &quit_item])
+    Menu::with_items(app, &[&toggle_item, &toggle_desktop, &quit_item])
 }
 
 fn handle_menu_action(app: &AppHandle, id: &str) {
@@ -21,19 +20,6 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "toggle" => {
             let state = app.state::<WorkbenchRuntimeState>();
             let _ = crate::window_manager::toggle_workbench(app.clone(), state);
-        }
-        "toggle-mode" => {
-            if let Ok(mut cfg) = storage::load_config() {
-                let next = if cfg.mode == "desktop-pinned" {
-                    "background-hidden".to_string()
-                } else {
-                    "desktop-pinned".to_string()
-                };
-                cfg.mode = next.clone();
-                let _ = storage::save_config(cfg);
-                let state = app.state::<WorkbenchRuntimeState>();
-                let _ = crate::window_manager::set_workbench_mode(app.clone(), state, next);
-            }
         }
         "toggle-desktop" => {
             let _ = desktop_visibility::toggle_native_desktop_icons();
