@@ -1,14 +1,15 @@
+use crate::desktop_scanner;
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::UNIX_EPOCH;
 use tauri::State;
 
 const MAX_DEPTH: usize = 6;
-const MAX_ENTRIES: usize = 40_000;
+const MAX_ENTRIES: usize = 120_000;
 
 const IGNORED_DIRS: &[&str] = &[
     "node_modules",
@@ -45,12 +46,14 @@ pub struct IndexedFile {
 pub struct IndexStats {
     pub total_files: usize,
     pub indexing: bool,
+    pub version: u64,
 }
 
 #[derive(Clone, Default)]
 pub struct FileIndexState {
     pub entries: Arc<RwLock<Vec<IndexedFile>>>,
     pub indexing: Arc<AtomicBool>,
+    pub version: Arc<AtomicU64>,
 }
 
 fn classify_entry(is_dir: bool, ext_lower: &str) -> &'static str {
@@ -99,18 +102,62 @@ fn is_hidden_or_system(_meta: &fs::Metadata) -> bool {
     false
 }
 
+fn default_system_app_dirs() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for p in desktop_scanner::desktop_folder_paths() {
+        out.push(p);
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            out.push(PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs"));
+        }
+        if let Ok(progdata) = std::env::var("PROGRAMDATA") {
+            out.push(PathBuf::from(progdata).join("Microsoft\\Windows\\Start Menu\\Programs"));
+        }
+    }
+    out
+}
+
 pub fn build_index_from_dirs(dirs: &[String]) -> Vec<IndexedFile> {
+    build_index_from_dirs_with_system(dirs, true)
+}
+
+pub fn build_index_from_dirs_with_system(
+    dirs: &[String],
+    include_system_apps: bool,
+) -> Vec<IndexedFile> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+    }
+
     let mut results = Vec::new();
     let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
+    let mut visited_dirs: HashSet<String> = HashSet::new();
+
+    let mut enqueue_dir = |p: PathBuf, depth: usize, q: &mut VecDeque<(PathBuf, usize)>| {
+        if !p.exists() || !p.is_dir() {
+            return;
+        }
+        let key = p.to_string_lossy().to_lowercase();
+        if visited_dirs.insert(key) {
+            q.push_back((p, depth));
+        }
+    };
 
     for raw in dirs {
         let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
+        if !trimmed.is_empty() {
+            enqueue_dir(PathBuf::from(trimmed), 0, &mut queue);
         }
-        let p = PathBuf::from(trimmed);
-        if p.exists() && p.is_dir() {
-            queue.push_back((p, 0));
+    }
+    if include_system_apps {
+        for sys_dir in default_system_app_dirs() {
+            enqueue_dir(sys_dir, 0, &mut queue);
         }
     }
 
@@ -186,7 +233,11 @@ pub fn build_index_from_dirs(dirs: &[String]) -> Vec<IndexedFile> {
             });
 
             if is_dir && depth < MAX_DEPTH {
-                queue.push_back((path, depth + 1));
+                enqueue_dir(path, depth + 1, &mut queue);
+            } else if !is_dir && ext_lower == "lnk" && depth <= 1 {
+                if let Some(target_dir) = desktop_scanner::resolve_lnk_target_dir(&path) {
+                    enqueue_dir(target_dir, 0, &mut queue);
+                }
             }
         }
     }
@@ -203,6 +254,7 @@ pub fn spawn_index_refresh(state: FileIndexState, dirs: Vec<String>) {
         if let Ok(mut guard) = state.entries.write() {
             *guard = built;
         }
+        state.version.fetch_add(1, Ordering::SeqCst);
         state.indexing.store(false, Ordering::SeqCst);
     });
 }
@@ -214,13 +266,13 @@ fn score_file(entry: &IndexedFile, tokens: &[&str]) -> i32 {
 
     for tok in tokens {
         if name_lower == *tok {
-            total += 100;
+            total += 140;
         } else if name_lower.starts_with(tok) {
-            total += 80;
+            total += 110;
         } else if name_lower.contains(tok) {
-            total += 60;
-        } else if parent_lower.contains(tok) {
-            total += 25;
+            total += 85;
+        } else if tok.len() >= 3 && parent_lower.contains(tok) {
+            total += 20;
         } else {
             return 0;
         }
@@ -247,6 +299,7 @@ pub fn search_entries(
         .iter()
         .filter(|e| match category {
             Some("all") | None => true,
+            Some("doc") => e.category == "doc" || e.category == "file",
             Some(cat) => e.category == cat,
         })
         .filter_map(|e| {
@@ -294,9 +347,11 @@ pub fn search_indexed_files(
 pub fn get_index_stats(state: State<'_, FileIndexState>) -> IndexStats {
     let total_files = state.entries.read().map(|g| g.len()).unwrap_or(0);
     let indexing = state.indexing.load(Ordering::SeqCst);
+    let version = state.version.load(Ordering::SeqCst);
     IndexStats {
         total_files,
         indexing,
+        version,
     }
 }
 
@@ -305,7 +360,7 @@ pub fn get_indexed_files_snapshot(
     state: State<'_, FileIndexState>,
     limit: Option<usize>,
 ) -> Vec<IndexedFile> {
-    let max_items = limit.unwrap_or(10_000);
+    let max_items = limit.unwrap_or(50_000);
     let Ok(guard) = state.entries.read() else {
         return Vec::new();
     };
@@ -351,7 +406,7 @@ mod tests {
         fs::write(base.join("node_modules/pkg/report_ignored.js"), b"js").unwrap();
         fs::write(base.join(".git/objects/report_git"), b"git").unwrap();
 
-        let indexed = build_index_from_dirs(&[base.to_string_lossy().to_string()]);
+        let indexed = build_index_from_dirs_with_system(&[base.to_string_lossy().to_string()], false);
         assert!(indexed.iter().any(|e| e.name == "report_2026.pdf" && e.category == "doc"));
         assert!(!indexed.iter().any(|e| e.name.contains("ignored")));
         assert!(!indexed.iter().any(|e| e.name.contains("~$temp")));

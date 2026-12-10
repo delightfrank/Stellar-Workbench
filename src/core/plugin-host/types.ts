@@ -108,6 +108,7 @@ export interface IndexedFile {
 export interface IndexStats {
   totalFiles: number;
   indexing: boolean;
+  version?: number;
 }
 
 export interface DiskMetric {

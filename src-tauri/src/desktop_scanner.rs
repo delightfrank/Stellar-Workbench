@@ -135,7 +135,7 @@ fn is_hidden_or_system(_meta: &fs::Metadata) -> bool {
 }
 
 #[cfg(windows)]
-fn is_lnk_pointing_to_dir(path: &Path) -> bool {
+pub fn resolve_lnk_target_dir(path: &Path) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::{Interface, PCWSTR};
     use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
@@ -151,36 +151,38 @@ fn is_lnk_pointing_to_dir(path: &Path) -> bool {
         .collect();
 
     unsafe {
-        let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
-        else {
-            return false;
-        };
-        let Ok(persist) = link.cast::<IPersistFile>() else {
-            return false;
-        };
-        if persist.Load(PCWSTR(wide.as_ptr()), STGM_READ).is_err() {
-            return false;
-        }
+        let link =
+            CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let persist = link.cast::<IPersistFile>().ok()?;
+        persist.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
 
         let mut buf = [0u16; 520];
         let mut find_data = WIN32_FIND_DATAW::default();
-        if link
-            .GetPath(&mut buf, &mut find_data, SLGP_RAWPATH.0 as u32)
-            .is_err()
-        {
-            return false;
-        }
+        link.GetPath(&mut buf, &mut find_data, SLGP_RAWPATH.0 as u32)
+            .ok()?;
 
         let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         let target = String::from_utf16_lossy(&buf[..len]);
         let trimmed = target.trim();
-        !trimmed.is_empty() && Path::new(trimmed).is_dir()
+        if trimmed.is_empty() {
+            return None;
+        }
+        let target_path = PathBuf::from(trimmed);
+        if target_path.is_dir() {
+            Some(target_path)
+        } else {
+            None
+        }
     }
 }
 
 #[cfg(not(windows))]
-fn is_lnk_pointing_to_dir(_path: &Path) -> bool {
-    false
+pub fn resolve_lnk_target_dir(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
+fn is_lnk_pointing_to_dir(path: &Path) -> bool {
+    resolve_lnk_target_dir(path).is_some()
 }
 
 fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {

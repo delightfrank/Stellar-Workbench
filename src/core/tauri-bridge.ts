@@ -296,7 +296,7 @@ export const tauriBridge = {
     if (isTauriRuntime()) {
       return invokeTauri<IndexStats>('get_index_stats');
     }
-    return { totalFiles: MOCK_ITEMS.length, indexing: false };
+    return { totalFiles: MOCK_ITEMS.length, indexing: false, version: 1 };
   },
 
   async getRecentFiles(limit = 25): Promise<IndexedFile[]> {

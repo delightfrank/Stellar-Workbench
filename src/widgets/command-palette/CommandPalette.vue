@@ -45,8 +45,10 @@ const category = ref<CategoryFilter>('all');
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const fileHits = ref<IndexedFile[]>([]);
-const stats = ref<IndexStats>({ totalFiles: 0, indexing: false });
+const recentFiles = ref<IndexedFile[]>([]);
+const stats = ref<IndexStats>({ totalFiles: 0, indexing: false, version: 0 });
 let snapshotCache: Array<{ file: IndexedFile; initials: string }> | null = null;
+let snapshotVersion = -1;
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -134,7 +136,7 @@ const combinedResults = computed<PaletteResult[]>(() => {
     }
   }
 
-  const matchedDesktop = q ? filterDesktopItems(props.desktopItems, q) : props.desktopItems.slice(0, 12);
+  const matchedDesktop = q ? filterDesktopItems(props.desktopItems, q) : props.desktopItems;
   for (const item of matchedDesktop) {
     const cat = desktopCategory(item);
     if (category.value !== 'all' && cat !== category.value) continue;
@@ -151,10 +153,15 @@ const combinedResults = computed<PaletteResult[]>(() => {
     });
   }
 
-  for (const file of fileHits.value) {
+  const fileList = q ? fileHits.value : recentFiles.value;
+  for (const file of fileList) {
     if (seen.has(file.path)) continue;
     const cat = file.category;
-    if (category.value !== 'all' && cat !== category.value) continue;
+    const matchesCat =
+      category.value === 'all' ||
+      cat === category.value ||
+      (category.value === 'doc' && cat === 'file');
+    if (!matchesCat) continue;
     seen.add(file.path);
     out.push({
       kind: 'file',
@@ -168,7 +175,7 @@ const combinedResults = computed<PaletteResult[]>(() => {
     });
   }
 
-  return out.slice(0, 36);
+  return out.slice(0, 120);
 });
 
 async function executeResult(target: PaletteResult, ctrlKey = false): Promise<void> {
@@ -207,6 +214,9 @@ async function executeResult(target: PaletteResult, ctrlKey = false): Promise<vo
 
 async function refreshStats(): Promise<void> {
   stats.value = await tauriBridge.getIndexStats();
+  if (recentFiles.value.length === 0) {
+    recentFiles.value = await tauriBridge.getRecentFiles(25);
+  }
 }
 
 async function runFileSearch(): Promise<void> {
@@ -215,23 +225,29 @@ async function runFileSearch(): Promise<void> {
     fileHits.value = [];
     return;
   }
-  const hits = await tauriBridge.searchIndexedFiles(q, category.value, 30);
+  const hits = await tauriBridge.searchIndexedFiles(q, category.value, 120);
 
-  // Supplement with Chinese pinyin-initial matching for ASCII queries
+  // Always supplement with Chinese pinyin-initial matching for ASCII queries
   const qLower = q.toLowerCase().replace(/\s+/g, '');
-  if (/^[a-z0-9]+$/.test(qLower) && hits.length < 15) {
-    if (!snapshotCache) {
-      const snap = await tauriBridge.getIndexedFilesSnapshot(8000);
+  if (/^[a-z0-9]+$/.test(qLower)) {
+    const curVer = stats.value.version ?? 0;
+    if (!snapshotCache || snapshotVersion !== curVer) {
+      const snap = await tauriBridge.getIndexedFilesSnapshot(30_000);
       snapshotCache = snap.map((file) => ({
         file,
         initials: extractSearchInitials(file.name),
       }));
+      snapshotVersion = curVer;
     }
     const seen = new Set(hits.map((h) => h.path));
     for (const entry of snapshotCache) {
-      if (hits.length >= 30) break;
+      if (hits.length >= 120) break;
       if (seen.has(entry.file.path)) continue;
-      if (category.value !== 'all' && entry.file.category !== category.value) continue;
+      const matchesCat =
+        category.value === 'all' ||
+        entry.file.category === category.value ||
+        (category.value === 'doc' && entry.file.category === 'file');
+      if (!matchesCat) continue;
       if (entry.initials.includes(qLower)) {
         seen.add(entry.file.path);
         hits.push(entry.file);
@@ -319,7 +335,7 @@ onMounted(() => {
           v-for="tab in ([
             ['all', '全部'],
             ['app', '软件'],
-            ['doc', '文档'],
+            ['doc', '文档与文件'],
             ['folder', '文件夹'],
           ] as const)"
           :key="tab[0]"
@@ -379,8 +395,8 @@ onMounted(() => {
 }
 
 .palette-card {
-  width: min(660px, 92vw);
-  max-height: 72vh;
+  width: min(680px, 92vw);
+  max-height: 78vh;
   display: flex;
   flex-direction: column;
   background: rgba(16, 23, 46, 0.92);
