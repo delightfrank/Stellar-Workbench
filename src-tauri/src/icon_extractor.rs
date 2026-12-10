@@ -72,7 +72,7 @@ fn extract_icon_png(path: &str) -> Option<Vec<u8>> {
             }
             let mut bmp = BITMAP::default();
             if GetObjectW(
-                color_bmp.into(),
+                color_bmp,
                 size_of::<BITMAP>() as i32,
                 Some(&mut bmp as *mut BITMAP as *mut core::ffi::c_void),
             ) == 0
@@ -137,10 +137,10 @@ fn extract_icon_png(path: &str) -> Option<Vec<u8>> {
         })();
 
         if !color_bmp.is_invalid() {
-            let _ = DeleteObject(color_bmp.into());
+            let _ = DeleteObject(color_bmp);
         }
         if !mask_bmp.is_invalid() {
-            let _ = DeleteObject(mask_bmp.into());
+            let _ = DeleteObject(mask_bmp);
         }
         let _ = DestroyIcon(hicon);
         result

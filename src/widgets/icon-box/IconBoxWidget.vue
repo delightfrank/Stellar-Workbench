@@ -20,6 +20,8 @@ const emit = defineEmits<{
   editAlias: [item: DesktopItem];
   returnToInbox: [itemPath: string];
   removeExternal: [itemPath: string];
+  startMove: [widgetId: string, event: MouseEvent];
+  startResize: [widgetId: string, event: MouseEvent];
 }>();
 
 const isDragOver = ref(false);
@@ -113,6 +115,13 @@ function closeContextMenu(): void {
   >
     <header class="box-header">
       <div class="box-title-group">
+        <span
+          class="drag-grip"
+          title="按住拖拽移动位置"
+          @mousedown.stop.prevent="emit('startMove', widget.id, $event)"
+        >
+          ⋮⋮
+        </span>
         <span class="box-dot" :class="{ inbox: widget.isInbox }" />
         <input
           v-if="editingTitle"
@@ -244,6 +253,13 @@ function closeContextMenu(): void {
         移除外部入口
       </button>
     </div>
+
+    <div
+      v-if="!widget.collapsed"
+      class="resize-handle"
+      title="拖拽调整分类盒大小"
+      @mousedown.stop.prevent="emit('startResize', widget.id, $event)"
+    />
   </section>
 </template>
 
@@ -289,6 +305,38 @@ function closeContextMenu(): void {
   border-radius: 50%;
   background: var(--sw-accent);
   flex-shrink: 0;
+}
+
+.drag-grip {
+  color: var(--sw-text-muted);
+  font-size: 12px;
+  letter-spacing: -1px;
+  cursor: grab;
+  padding: 2px 3px;
+  border-radius: 4px;
+}
+
+.drag-grip:hover {
+  color: var(--sw-text);
+  background: var(--sw-surface-hover);
+}
+
+.resize-handle {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+  border-right: 2px solid rgba(148, 179, 255, 0.35);
+  border-bottom: 2px solid rgba(148, 179, 255, 0.35);
+  border-bottom-right-radius: 4px;
+  opacity: 0.65;
+}
+
+.resize-handle:hover {
+  opacity: 1;
+  border-color: var(--sw-accent);
 }
 
 .box-dot.inbox {

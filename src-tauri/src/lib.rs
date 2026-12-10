@@ -32,9 +32,20 @@ pub fn run() {
     tauri::Builder::default()
         .manage(runtime_state)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .setup(|app| {
+        .setup(move |app| {
             tray::setup_tray(app.handle())?;
-            if let Ok(watcher_handle) = desktop_watcher::start_desktop_watcher(app.handle().clone()) {
+            window_manager::apply_initial_window_state(
+                app.handle(),
+                &initial_cfg.mode,
+                initial_cfg.floating_ball_enabled,
+            );
+            let _ = window_manager::apply_global_hotkey(
+                app.handle(),
+                initial_cfg.hotkey_enabled,
+                &initial_cfg.hotkey,
+            );
+            if let Ok(watcher_handle) = desktop_watcher::start_desktop_watcher(app.handle().clone())
+            {
                 app.manage(watcher_handle);
             }
             Ok(())
@@ -46,7 +57,11 @@ pub fn run() {
             launcher::reveal_in_explorer,
             desktop_visibility::toggle_native_desktop_icons,
             window_manager::toggle_workbench,
+            window_manager::drop_workbench,
             window_manager::set_workbench_mode,
+            window_manager::set_floating_ball_visible,
+            window_manager::snap_floating_ball_to_edge,
+            window_manager::update_global_hotkey,
             autostart::get_autostart,
             autostart::set_autostart,
             storage::get_data_paths,
@@ -54,6 +69,8 @@ pub fn run() {
             storage::save_config,
             storage::load_workspaces,
             storage::save_workspaces,
+            storage::export_backup_json,
+            storage::import_backup_json,
             quit_app,
         ])
         .run(tauri::generate_context!())

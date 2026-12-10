@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
+import { moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
 import { filterDesktopItems } from '@/core/search/fuzzySearch';
 import { tauriBridge } from '@/core/tauri-bridge';
 import {
@@ -66,6 +67,7 @@ const newRuleDraft = ref<{
 });
 
 let unlistenDesktopChanged: (() => void) | null = null;
+let unlistenElevationChanged: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function showToast(msg: string): void {
@@ -188,6 +190,10 @@ async function handleLaunch(path: string, asAdmin: boolean): Promise<void> {
     newPaths.value = next;
   }
   await tauriBridge.launchItem(path, asAdmin);
+  if (isElevated.value) {
+    isElevated.value = false;
+    await tauriBridge.dropWorkbench();
+  }
 }
 
 async function handleReveal(path: string): Promise<void> {
@@ -238,6 +244,18 @@ async function handleRenameBox(widgetId: string, title: string): Promise<void> {
   const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
   if (!widget || widget.isInbox) return;
   widget.title = title;
+  await persistWorkspaces();
+}
+
+async function handleMoveWidget(widgetId: string, col: number, row: number): Promise<void> {
+  if (!activeWorkspace.value) return;
+  activeWorkspace.value.widgets = moveWidgetToCell(activeWorkspace.value.widgets, widgetId, col, row);
+  await persistWorkspaces();
+}
+
+async function handleResizeWidget(widgetId: string, w: number, h: number): Promise<void> {
+  if (!activeWorkspace.value) return;
+  activeWorkspace.value.widgets = resizeWidgetSpan(activeWorkspace.value.widgets, widgetId, w, h);
   await persistWorkspaces();
 }
 
@@ -429,6 +447,60 @@ async function toggleAutoStart(): Promise<void> {
   await updateConfig();
 }
 
+async function syncHotkey(): Promise<void> {
+  if (!config.value) return;
+  try {
+    await tauriBridge.updateGlobalHotkey(config.value.hotkeyEnabled, config.value.hotkey);
+    await updateConfig();
+    showToast(config.value.hotkeyEnabled ? `快捷键已更新为 ${config.value.hotkey}` : '已关闭全局快捷键');
+  } catch (err) {
+    showToast(`快捷键注册失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function toggleFloatingBall(): Promise<void> {
+  if (!config.value) return;
+  await tauriBridge.setFloatingBallVisible(config.value.floatingBallEnabled);
+  await updateConfig();
+}
+
+async function handleExportBackup(): Promise<void> {
+  const json = await tauriBridge.exportBackupJson();
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `stellar-workbench-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('已导出配置备份（同时已存至 backups/ 目录）');
+}
+
+async function handleImportBackup(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const raw = await file.text();
+    await tauriBridge.importBackupJson(raw);
+    const [loadedConfig, loadedWs] = await Promise.all([
+      tauriBridge.loadConfig(),
+      tauriBridge.loadWorkspaces(),
+    ]);
+    config.value = loadedConfig;
+    workspacesData.value = loadedWs;
+    await tauriBridge.setWorkbenchMode(loadedConfig.mode);
+    await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
+    await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
+    await refreshDesktopItems();
+    showToast('已成功恢复配置与星域布局');
+  } catch (err) {
+    showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    input.value = '';
+  }
+}
+
 async function addAutoRouteRule(): Promise<void> {
   if (!config.value) return;
   const name = newRuleDraft.value.name.trim();
@@ -492,8 +564,9 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       searchQuery.value = '';
     } else if (settingsOpen.value) {
       settingsOpen.value = false;
-    } else {
+    } else if (isElevated.value) {
       isElevated.value = false;
+      void tauriBridge.dropWorkbench();
     }
   }
 }
@@ -514,17 +587,30 @@ onMounted(async () => {
   unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
     void refreshDesktopItems();
   });
+  unlistenElevationChanged = await tauriBridge.onElevationChanged((elevated) => {
+    isElevated.value = elevated;
+    if (elevated) {
+      setTimeout(() => searchInputRef.value?.focus(), 30);
+    }
+  });
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   if (unlistenDesktopChanged) unlistenDesktopChanged();
+  if (unlistenElevationChanged) unlistenElevationChanged();
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>
 
 <template>
-  <div class="workbench-shell" :class="{ 'is-elevated': isElevated }">
+  <div
+    class="workbench-shell"
+    :class="{
+      'is-elevated': isElevated,
+      'has-builtin-backdrop': Boolean(config?.useBuiltinBackdrop),
+    }"
+  >
     <header class="topbar">
       <div class="brand">
         <span class="brand-star">✦</span>
@@ -590,6 +676,8 @@ onUnmounted(() => {
       @edit-alias="openAliasModal"
       @return-to-inbox="handleReturnToInbox"
       @remove-external="handleRemoveExternal"
+      @move-widget="handleMoveWidget"
+      @resize-widget="handleResizeWidget"
     />
 
     <aside v-if="settingsOpen && config" class="settings-drawer">
@@ -603,12 +691,20 @@ onUnmounted(() => {
           <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
         </label>
         <label class="setting-row">
-          <span>全局快捷键唤出 ({{ config.hotkey }})</span>
-          <input v-model="config.hotkeyEnabled" type="checkbox" @change="updateConfig" />
+          <span>全局快捷键唤出</span>
+          <input v-model="config.hotkeyEnabled" type="checkbox" @change="syncHotkey" />
         </label>
+        <div v-if="config.hotkeyEnabled" class="hotkey-row">
+          <input v-model="config.hotkey" type="text" placeholder="如 Alt+Space" />
+          <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
+        </div>
         <label class="setting-row">
           <span>启用悬浮球唤出</span>
-          <input v-model="config.floatingBallEnabled" type="checkbox" @change="updateConfig" />
+          <input v-model="config.floatingBallEnabled" type="checkbox" @change="toggleFloatingBall" />
+        </label>
+        <label class="setting-row">
+          <span>使用内置深空背景（替代透出原壁纸）</span>
+          <input v-model="config.useBuiltinBackdrop" type="checkbox" @change="updateConfig" />
         </label>
         <label class="setting-row">
           <span>退出时恢复原生桌面图标</span>
@@ -646,6 +742,19 @@ onUnmounted(() => {
               </option>
             </select>
             <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
+          </div>
+        </section>
+
+        <section class="backup-section">
+          <div class="rules-header">
+            <span>配置备份与恢复</span>
+          </div>
+          <div class="backup-actions">
+            <button class="mini-pill" type="button" @click="handleExportBackup">导出配置备份</button>
+            <label class="mini-pill import-label">
+              导入配置恢复
+              <input type="file" accept=".json" hidden @change="handleImportBackup" />
+            </label>
           </div>
         </section>
 
@@ -943,13 +1052,41 @@ onUnmounted(() => {
 }
 
 .rule-creator input,
-.rule-creator select {
+.rule-creator select,
+.hotkey-row input {
   padding: 5px 8px;
   font-size: 12px;
   border-radius: 6px;
   border: 1px solid var(--sw-border);
   background: rgba(8, 12, 24, 0.72);
   color: var(--sw-text);
+}
+
+.hotkey-row {
+  display: flex;
+  gap: 6px;
+}
+
+.hotkey-row input {
+  flex: 1;
+}
+
+.backup-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--sw-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.backup-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.import-label {
+  display: inline-flex;
+  align-items: center;
 }
 
 .data-path-box {

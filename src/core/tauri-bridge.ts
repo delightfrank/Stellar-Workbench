@@ -231,10 +231,44 @@ export const tauriBridge = {
     return true;
   },
 
+  async dropWorkbench(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('drop_workbench');
+    }
+  },
+
   async setWorkbenchMode(mode: WorkbenchMode): Promise<void> {
     if (isTauriRuntime()) {
       await invokeTauri<void>('set_workbench_mode', { mode });
     }
+  },
+
+  async setFloatingBallVisible(visible: boolean): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('set_floating_ball_visible', { visible });
+    }
+  },
+
+  async snapFloatingBallToEdge(): Promise<'left' | 'right'> {
+    if (isTauriRuntime()) {
+      const side = await invokeTauri<string>('snap_floating_ball_to_edge');
+      return side === 'right' ? 'right' : 'left';
+    }
+    return 'left';
+  },
+
+  async updateGlobalHotkey(enabled: boolean, hotkey: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('update_global_hotkey', { enabled, hotkey });
+    }
+  },
+
+  async onElevationChanged(cb: (elevated: boolean) => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen<boolean>('stellar://elevation-changed', (ev) => cb(Boolean(ev.payload)));
+    }
+    return () => {};
   },
 
   async toggleNativeDesktopIcons(): Promise<boolean> {
@@ -281,6 +315,31 @@ export const tauriBridge = {
       return invokeTauri<DataPathsInfo>('get_data_paths');
     }
     return { dataDir: '%APPDATA%\\StellarWorkbench (Browser Mock)', isPortable: false };
+  },
+
+  async exportBackupJson(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invokeTauri<string>('export_backup_json');
+    }
+    const [config, workspaces] = await Promise.all([this.loadConfig(), this.loadWorkspaces()]);
+    return JSON.stringify(
+      { schemaVersion: 1, exportedAtMs: Date.now(), config, workspaces },
+      null,
+      2,
+    );
+  },
+
+  async importBackupJson(rawJson: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('import_backup_json', { rawJson });
+      return;
+    }
+    const parsed = JSON.parse(rawJson) as {
+      config?: WorkbenchConfig;
+      workspaces?: WorkspacesData;
+    };
+    if (parsed.config) await this.saveConfig(parsed.config);
+    if (parsed.workspaces) await this.saveWorkspaces(parsed.workspaces);
   },
 
   async quitApp(): Promise<void> {

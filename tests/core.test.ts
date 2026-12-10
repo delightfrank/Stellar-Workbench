@@ -9,6 +9,11 @@ import {
   mergeDesktopAndExternal,
   reconcileWorkspaceState,
 } from '../src/core/workspace/reconciler.ts';
+import {
+  clampWidgetBounds,
+  moveWidgetToCell,
+  resizeWidgetSpan,
+} from '../src/core/canvas/layoutMath.ts';
 import type {
   AutoRouteRule,
   DesktopItem,
@@ -202,4 +207,34 @@ test('applyAutoRouteToInbox and deleteWidgetSafely preserve inbox safety', () =>
   // Deleting category box removes only the box, returning items to inbox naturally
   const afterBoxDel = deleteWidgetSafely(organized.data, 'ws-main', 'box-docs');
   assert.equal(afterBoxDel.workspaces[0].widgets.length, 2);
+});
+
+test('layoutMath clamps bounds, moves, and resizes widgets within 12 columns', () => {
+  const ws = makeWorkspaces();
+  const widgets = ws.workspaces[0].widgets;
+
+  const clamped = clampWidgetBounds({
+    id: 'box-test',
+    pluginId: 'com.stellar.icon-box',
+    title: 'Test',
+    col: 11,
+    row: 0,
+    w: 4,
+    h: 1,
+    itemPaths: [],
+  });
+  assert.equal(clamped.w, 4);
+  assert.equal(clamped.h, 2);
+  assert.equal(clamped.col, 9);
+  assert.equal(clamped.row, 1);
+
+  const moved = moveWidgetToCell(widgets, 'box-apps', 12, 3);
+  const movedApps = moved.find((w) => w.id === 'box-apps')!;
+  assert.equal(movedApps.col, 9);
+  assert.equal(movedApps.row, 3);
+
+  const resized = resizeWidgetSpan(widgets, 'box-inbox', 8, 8);
+  const resizedInbox = resized.find((w) => w.id === 'box-inbox')!;
+  assert.equal(resizedInbox.w, 8);
+  assert.equal(resizedInbox.h, 8);
 });

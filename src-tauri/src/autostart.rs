@@ -29,7 +29,7 @@ pub fn get_autostart() -> Result<bool, String> {
             if RegOpenKeyExW(
                 HKEY_CURRENT_USER,
                 PCWSTR(subkey.as_ptr()),
-                Some(0),
+                0,
                 KEY_READ,
                 &mut hkey,
             )
@@ -75,7 +75,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
             RegOpenKeyExW(
                 HKEY_CURRENT_USER,
                 PCWSTR(subkey.as_ptr()),
-                Some(0),
+                0,
                 KEY_WRITE,
                 &mut hkey,
             )
@@ -93,7 +93,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
                 RegSetValueExW(
                     hkey,
                     PCWSTR(val_name.as_ptr()),
-                    Some(0),
+                    0,
                     REG_SZ,
                     Some(byte_slice),
                 )

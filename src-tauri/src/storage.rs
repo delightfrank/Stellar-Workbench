@@ -263,3 +263,48 @@ pub fn save_workspaces(data: WorkspacesData) -> Result<(), String> {
     let (dir, _) = ensure_data_dirs()?;
     atomic_write_json(&dir.join("workspaces.json"), &data)
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupBundle {
+    pub schema_version: u32,
+    pub exported_at_ms: u64,
+    pub config: WorkbenchConfig,
+    pub workspaces: WorkspacesData,
+}
+
+#[tauri::command]
+pub fn export_backup_json() -> Result<String, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let config = load_config()?;
+    let workspaces = load_workspaces()?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+
+    let bundle = BackupBundle {
+        schema_version: 1,
+        exported_at_ms: now_ms,
+        config,
+        workspaces,
+    };
+    let json = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+    let backup_file = dir.join("backups").join(format!("backup-{now_ms}.json"));
+    fs::write(backup_file, &json).map_err(|e| e.to_string())?;
+    Ok(json)
+}
+
+#[tauri::command]
+pub fn import_backup_json(raw_json: String) -> Result<(), String> {
+    let bundle: BackupBundle =
+        serde_json::from_str(&raw_json).map_err(|e| format!("Invalid backup JSON: {e}"))?;
+
+    // Save a pre-import safety snapshot before overwriting current files
+    let _ = export_backup_json();
+
+    let (dir, _) = ensure_data_dirs()?;
+    atomic_write_json(&dir.join("config.json"), &bundle.config)?;
+    atomic_write_json(&dir.join("workspaces.json"), &bundle.workspaces)?;
+    Ok(())
+}

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed, onUnmounted, ref } from 'vue';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 import WidgetErrorBoundary from '@/core/plugin-host/WidgetErrorBoundary.vue';
 import IconBoxWidget from '@/widgets/icon-box/IconBoxWidget.vue';
+import { clampWidgetBounds } from './layoutMath';
 
-defineProps<{
+const props = defineProps<{
   widgets: GridWidgetPlacement[];
   itemsByWidget: Record<string, DesktopItem[]>;
   newPaths?: Set<string>;
@@ -21,7 +23,34 @@ const emit = defineEmits<{
   editAlias: [item: DesktopItem];
   returnToInbox: [itemPath: string];
   removeExternal: [itemPath: string];
+  moveWidget: [widgetId: string, col: number, row: number];
+  resizeWidget: [widgetId: string, w: number, h: number];
 }>();
+
+const canvasRef = ref<HTMLElement | null>(null);
+const dragState = ref<{
+  mode: 'move' | 'resize';
+  widgetId: string;
+  startX: number;
+  startY: number;
+  origCol: number;
+  origRow: number;
+  origW: number;
+  origH: number;
+  previewCol: number;
+  previewRow: number;
+  previewW: number;
+  previewH: number;
+} | null>(null);
+
+const ghostStyle = computed(() => {
+  if (!dragState.value) return null;
+  const d = dragState.value;
+  return {
+    gridColumn: `${d.previewCol} / span ${d.previewW}`,
+    gridRow: `${d.previewRow} / span ${d.previewH}`,
+  };
+});
 
 function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
   const rowSpan = widget.collapsed ? 1 : widget.h;
@@ -30,10 +59,99 @@ function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
     gridRow: `${widget.row} / span ${rowSpan}`,
   };
 }
+
+function stepSizes(): { colStep: number; rowStep: number } {
+  const width = canvasRef.value?.clientWidth ?? 1140;
+  const innerWidth = Math.max(240, width - 36);
+  return {
+    colStep: innerWidth / 12,
+    rowStep: 66, // 52px row + 14px gap
+  };
+}
+
+function beginDrag(mode: 'move' | 'resize', widgetId: string, event: MouseEvent): void {
+  const widget = props.widgets.find((w) => w.id === widgetId);
+  if (!widget) return;
+
+  dragState.value = {
+    mode,
+    widgetId,
+    startX: event.clientX,
+    startY: event.clientY,
+    origCol: widget.col,
+    origRow: widget.row,
+    origW: widget.w,
+    origH: widget.h,
+    previewCol: widget.col,
+    previewRow: widget.row,
+    previewW: widget.w,
+    previewH: widget.h,
+  };
+
+  window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('mouseup', onMouseUp);
+}
+
+function onMouseMove(e: MouseEvent): void {
+  if (!dragState.value) return;
+  const d = dragState.value;
+  const { colStep, rowStep } = stepSizes();
+  const deltaCols = Math.round((e.clientX - d.startX) / colStep);
+  const deltaRows = Math.round((e.clientY - d.startY) / rowStep);
+
+  if (d.mode === 'move') {
+    const clamped = clampWidgetBounds({
+      id: d.widgetId,
+      pluginId: 'com.stellar.icon-box',
+      title: '',
+      col: d.origCol + deltaCols,
+      row: d.origRow + deltaRows,
+      w: d.origW,
+      h: d.origH,
+      itemPaths: [],
+    });
+    d.previewCol = clamped.col;
+    d.previewRow = clamped.row;
+  } else {
+    const clamped = clampWidgetBounds({
+      id: d.widgetId,
+      pluginId: 'com.stellar.icon-box',
+      title: '',
+      col: d.origCol,
+      row: d.origRow,
+      w: d.origW + deltaCols,
+      h: d.origH + deltaRows,
+      itemPaths: [],
+    });
+    d.previewW = clamped.w;
+    d.previewH = clamped.h;
+  }
+}
+
+function onMouseUp(): void {
+  window.removeEventListener('mousemove', onMouseMove);
+  window.removeEventListener('mouseup', onMouseUp);
+
+  if (!dragState.value) return;
+  const d = dragState.value;
+  dragState.value = null;
+
+  if (d.mode === 'move' && (d.previewCol !== d.origCol || d.previewRow !== d.origRow)) {
+    emit('moveWidget', d.widgetId, d.previewCol, d.previewRow);
+  } else if (d.mode === 'resize' && (d.previewW !== d.origW || d.previewH !== d.origH)) {
+    emit('resizeWidget', d.widgetId, d.previewW, d.previewH);
+  }
+}
+
+onUnmounted(() => {
+  window.removeEventListener('mousemove', onMouseMove);
+  window.removeEventListener('mouseup', onMouseUp);
+});
 </script>
 
 <template>
-  <div class="grid-canvas">
+  <div ref="canvasRef" class="grid-canvas">
+    <div v-if="ghostStyle" class="grid-ghost" :style="ghostStyle" />
     <div
       v-for="widget in widgets"
       :key="widget.id"
@@ -57,6 +175,8 @@ function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
           @edit-alias="(item) => emit('editAlias', item)"
           @return-to-inbox="(p) => emit('returnToInbox', p)"
           @remove-external="(p) => emit('removeExternal', p)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
         />
       </WidgetErrorBoundary>
     </div>
@@ -65,6 +185,7 @@ function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
 
 <style scoped>
 .grid-canvas {
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: 12px 18px 18px;
@@ -73,6 +194,14 @@ function cellStyle(widget: GridWidgetPlacement): Record<string, string> {
   grid-auto-rows: 52px;
   gap: 14px;
   overflow-y: auto;
+}
+
+.grid-ghost {
+  z-index: 20;
+  border-radius: var(--sw-radius);
+  border: 2px dashed var(--sw-accent);
+  background: rgba(122, 162, 255, 0.14);
+  pointer-events: none;
 }
 
 .grid-cell {
