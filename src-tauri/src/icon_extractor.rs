@@ -234,7 +234,32 @@ fn extract_via_shgetfileinfo(path: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(windows)]
+fn resolve_url_icon_file(path: &str) -> Option<String> {
+    if !path.to_ascii_lowercase().ends_with(".url") {
+        return None;
+    }
+    let content = fs::read_to_string(path).ok()?;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("IconFile=").or_else(|| trimmed.strip_prefix("iconfile=")) {
+            let candidate = rest.trim().trim_matches('"');
+            if !candidate.is_empty() && Path::new(candidate).exists() {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
 fn extract_icon_png(path: &str) -> Option<Vec<u8>> {
+    if let Some(icon_file) = resolve_url_icon_file(path) {
+        if let Some(png) = extract_via_shell_image_factory(&icon_file, 64)
+            .or_else(|| extract_via_shgetfileinfo(&icon_file))
+        {
+            return Some(png);
+        }
+    }
     extract_via_shell_image_factory(path, 64).or_else(|| extract_via_shgetfileinfo(path))
 }
 
@@ -297,5 +322,18 @@ mod tests {
         let folder_png = extract_icon_png(win_dir).expect("Windows folder should yield an icon PNG");
         assert!(folder_png.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(folder_png.len() > 200);
+
+        if let Ok(entries) = fs::read_dir(r"C:\Users\Public\Desktop") {
+            if let Some(lnk) = entries
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().and_then(|e| e.to_str()).map(|s| s.eq_ignore_ascii_case("lnk")).unwrap_or(false))
+            {
+                let lnk_str = lnk.to_string_lossy().to_string();
+                let lnk_png = extract_icon_png(&lnk_str).expect("real desktop .lnk should yield an icon PNG");
+                assert!(lnk_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+                assert!(lnk_png.len() > 200);
+            }
+        }
     }
 }

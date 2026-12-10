@@ -5,6 +5,10 @@ import type {
   WorkspacesData,
 } from '../plugin-host/types.ts';
 
+function clonePlain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 export interface ReconcileResult {
   data: WorkspacesData;
   newInboxPaths: string[];
@@ -79,9 +83,12 @@ export function matchAutoRouteRule(
     }
 
     if (hasKeywordCriterion) {
-      const kw = rule.keyword!.trim().toLowerCase();
+      const keywords = rule.keyword!
+        .split(/[|,，]/)
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean);
       const label = (item.alias || item.name).toLowerCase();
-      if (!label.includes(kw)) {
+      if (keywords.length === 0 || !keywords.some((kw) => label.includes(kw))) {
         continue;
       }
     }
@@ -122,7 +129,7 @@ export function reconcileWorkspaceState(
   mergedItems: DesktopItem[],
   config: WorkbenchConfig,
 ): ReconcileResult {
-  const next: WorkspacesData = structuredClone(data);
+  const next: WorkspacesData = clonePlain(data);
   const availablePaths = new Set(mergedItems.map((i) => i.path));
   const itemLookup = new Map(mergedItems.map((i) => [i.path, i]));
 
@@ -190,7 +197,7 @@ export function applyAutoRouteToInbox(
   mergedItems: DesktopItem[],
   rules: AutoRouteRule[],
 ): { data: WorkspacesData; movedCount: number } {
-  const next: WorkspacesData = structuredClone(data);
+  const next: WorkspacesData = clonePlain(data);
   const { validBoxIds, assignedPaths } = collectBoxInfo(next);
   let movedCount = 0;
 
@@ -222,7 +229,7 @@ export function deleteWidgetSafely(
   workspaceId: string,
   widgetId: string,
 ): WorkspacesData {
-  const next: WorkspacesData = structuredClone(data);
+  const next: WorkspacesData = clonePlain(data);
   const ws = next.workspaces.find((item) => item.id === workspaceId);
   if (!ws) return next;
 

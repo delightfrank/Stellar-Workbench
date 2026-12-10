@@ -238,3 +238,44 @@ test('layoutMath clamps bounds, moves, and resizes widgets within 12 columns', (
   assert.equal(resizedInbox.w, 8);
   assert.equal(resizedInbox.h, 8);
 });
+
+function wrapDeepProxy<T extends object>(obj: T): T {
+  return new Proxy(obj, {
+    get(target, prop, receiver) {
+      const val = Reflect.get(target, prop, receiver);
+      if (val && typeof val === 'object') {
+        return wrapDeepProxy(val);
+      }
+      return val;
+    },
+  });
+}
+
+test('reconciler works safely on Vue-style Proxy objects and multi-keyword OR rules', () => {
+  const wsProxy = wrapDeepProxy(makeWorkspaces());
+  const cfg = makeConfig(true);
+  cfg.autoRouteRules.unshift({
+    id: 'r-games',
+    name: '游戏',
+    enabled: true,
+    keyword: 'steam|epic|wegame',
+    targetBoxId: 'box-apps',
+  });
+
+  const items = [
+    makeItem({ path: 'C:\\Desktop\\Steam.lnk', name: 'Steam', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\Notes.md', name: 'Notes.md', extension: 'md' }),
+  ];
+
+  // Must NOT throw DataCloneError on Proxy objects
+  const rec = reconcileWorkspaceState(wsProxy, items, cfg);
+  assert.equal(rec.autoRoutedCount, 2);
+  assert.deepEqual(rec.data.workspaces[0].widgets[1].itemPaths, ['C:\\Desktop\\Steam.lnk']);
+  assert.deepEqual(rec.data.workspaces[0].widgets[2].itemPaths, ['C:\\Desktop\\Notes.md']);
+
+  const organized = applyAutoRouteToInbox(wrapDeepProxy(makeWorkspaces()), items, cfg.autoRouteRules);
+  assert.equal(organized.movedCount, 2);
+
+  const deleted = deleteWidgetSafely(wrapDeepProxy(organized.data), 'ws-main', 'box-apps');
+  assert.equal(deleted.workspaces[0].widgets.length, 2);
+});

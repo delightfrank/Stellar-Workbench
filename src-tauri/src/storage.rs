@@ -35,7 +35,7 @@ pub struct WorkbenchConfig {
 impl Default for WorkbenchConfig {
     fn default() -> Self {
         Self {
-            schema_version: 2,
+            schema_version: 3,
             mode: "desktop-pinned".to_string(),
             hotkey_enabled: true,
             hotkey: "Alt+Space".to_string(),
@@ -52,11 +52,55 @@ impl Default for WorkbenchConfig {
 fn default_auto_route_rules() -> Vec<AutoRouteRule> {
     vec![
         AutoRouteRule {
-            id: "rule-apps".to_string(),
-            name: "常用软件与快捷方式".to_string(),
+            id: "rule-dev".to_string(),
+            name: "开发与工程".to_string(),
+            enabled: true,
+            extensions: None,
+            keyword: Some("code|pycharm|git|sourcetree|arduino|keil|ccs|altium|autocad|solidworks|freecad|matlab|proteus|multisim|eda|嘉立创|vmware|mobaxterm|winscp|trae|antigravity|opencode|bambu|creality|串口|xcom|vofa|serial|isp|mcu|aurix|memtool|hmi|guider|sldprt|程序|开发|编程|python|node|docker|zcode|balena|raspberry".to_string()),
+            only_dir: None,
+            target_box_id: "box-dev".to_string(),
+        },
+        AutoRouteRule {
+            id: "rule-games".to_string(),
+            name: "游戏与影音".to_string(),
+            enabled: true,
+            extensions: None,
+            keyword: Some("steam|epic|wegame|5e|完美世界|明日方舟|鹰角|minecraft|plain craft|加速器|watt toolkit|wallpaper|音乐|obs|kook|oopz|game|游戏|网易云|bilibili|potplayer|maa".to_string()),
+            only_dir: None,
+            target_box_id: "box-games".to_string(),
+        },
+        AutoRouteRule {
+            id: "rule-office".to_string(),
+            name: "社交与办公".to_string(),
+            enabled: true,
+            extensions: None,
+            keyword: Some("微信|wechat|qq|edge|chrome|firefox|网盘|翻译|豆包|gemini|deepseek|夸克|学习通|pdf|word|excel|ppt|wps|todesk|向日葵|vnc|大学|文件|笔记|notion|obsidian|飞书|钉钉|腾讯会议|格式工厂".to_string()),
+            only_dir: None,
+            target_box_id: "box-office".to_string(),
+        },
+        AutoRouteRule {
+            id: "rule-docs".to_string(),
+            name: "文档资料".to_string(),
             enabled: true,
             extensions: Some(
-                ["lnk", "exe", "msi", "bat", "cmd", "appref-ms"]
+                [
+                    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv",
+                    "json", "wps", "et", "dps", "sldprt",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            ),
+            keyword: None,
+            only_dir: None,
+            target_box_id: "box-office".to_string(),
+        },
+        AutoRouteRule {
+            id: "rule-apps".to_string(),
+            name: "系统与工具".to_string(),
+            enabled: true,
+            extensions: Some(
+                ["lnk", "exe", "msi", "bat", "cmd", "appref-ms", "url"]
                     .into_iter()
                     .map(String::from)
                     .collect(),
@@ -66,44 +110,13 @@ fn default_auto_route_rules() -> Vec<AutoRouteRule> {
             target_box_id: "box-apps".to_string(),
         },
         AutoRouteRule {
-            id: "rule-docs".to_string(),
-            name: "文档资料".to_string(),
-            enabled: true,
-            extensions: Some(
-                [
-                    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv",
-                    "json", "wps", "et", "dps",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-            ),
-            keyword: None,
-            only_dir: None,
-            target_box_id: "box-docs".to_string(),
-        },
-        AutoRouteRule {
             id: "rule-folders".to_string(),
             name: "桌面文件夹".to_string(),
             enabled: true,
             extensions: None,
             keyword: None,
             only_dir: Some(true),
-            target_box_id: "box-folders".to_string(),
-        },
-        AutoRouteRule {
-            id: "rule-archives".to_string(),
-            name: "压缩包".to_string(),
-            enabled: true,
-            extensions: Some(
-                ["zip", "rar", "7z", "tar", "gz"]
-                    .into_iter()
-                    .map(String::from)
-                    .collect(),
-            ),
-            keyword: None,
-            only_dir: None,
-            target_box_id: "box-folders".to_string(),
+            target_box_id: "box-office".to_string(),
         },
     ]
 }
@@ -149,7 +162,7 @@ pub struct WorkspacesData {
 impl Default for WorkspacesData {
     fn default() -> Self {
         Self {
-            schema_version: 2,
+            schema_version: 3,
             active_workspace_id: "ws-main".to_string(),
             item_aliases: HashMap::new(),
             external_entries: Vec::new(),
@@ -160,25 +173,38 @@ impl Default for WorkspacesData {
                     name: "主星域".to_string(),
                     widgets: vec![
                         GridWidgetPlacement {
-                            id: "box-apps".to_string(),
+                            id: "box-dev".to_string(),
                             plugin_id: "com.stellar.icon-box".to_string(),
-                            title: "常用软件".to_string(),
+                            title: "开发与工程".to_string(),
                             col: 1,
                             row: 1,
                             w: 6,
-                            h: 7,
+                            h: 5,
                             collapsed: Some(false),
                             view_mode: Some("grid".to_string()),
                             is_inbox: Some(false),
                             item_paths: vec![],
                         },
                         GridWidgetPlacement {
-                            id: "box-docs".to_string(),
+                            id: "box-office".to_string(),
                             plugin_id: "com.stellar.icon-box".to_string(),
-                            title: "文档资料".to_string(),
+                            title: "社交与办公".to_string(),
                             col: 7,
                             row: 1,
                             w: 6,
+                            h: 5,
+                            collapsed: Some(false),
+                            view_mode: Some("grid".to_string()),
+                            is_inbox: Some(false),
+                            item_paths: vec![],
+                        },
+                        GridWidgetPlacement {
+                            id: "box-games".to_string(),
+                            plugin_id: "com.stellar.icon-box".to_string(),
+                            title: "游戏与影音".to_string(),
+                            col: 1,
+                            row: 6,
+                            w: 4,
                             h: 4,
                             collapsed: Some(false),
                             view_mode: Some("grid".to_string()),
@@ -186,13 +212,13 @@ impl Default for WorkspacesData {
                             item_paths: vec![],
                         },
                         GridWidgetPlacement {
-                            id: "box-folders".to_string(),
+                            id: "box-apps".to_string(),
                             plugin_id: "com.stellar.icon-box".to_string(),
-                            title: "文件夹与压缩包".to_string(),
-                            col: 7,
-                            row: 5,
-                            w: 3,
-                            h: 3,
+                            title: "系统与工具".to_string(),
+                            col: 5,
+                            row: 6,
+                            w: 5,
+                            h: 4,
                             collapsed: Some(false),
                             view_mode: Some("grid".to_string()),
                             is_inbox: Some(false),
@@ -203,9 +229,9 @@ impl Default for WorkspacesData {
                             plugin_id: "com.stellar.icon-box".to_string(),
                             title: "星尘收件箱".to_string(),
                             col: 10,
-                            row: 5,
+                            row: 6,
                             w: 3,
-                            h: 3,
+                            h: 4,
                             collapsed: Some(false),
                             view_mode: Some("grid".to_string()),
                             is_inbox: Some(true),
@@ -304,13 +330,15 @@ pub fn load_config() -> Result<WorkbenchConfig, String> {
     let (dir, _) = ensure_data_dirs()?;
     let path = dir.join("config.json");
     let mut cfg: WorkbenchConfig = read_or_init_json(&path)?;
-    if cfg.schema_version < 2 {
-        cfg.schema_version = 2;
+    if cfg.schema_version < 3 {
+        cfg.schema_version = 3;
         cfg.auto_route_enabled = true;
-        for default_rule in default_auto_route_rules() {
-            if !cfg.auto_route_rules.iter().any(|r| r.id == default_rule.id) {
-                cfg.auto_route_rules.push(default_rule);
-            }
+        let has_smart_rules = cfg
+            .auto_route_rules
+            .iter()
+            .any(|r| matches!(r.id.as_str(), "rule-dev" | "rule-games" | "rule-office"));
+        if !has_smart_rules {
+            cfg.auto_route_rules = default_auto_route_rules();
         }
         atomic_write_json(&path, &cfg)?;
     }
@@ -328,7 +356,7 @@ pub fn load_workspaces() -> Result<WorkspacesData, String> {
     let (dir, _) = ensure_data_dirs()?;
     let path = dir.join("workspaces.json");
     let mut data: WorkspacesData = read_or_init_json(&path)?;
-    if data.schema_version < 2 {
+    if data.schema_version < 3 {
         let all_boxes_empty = data
             .workspaces
             .iter()
@@ -339,7 +367,7 @@ pub fn load_workspaces() -> Result<WorkspacesData, String> {
         if all_boxes_empty {
             data = WorkspacesData::default();
         } else {
-            data.schema_version = 2;
+            data.schema_version = 3;
         }
         atomic_write_json(&path, &data)?;
     }

@@ -164,34 +164,38 @@ async function hydrateIcons(items: DesktopItem[]): Promise<void> {
 }
 
 async function refreshDesktopItems(): Promise<void> {
-  scannedItems.value = await tauriBridge.scanDesktopItems();
+  try {
+    scannedItems.value = await tauriBridge.scanDesktopItems();
 
-  if (workspacesData.value && config.value) {
-    const aliases = workspacesData.value.itemAliases ?? {};
-    const external = workspacesData.value.externalEntries ?? [];
-    const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases);
-    const result = reconcileWorkspaceState(workspacesData.value, merged, config.value);
+    if (workspacesData.value && config.value) {
+      const aliases = workspacesData.value.itemAliases ?? {};
+      const external = workspacesData.value.externalEntries ?? [];
+      const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases);
+      const result = reconcileWorkspaceState(workspacesData.value, merged, config.value);
 
-    const prevJson = JSON.stringify(workspacesData.value);
-    const nextJson = JSON.stringify(result.data);
-    workspacesData.value = result.data;
+      const prevJson = JSON.stringify(workspacesData.value);
+      const nextJson = JSON.stringify(result.data);
+      workspacesData.value = result.data;
 
-    if (result.newInboxPaths.length > 0) {
-      const nextNew = new Set(newPaths.value);
-      result.newInboxPaths.forEach((p) => nextNew.add(p));
-      newPaths.value = nextNew;
+      if (result.newInboxPaths.length > 0) {
+        const nextNew = new Set(newPaths.value);
+        result.newInboxPaths.forEach((p) => nextNew.add(p));
+        newPaths.value = nextNew;
+      }
+
+      if (prevJson !== nextJson) {
+        await persistWorkspaces();
+      }
+
+      if (result.autoRoutedCount > 0) {
+        showToast(`已自动分类 ${result.autoRoutedCount} 个桌面图标`);
+      }
     }
-
-    if (prevJson !== nextJson) {
-      await persistWorkspaces();
-    }
-
-    if (result.autoRoutedCount > 0) {
-      showToast(`已自动分类 ${result.autoRoutedCount} 个桌面图标`);
-    }
+  } catch (err) {
+    showToast(`扫描或整理失败：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    void hydrateIcons(mergedItems.value);
   }
-
-  void hydrateIcons(mergedItems.value);
 }
 
 async function handleLaunch(path: string, asAdmin: boolean): Promise<void> {
@@ -283,35 +287,43 @@ async function handleDeleteBox(widgetId: string): Promise<void> {
 
 async function handleSmartOrganize(): Promise<void> {
   if (!workspacesData.value || !config.value) return;
-  const { data, movedCount } = applyAutoRouteToInbox(
-    workspacesData.value,
-    mergedItems.value,
-    config.value.autoRouteRules,
-  );
-  workspacesData.value = data;
-  if (movedCount > 0) {
-    await persistWorkspaces();
-    showToast(`已按规则整理 ${movedCount} 个图标`);
-  } else {
-    showToast('当前收件箱暂无匹配规则的图标');
+  try {
+    const { data, movedCount } = applyAutoRouteToInbox(
+      workspacesData.value,
+      mergedItems.value,
+      config.value.autoRouteRules,
+    );
+    workspacesData.value = data;
+    if (movedCount > 0) {
+      await persistWorkspaces();
+      showToast(`已按规则整理 ${movedCount} 个图标`);
+    } else {
+      showToast('当前收件箱暂无匹配规则的图标');
+    }
+  } catch (err) {
+    showToast(`整理失败：${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 async function handleResetAndReorganize(): Promise<void> {
   if (!workspacesData.value || !config.value) return;
-  for (const ws of workspacesData.value.workspaces) {
-    for (const w of ws.widgets) {
-      if (!w.isInbox) w.itemPaths = [];
+  try {
+    for (const ws of workspacesData.value.workspaces) {
+      for (const w of ws.widgets) {
+        if (!w.isInbox) w.itemPaths = [];
+      }
     }
+    const { data, movedCount } = applyAutoRouteToInbox(
+      workspacesData.value,
+      mergedItems.value,
+      config.value.autoRouteRules,
+    );
+    workspacesData.value = data;
+    await persistWorkspaces();
+    showToast(`已按当前规则重新分类 ${movedCount} 个图标`);
+  } catch (err) {
+    showToast(`重整失败：${err instanceof Error ? err.message : String(err)}`);
   }
-  const { data, movedCount } = applyAutoRouteToInbox(
-    workspacesData.value,
-    mergedItems.value,
-    config.value.autoRouteRules,
-  );
-  workspacesData.value = data;
-  await persistWorkspaces();
-  showToast(`已按当前规则重新分类 ${movedCount} 个图标`);
 }
 
 function openAliasModal(item: DesktopItem): void {
@@ -605,26 +617,30 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
-  const [loadedConfig, loadedWs, paths, actualAutostart] = await Promise.all([
-    tauriBridge.loadConfig(),
-    tauriBridge.loadWorkspaces(),
-    tauriBridge.getDataPaths(),
-    tauriBridge.getAutostart(),
-  ]);
-  loadedConfig.autoStart = actualAutostart;
-  config.value = loadedConfig;
-  workspacesData.value = loadedWs;
-  dataPaths.value = paths;
-  await refreshDesktopItems();
-  unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
-    void refreshDesktopItems();
-  });
-  unlistenElevationChanged = await tauriBridge.onElevationChanged((elevated) => {
-    isElevated.value = elevated;
-    if (elevated) {
-      setTimeout(() => searchInputRef.value?.focus(), 30);
-    }
-  });
+  try {
+    const [loadedConfig, loadedWs, paths, actualAutostart] = await Promise.all([
+      tauriBridge.loadConfig(),
+      tauriBridge.loadWorkspaces(),
+      tauriBridge.getDataPaths(),
+      tauriBridge.getAutostart(),
+    ]);
+    loadedConfig.autoStart = actualAutostart;
+    config.value = loadedConfig;
+    workspacesData.value = loadedWs;
+    dataPaths.value = paths;
+    await refreshDesktopItems();
+    unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
+      void refreshDesktopItems();
+    });
+    unlistenElevationChanged = await tauriBridge.onElevationChanged((elevated) => {
+      isElevated.value = elevated;
+      if (elevated) {
+        setTimeout(() => searchInputRef.value?.focus(), 30);
+      }
+    });
+  } catch (err) {
+    showToast(`初始化失败：${err instanceof Error ? err.message : String(err)}`);
+  }
 });
 
 onUnmounted(() => {
