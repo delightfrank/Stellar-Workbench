@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import type { DesktopItem } from '@/core/plugin-host/types';
 
 const props = defineProps<{
@@ -13,13 +14,13 @@ const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
   togglePin: [path: string];
-  pinDrop: [itemPath: string];
 }>();
 
 const now = ref(new Date());
-const isDragOver = ref(false);
 const ctxItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
 let timer: ReturnType<typeof setInterval> | null = null;
+
+const isDragOver = computed(() => pointerDragState.active && pointerDragState.hoveredDock);
 
 const timeText = computed(() => {
   const h = String(now.value.getHours()).padStart(2, '0');
@@ -34,21 +35,6 @@ const dateText = computed(() => {
 
 function isPinned(path: string): boolean {
   return props.pinnedPaths.includes(path);
-}
-
-function onDragOver(e: DragEvent): void {
-  if (e.dataTransfer?.types.includes('text/stellar-item-path')) {
-    e.preventDefault();
-    isDragOver.value = true;
-  }
-}
-
-function onDrop(e: DragEvent): void {
-  isDragOver.value = false;
-  const path = e.dataTransfer?.getData('text/stellar-item-path');
-  if (path) {
-    emit('pinDrop', path);
-  }
 }
 
 function openCtx(e: MouseEvent, item: DesktopItem): void {
@@ -78,9 +64,7 @@ onUnmounted(() => {
       v-if="!zenMode && items.length > 0"
       class="dock-rail"
       :class="{ 'is-drag-over': isDragOver }"
-      @dragover="onDragOver"
-      @dragleave="isDragOver = false"
-      @drop="onDrop"
+      data-drop-dock="true"
     >
       <button
         v-for="item in items"

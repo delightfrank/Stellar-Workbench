@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { beginItemPointerDrag, pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
 export interface BoxTargetOption {
@@ -25,26 +26,31 @@ const emit = defineEmits<{
   toggleViewMode: [widgetId: string];
   moveItems: [itemPaths: string[], targetWidgetId: string];
   reorderItem: [widgetId: string, draggedPath: string, targetPath: string];
+  pinDock: [itemPaths: string[]];
+  switchWorkspace: [workspaceId: string];
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
   smartOrganize: [];
   editAlias: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
+  hideItem: [itemPath: string];
+  requestRecycle: [item: DesktopItem];
   removeExternal: [itemPath: string];
   startMove: [widgetId: string, event: MouseEvent];
   startResize: [widgetId: string, event: MouseEvent];
 }>();
 
-const isDragOver = ref(false);
 const isHovered = ref(false);
-const dragOverTargetPath = ref<string | null>(null);
 const editingTitle = ref(false);
 const titleDraft = ref('');
 const moveSubmenuOpen = ref(false);
 const contextItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
+const isDragOver = computed(
+  () => pointerDragState.active && pointerDragState.hoveredBoxId === props.widget.id,
+);
 const isRolledUp = computed(
   () => Boolean(props.widget.autoRollup) && !isHovered.value && !contextItem.value && !isDragOver.value,
 );
@@ -97,78 +103,28 @@ function commitRename(): void {
   }
 }
 
-function onDragStart(e: DragEvent, item: DesktopItem): void {
-  if (!e.dataTransfer) return;
+function onItemMouseDown(e: MouseEvent, item: DesktopItem): void {
+  if (e.button !== 0) return;
   const selected = props.selectedPaths;
   const batch =
     selected && selected.has(item.path) && selected.size > 1
       ? Array.from(selected)
       : [item.path];
 
-  e.dataTransfer.setData('text/stellar-item-path', item.path);
-  e.dataTransfer.setData('application/stellar-item-paths', JSON.stringify(batch));
-  e.dataTransfer.setData('text/stellar-source-widget', props.widget.id);
-  e.dataTransfer.effectAllowed = 'move';
-}
-
-function onDragOver(e: DragEvent): void {
-  if (e.dataTransfer?.types.includes('text/stellar-item-path')) {
-    e.preventDefault();
-    isDragOver.value = true;
-  }
-}
-
-function onDragLeave(): void {
-  isDragOver.value = false;
-}
-
-function parseDraggedPaths(e: DragEvent): string[] {
-  const multiRaw = e.dataTransfer?.getData('application/stellar-item-paths');
-  if (multiRaw) {
-    try {
-      const arr = JSON.parse(multiRaw);
-      if (Array.isArray(arr) && arr.length > 0) return arr;
-    } catch {
-      // fall through to single path
-    }
-  }
-  const single = e.dataTransfer?.getData('text/stellar-item-path');
-  return single ? [single] : [];
-}
-
-function onDrop(e: DragEvent): void {
-  isDragOver.value = false;
-  dragOverTargetPath.value = null;
-  const paths = parseDraggedPaths(e);
-  if (paths.length > 0) {
-    emit('moveItems', paths, props.widget.id);
-  }
-}
-
-function onItemDragOver(e: DragEvent, targetItem: DesktopItem): void {
-  if (!e.dataTransfer?.types.includes('text/stellar-item-path')) return;
-  e.preventDefault();
-  dragOverTargetPath.value = targetItem.path;
-}
-
-function onItemDrop(e: DragEvent, targetItem: DesktopItem): void {
-  dragOverTargetPath.value = null;
-  const sourceWidgetId = e.dataTransfer?.getData('text/stellar-source-widget');
-  const singlePath = e.dataTransfer?.getData('text/stellar-item-path');
-  if (sourceWidgetId === props.widget.id && singlePath && !props.widget.isInbox) {
-    e.preventDefault();
-    e.stopPropagation();
-    isDragOver.value = false;
-    emit('reorderItem', props.widget.id, singlePath, targetItem.path);
-  }
+  beginItemPointerDrag(e, batch, item, props.widget.id, {
+    onMoveItems: (paths, targetBoxId) => emit('moveItems', paths, targetBoxId),
+    onReorderItem: (wId, dragged, target) => emit('reorderItem', wId, dragged, target),
+    onPinDock: (paths) => emit('pinDock', paths),
+    onSwitchWorkspace: (wsId) => emit('switchWorkspace', wsId),
+  });
 }
 
 function openContextMenu(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
   emit('selectItem', item.path, false);
   moveSubmenuOpen.value = false;
-  const maxX = Math.max(8, window.innerWidth - 200);
-  const maxY = Math.max(8, window.innerHeight - 240);
+  const maxX = Math.max(8, window.innerWidth - 208);
+  const maxY = Math.max(8, window.innerHeight - 280);
   contextItem.value = {
     item,
     x: Math.min(e.clientX, maxX),
@@ -200,11 +156,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       'is-collapsed': widget.collapsed || isRolledUp,
       'is-curtain-hovered': widget.autoRollup && isHovered,
     }"
+    :data-drop-box="widget.id"
     @mouseenter="isHovered = true"
-    @mouseleave="isHovered = false; dragOverTargetPath = null"
-    @dragover="onDragOver"
-    @dragleave="onDragLeave"
-    @drop="onDrop"
+    @mouseleave="isHovered = false"
     @click="onBoxClick"
   >
     <header
@@ -283,7 +237,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
     <div v-if="bodyVisible" class="box-body" :class="viewMode">
       <div v-if="items.length === 0" class="empty-hint">
-        {{ widget.isInbox ? '未匹配规则的新图标会暂存在这里' : '拖拽图标到此处进行收纳' }}
+        {{ widget.isInbox ? '拖入此处移回星尘收件箱' : '拖拽图标到此处进行收纳' }}
       </div>
       <button
         v-for="item in items"
@@ -291,14 +245,16 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
         class="desktop-item"
         :class="{
           'is-selected': isSelected(item.path),
-          'is-reorder-target': dragOverTargetPath === item.path,
+          'is-reorder-target':
+            pointerDragState.active &&
+            pointerDragState.sourceWidgetId === widget.id &&
+            pointerDragState.hoveredItemPath === item.path &&
+            !widget.isInbox,
         }"
+        :data-drop-item="item.path"
         type="button"
-        draggable="true"
         :title="`${item.alias || item.name}\n${item.path}`"
-        @dragstart="onDragStart($event, item)"
-        @dragover="onItemDragOver($event, item)"
-        @drop="onItemDrop($event, item)"
+        @mousedown="onItemMouseDown($event, item)"
         @click.stop="onItemClick($event, item)"
         @dblclick.stop="emit('launch', item.path, false)"
         @keydown.enter.prevent="emit('launch', item.path, false)"
@@ -369,14 +325,32 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       >
         移回星尘收件箱
       </button>
+
+      <div class="menu-divider" />
+
       <button
         v-if="contextItem.item.source === 'external_ref'"
         class="danger-item"
         type="button"
         @click="emit('removeExternal', contextItem.item.path); closeContextMenu()"
       >
-        移除外部入口
+        移除外部快捷入口
       </button>
+      <template v-else>
+        <button
+          type="button"
+          @click="emit('hideItem', contextItem.item.path); closeContextMenu()"
+        >
+          从工作台隐藏（不动原文件）
+        </button>
+        <button
+          class="danger-item"
+          type="button"
+          @click="emit('requestRecycle', contextItem.item); closeContextMenu()"
+        >
+          移入 Windows 回收站…
+        </button>
+      </template>
     </div>
 
     <div
@@ -416,6 +390,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 .icon-box.is-drag-over {
   border-color: var(--sw-accent);
   background: var(--sw-surface-elevated);
+  box-shadow: 0 0 0 2px rgba(138, 180, 255, 0.25), var(--sw-shadow);
 }
 
 .box-header {
@@ -650,7 +625,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 .context-menu {
   position: fixed;
   z-index: 90;
-  min-width: 176px;
+  min-width: 192px;
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -676,6 +651,12 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .context-menu button.danger-item {
   color: var(--sw-danger);
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(180, 206, 255, 0.14);
 }
 
 .submenu-wrap {

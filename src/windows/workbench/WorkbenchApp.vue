@@ -2,22 +2,30 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
 import { moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
+import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import { filterDesktopItems } from '@/core/search/fuzzySearch';
 import { tauriBridge } from '@/core/tauri-bridge';
 import {
   applyAutoRouteToInbox,
   computeDockItems,
   deleteWidgetSafely,
+  deleteWorkspaceSafely,
+  hideItemsInWorkbench,
   mergeDesktopAndExternal,
   moveItemsToBox,
+  moveWorkspacePage,
   reconcileWorkspaceState,
+  renameWorkspacePage,
   reorderItemInBox,
+  unhideItemInWorkbench,
 } from '@/core/workspace/reconciler';
+import CommandPalette from '@/widgets/command-palette/CommandPalette.vue';
 import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
 import type {
   AutoRouteRule,
   DataPathsInfo,
   DesktopItem,
+  IndexStats,
   WorkbenchConfig,
   WorkbenchMode,
   WorkspacesData,
@@ -25,10 +33,11 @@ import type {
 
 const searchQuery = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
+const paletteOpen = ref(false);
 const settingsOpen = ref(false);
 const addMenuOpen = ref(false);
 const topbarHovered = ref(false);
-const topbarPinned = ref(false);
+const topbarPinned = ref(true);
 const isElevated = ref(false);
 const zenMode = ref(false);
 const selectedPaths = ref<Set<string>>(new Set());
@@ -41,8 +50,18 @@ const newPaths = ref<Set<string>>(new Set());
 const config = ref<WorkbenchConfig | null>(null);
 const workspacesData = ref<WorkspacesData | null>(null);
 const dataPaths = ref<DataPathsInfo | null>(null);
+const indexStats = ref<IndexStats>({ totalFiles: 0, indexing: false });
+const newSearchDirDraft = ref('');
 
+// Workspace tab inline rename & context menu
+const editingWorkspaceId = ref<string | null>(null);
+const workspaceTitleDraft = ref('');
+const wsContextMenu = ref<{ id: string; name: string; x: number; y: number } | null>(null);
+const deleteWorkspaceModal = ref<{ id: string; name: string } | null>(null);
+
+// Item modals
 const aliasModal = ref<{ item: DesktopItem; draft: string } | null>(null);
+const recycleConfirmModal = ref<DesktopItem | null>(null);
 
 const externalModal = ref<{
   open: boolean;
@@ -79,8 +98,9 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 const topbarVisible = computed(
   () =>
     !zenMode.value &&
-    (topbarHovered.value ||
-      topbarPinned.value ||
+    (topbarPinned.value ||
+      topbarHovered.value ||
+      pointerDragState.active ||
       isElevated.value ||
       settingsOpen.value ||
       addMenuOpen.value ||
@@ -115,10 +135,23 @@ const allCategoryBoxes = computed(() => {
   );
 });
 
+const hiddenPathsList = computed(() => workspacesData.value?.hiddenPaths ?? []);
+
+const allItemsForSearch = computed<DesktopItem[]>(() => {
+  const aliases = workspacesData.value?.itemAliases ?? {};
+  const external = workspacesData.value?.externalEntries ?? [];
+  const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases, []);
+  return merged.map((item) => ({
+    ...item,
+    iconDataUrl: iconCache.value[item.path] || item.iconDataUrl,
+  }));
+});
+
 const mergedItems = computed<DesktopItem[]>(() => {
   const aliases = workspacesData.value?.itemAliases ?? {};
   const external = workspacesData.value?.externalEntries ?? [];
-  const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases);
+  const hidden = workspacesData.value?.hiddenPaths ?? [];
+  const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases, hidden);
   return merged.map((item) => ({
     ...item,
     iconDataUrl: iconCache.value[item.path] || item.iconDataUrl,
@@ -182,6 +215,10 @@ async function hydrateIcons(items: DesktopItem[]): Promise<void> {
   }
 }
 
+function mergeIconCache(icons: Record<string, string>): void {
+  iconCache.value = { ...iconCache.value, ...icons };
+}
+
 async function refreshDesktopItems(): Promise<void> {
   try {
     scannedItems.value = await tauriBridge.scanDesktopItems();
@@ -189,7 +226,8 @@ async function refreshDesktopItems(): Promise<void> {
     if (workspacesData.value && config.value) {
       const aliases = workspacesData.value.itemAliases ?? {};
       const external = workspacesData.value.externalEntries ?? [];
-      const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases);
+      const hidden = workspacesData.value.hiddenPaths ?? [];
+      const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases, hidden);
       const result = reconcileWorkspaceState(workspacesData.value, merged, config.value);
 
       const prevJson = JSON.stringify(workspacesData.value);
@@ -290,13 +328,20 @@ async function handleTogglePin(path: string): Promise<void> {
   await persistWorkspaces();
 }
 
-async function handlePinDrop(path: string): Promise<void> {
-  if (!workspacesData.value) return;
-  const current = workspacesData.value.pinnedPaths ?? [];
-  if (!current.includes(path)) {
-    workspacesData.value.pinnedPaths = [...current, path];
+async function handlePinDropPaths(paths: string[]): Promise<void> {
+  if (!workspacesData.value || paths.length === 0) return;
+  const current = new Set(workspacesData.value.pinnedPaths ?? []);
+  let added = 0;
+  for (const p of paths) {
+    if (!current.has(p)) {
+      current.add(p);
+      added += 1;
+    }
+  }
+  if (added > 0) {
+    workspacesData.value.pinnedPaths = Array.from(current);
     await persistWorkspaces();
-    showToast('已固定到高频星轨');
+    showToast(`已固定 ${added} 个图标到高频星轨`);
   }
 }
 
@@ -305,6 +350,38 @@ async function handleReturnToInbox(itemPath: string): Promise<void> {
   workspacesData.value = moveItemsToBox(workspacesData.value, [itemPath], 'box-inbox');
   await persistWorkspaces();
   showToast('已移回星尘收件箱');
+}
+
+async function handleHideItems(paths: string[]): Promise<void> {
+  if (!workspacesData.value || paths.length === 0) return;
+  workspacesData.value = hideItemsInWorkbench(workspacesData.value, paths);
+  selectedPaths.value = new Set();
+  await persistWorkspaces();
+  showToast(`已从工作台隐藏 ${paths.length} 项（原文件未删，可在设置恢复）`);
+}
+
+async function handleUnhideItem(path: string): Promise<void> {
+  if (!workspacesData.value) return;
+  workspacesData.value = unhideItemInWorkbench(workspacesData.value, path);
+  await persistWorkspaces();
+  await refreshDesktopItems();
+  showToast('已恢复显示');
+}
+
+async function confirmRecycleBin(): Promise<void> {
+  const item = recycleConfirmModal.value;
+  if (!item) return;
+  recycleConfirmModal.value = null;
+  try {
+    await tauriBridge.moveToRecycleBin(item.path);
+    if (workspacesData.value) {
+      workspacesData.value = moveItemsToBox(workspacesData.value, [item.path], 'box-inbox');
+    }
+    await refreshDesktopItems();
+    showToast(`已将「${item.alias || item.name}」移入 Windows 回收站`);
+  } catch (err) {
+    showToast(`移入回收站失败：${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 async function handleToggleCollapse(widgetId: string): Promise<void> {
@@ -483,7 +560,7 @@ async function handleRemoveExternal(itemPath: string): Promise<void> {
     }
   }
   await persistWorkspaces();
-  showToast('已移除外部入口');
+  showToast('已移除外部快捷入口');
 }
 
 async function createCategoryBox(): Promise<void> {
@@ -539,10 +616,57 @@ async function createWorkspacePage(): Promise<void> {
 }
 
 async function switchWorkspace(id: string): Promise<void> {
-  if (!workspacesData.value) return;
+  if (!workspacesData.value || workspacesData.value.activeWorkspaceId === id) return;
   workspacesData.value.activeWorkspaceId = id;
   selectedPaths.value = new Set();
   await persistWorkspaces();
+}
+
+function startRenameWorkspace(id: string, currentName: string): void {
+  wsContextMenu.value = null;
+  editingWorkspaceId.value = id;
+  workspaceTitleDraft.value = currentName;
+}
+
+async function commitRenameWorkspace(): Promise<void> {
+  const id = editingWorkspaceId.value;
+  if (!id || !workspacesData.value) {
+    editingWorkspaceId.value = null;
+    return;
+  }
+  editingWorkspaceId.value = null;
+  workspacesData.value = renameWorkspacePage(workspacesData.value, id, workspaceTitleDraft.value);
+  await persistWorkspaces();
+}
+
+function openWorkspaceContextMenu(e: MouseEvent, ws: { id: string; name: string }): void {
+  e.preventDefault();
+  wsContextMenu.value = { id: ws.id, name: ws.name, x: e.clientX, y: e.clientY + 6 };
+}
+
+async function handleMoveWorkspace(id: string, dir: -1 | 1): Promise<void> {
+  wsContextMenu.value = null;
+  if (!workspacesData.value) return;
+  workspacesData.value = moveWorkspacePage(workspacesData.value, id, dir);
+  await persistWorkspaces();
+}
+
+function requestDeleteWorkspace(id: string, name: string): void {
+  wsContextMenu.value = null;
+  if (id === 'ws-home') {
+    showToast('「星穹首页」受保护，不可删除');
+    return;
+  }
+  deleteWorkspaceModal.value = { id, name };
+}
+
+async function confirmDeleteWorkspace(): Promise<void> {
+  const target = deleteWorkspaceModal.value;
+  if (!target || !workspacesData.value) return;
+  deleteWorkspaceModal.value = null;
+  workspacesData.value = deleteWorkspaceSafely(workspacesData.value, target.id);
+  await persistWorkspaces();
+  showToast(`已删除「${target.name}」，图标已安全回流至收件箱`);
 }
 
 async function toggleMode(): Promise<void> {
@@ -581,6 +705,35 @@ async function toggleFloatingBall(): Promise<void> {
   if (!config.value) return;
   await tauriBridge.setFloatingBallVisible(config.value.floatingBallEnabled);
   await updateConfig();
+}
+
+async function addSearchDir(): Promise<void> {
+  if (!config.value) return;
+  const trimmed = newSearchDirDraft.value.trim();
+  if (!trimmed) return;
+  const dirs = config.value.searchDirs ?? [];
+  if (!dirs.includes(trimmed)) {
+    config.value.searchDirs = [...dirs, trimmed];
+    await updateConfig();
+    await rebuildIndexNow();
+  }
+  newSearchDirDraft.value = '';
+}
+
+async function removeSearchDir(dir: string): Promise<void> {
+  if (!config.value) return;
+  config.value.searchDirs = (config.value.searchDirs ?? []).filter((d) => d !== dir);
+  await updateConfig();
+  await rebuildIndexNow();
+}
+
+async function rebuildIndexNow(): Promise<void> {
+  if (!config.value) return;
+  await tauriBridge.rebuildFileIndex(config.value.searchDirs ?? []);
+  setTimeout(async () => {
+    indexStats.value = await tauriBridge.getIndexStats();
+  }, 600);
+  showToast('已开始后台重建文件索引');
 }
 
 async function handleExportBackup(): Promise<void> {
@@ -675,19 +828,34 @@ function toggleZenMode(): void {
   if (zenMode.value) {
     settingsOpen.value = false;
     addMenuOpen.value = false;
+    paletteOpen.value = false;
   }
 }
 
 function onGlobalKeydown(e: KeyboardEvent): void {
-  if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && document.activeElement !== searchInputRef.value)) {
+  const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+  const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+  if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping)) {
     e.preventDefault();
     zenMode.value = false;
-    searchInputRef.value?.focus();
+    paletteOpen.value = true;
+  } else if (e.key === 'Delete' && !isTyping && selectedPaths.value.size > 0 && !paletteOpen.value) {
+    e.preventDefault();
+    void handleHideItems(Array.from(selectedPaths.value));
   } else if (e.key === 'Escape') {
-    if (aliasModal.value) {
+    if (paletteOpen.value) {
+      paletteOpen.value = false;
+    } else if (recycleConfirmModal.value) {
+      recycleConfirmModal.value = null;
+    } else if (deleteWorkspaceModal.value) {
+      deleteWorkspaceModal.value = null;
+    } else if (aliasModal.value) {
       aliasModal.value = null;
     } else if (externalModal.value.open) {
       externalModal.value.open = false;
+    } else if (wsContextMenu.value) {
+      wsContextMenu.value = null;
     } else if (addMenuOpen.value) {
       addMenuOpen.value = false;
     } else if (searchQuery.value) {
@@ -706,16 +874,18 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
   try {
-    const [loadedConfig, loadedWs, paths, actualAutostart] = await Promise.all([
+    const [loadedConfig, loadedWs, paths, actualAutostart, stats] = await Promise.all([
       tauriBridge.loadConfig(),
       tauriBridge.loadWorkspaces(),
       tauriBridge.getDataPaths(),
       tauriBridge.getAutostart(),
+      tauriBridge.getIndexStats(),
     ]);
     loadedConfig.autoStart = actualAutostart;
     config.value = loadedConfig;
     workspacesData.value = loadedWs;
     dataPaths.value = paths;
+    indexStats.value = stats;
     await refreshDesktopItems();
     unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
       void refreshDesktopItems();
@@ -724,7 +894,9 @@ onMounted(async () => {
       isElevated.value = elevated;
       if (elevated) {
         zenMode.value = false;
-        setTimeout(() => searchInputRef.value?.focus(), 30);
+        paletteOpen.value = true;
+      } else {
+        paletteOpen.value = false;
       }
     });
   } catch (err) {
@@ -748,10 +920,10 @@ onUnmounted(() => {
       'has-builtin-backdrop': Boolean(config?.useBuiltinBackdrop),
       'is-zen': zenMode,
     }"
-    @click="selectedPaths = new Set(); addMenuOpen = false"
+    @click="selectedPaths = new Set(); addMenuOpen = false; wsContextMenu = null"
     @dblclick.self="toggleZenMode"
   >
-    <!-- Top auto-reveal hover trigger & subtle dock handle -->
+    <!-- Topbar (pinned by default; auto-reveals on hover when unpinned) -->
     <div
       v-if="!zenMode"
       class="top-dock-area"
@@ -765,16 +937,34 @@ onUnmounted(() => {
 
       <header class="topbar" :class="{ 'is-visible': topbarVisible }" @click.stop>
         <nav v-if="workspacesData" class="workspace-tabs">
-          <button
-            v-for="ws in workspacesData.workspaces"
-            :key="ws.id"
-            type="button"
-            class="tab-btn"
-            :class="{ active: ws.id === activeWorkspace?.id }"
-            @click="switchWorkspace(ws.id)"
-          >
-            {{ ws.name }}
-          </button>
+          <template v-for="ws in workspacesData.workspaces" :key="ws.id">
+            <input
+              v-if="editingWorkspaceId === ws.id"
+              v-model="workspaceTitleDraft"
+              class="tab-rename-input"
+              type="text"
+              autofocus
+              @blur="commitRenameWorkspace"
+              @keydown.enter="commitRenameWorkspace"
+              @keydown.esc="editingWorkspaceId = null"
+            />
+            <button
+              v-else
+              type="button"
+              class="tab-btn"
+              :class="{
+                active: ws.id === activeWorkspace?.id,
+                'is-drop-target': pointerDragState.active && pointerDragState.hoveredWorkspaceId === ws.id,
+              }"
+              :data-drop-workspace="ws.id"
+              title="单击切换 · 双击重命名 · 右键管理星域"
+              @click="switchWorkspace(ws.id)"
+              @dblclick.stop="startRenameWorkspace(ws.id, ws.name)"
+              @contextmenu.stop="openWorkspaceContextMenu($event, ws)"
+            >
+              {{ ws.name }}
+            </button>
+          </template>
           <button class="tab-btn add-tab" type="button" title="新建星域分页" @click="createWorkspacePage">
             +
           </button>
@@ -786,9 +976,17 @@ onUnmounted(() => {
             v-model="searchQuery"
             class="search-input"
             type="text"
-            placeholder="搜索图标、别名或拼音首字母 (Ctrl+K · Enter 打开)"
+            placeholder="过滤当前页 · 按 Ctrl+K 唤出全局文件搜索"
             @keydown.enter="launchTopSearchResult"
           />
+          <button
+            class="palette-trigger-btn"
+            type="button"
+            title="打开全局软件与文件极速指挥台 (Ctrl+K)"
+            @click="paletteOpen = true"
+          >
+            ⌘K
+          </button>
         </div>
 
         <div class="top-actions">
@@ -811,7 +1009,7 @@ onUnmounted(() => {
             class="icon-pill-btn"
             :class="{ active: topbarPinned }"
             type="button"
-            :title="topbarPinned ? '取消固定顶栏（自动隐藏）' : '固定顶栏常驻显示'"
+            :title="topbarPinned ? '取消固定顶栏（改为悬停显示）' : '固定顶栏常驻显示'"
             @click="topbarPinned = !topbarPinned"
           >
             📌
@@ -828,6 +1026,51 @@ onUnmounted(() => {
       </header>
     </div>
 
+    <!-- Workspace Tab Right-Click Menu -->
+    <div
+      v-if="wsContextMenu"
+      class="ws-context-menu"
+      :style="{ left: `${wsContextMenu.x}px`, top: `${wsContextMenu.y}px` }"
+      @click.stop
+    >
+      <button type="button" @click="startRenameWorkspace(wsContextMenu.id, wsContextMenu.name)">
+        重命名星域
+      </button>
+      <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, -1)">
+        向左移动
+      </button>
+      <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, 1)">
+        向右移动
+      </button>
+      <button
+        v-if="wsContextMenu.id !== 'ws-home'"
+        class="danger-item"
+        type="button"
+        @click="requestDeleteWorkspace(wsContextMenu.id, wsContextMenu.name)"
+      >
+        删除星域…
+      </button>
+    </div>
+
+    <!-- Floating Pointer Drag Ghost -->
+    <div
+      v-if="pointerDragState.active"
+      class="pointer-drag-ghost"
+      :style="{ left: `${pointerDragState.x + 14}px`, top: `${pointerDragState.y + 14}px` }"
+    >
+      <img
+        v-if="pointerDragState.primaryIconUrl"
+        class="ghost-icon"
+        :src="pointerDragState.primaryIconUrl"
+        alt=""
+      />
+      <span v-else class="ghost-fallback">{{ pointerDragState.isDir ? '📁' : '✦' }}</span>
+      <span class="ghost-name">{{ pointerDragState.primaryName }}</span>
+      <span v-if="pointerDragState.paths.length > 1" class="ghost-count">
+        ×{{ pointerDragState.paths.length }}
+      </span>
+    </div>
+
     <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
     <div v-if="zenMode" class="zen-hint" @dblclick="toggleZenMode">
       纯净观壁纸模式 · 双击任意空白处恢复
@@ -842,7 +1085,6 @@ onUnmounted(() => {
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-pin="handleTogglePin"
-      @pin-drop="handlePinDrop"
     />
 
     <GridCanvas
@@ -862,16 +1104,30 @@ onUnmounted(() => {
       @toggle-view-mode="handleToggleViewMode"
       @move-items="handleMoveItems"
       @reorder-item="handleReorderItem"
+      @pin-dock="handlePinDropPaths"
+      @switch-workspace="switchWorkspace"
       @rename-box="handleRenameBox"
       @delete-box="handleDeleteBox"
       @smart-organize="handleSmartOrganize"
       @edit-alias="openAliasModal"
       @toggle-pin="handleTogglePin"
       @return-to-inbox="handleReturnToInbox"
+      @hide-item="(p) => handleHideItems([p])"
+      @request-recycle="(item) => (recycleConfirmModal = item)"
       @remove-external="handleRemoveExternal"
       @move-widget="handleMoveWidget"
       @resize-widget="handleResizeWidget"
       @dblclick-empty="toggleZenMode"
+    />
+
+    <CommandPalette
+      :open="paletteOpen"
+      :desktop-items="allItemsForSearch"
+      :icon-cache="iconCache"
+      @close="paletteOpen = false"
+      @launch="handleLaunch"
+      @reveal="handleReveal"
+      @icons-loaded="mergeIconCache"
     />
 
     <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
@@ -925,6 +1181,33 @@ onUnmounted(() => {
           <span>新桌面图标自动规则分流</span>
           <input v-model="config.autoRouteEnabled" type="checkbox" @change="updateConfig" />
         </label>
+
+        <!-- Indexed Search Directories -->
+        <section class="rules-section">
+          <div class="rules-header">
+            <span>文件检索索引目录 ({{ indexStats.totalFiles }} 文件)</span>
+            <button class="mini-pill" type="button" @click="rebuildIndexNow">重建索引</button>
+          </div>
+          <div v-for="dir in config.searchDirs ?? []" :key="dir" class="rule-item">
+            <span class="dir-text" :title="dir">{{ dir }}</span>
+            <button class="rule-del" type="button" @click="removeSearchDir(dir)">✕</button>
+          </div>
+          <div class="hotkey-row">
+            <input v-model="newSearchDirDraft" type="text" placeholder="添加目录 (如 D:\Projects)" />
+            <button class="mini-pill" type="button" @click="addSearchDir">添加</button>
+          </div>
+        </section>
+
+        <!-- Hidden Items Restoration -->
+        <section v-if="hiddenPathsList.length > 0" class="rules-section">
+          <div class="rules-header">
+            <span>已从工作台隐藏 ({{ hiddenPathsList.length }})</span>
+          </div>
+          <div v-for="hp in hiddenPathsList" :key="hp" class="rule-item">
+            <span class="dir-text" :title="hp">{{ hp.split(/[\\/]/).pop() || hp }}</span>
+            <button class="mini-pill" type="button" @click="handleUnhideItem(hp)">恢复</button>
+          </div>
+        </section>
 
         <section class="rules-section">
           <div class="rules-header">
@@ -1030,6 +1313,39 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Confirm Move to Windows Recycle Bin -->
+    <div v-if="recycleConfirmModal" class="modal-mask" @click.self="recycleConfirmModal = null">
+      <div class="modal-card">
+        <h3>移入 Windows 回收站</h3>
+        <p class="modal-hint">
+          确认将真实桌面项目「{{ recycleConfirmModal.alias || recycleConfirmModal.name }}」移入系统回收站吗？（后续仍可在 Windows 回收站中还原）
+        </p>
+        <div class="data-path-box">{{ recycleConfirmModal.path }}</div>
+        <div class="modal-actions">
+          <button class="pill-btn" type="button" @click="recycleConfirmModal = null">取消</button>
+          <button class="pill-btn danger-btn" type="button" @click="confirmRecycleBin">
+            移入回收站
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Workspace -->
+    <div v-if="deleteWorkspaceModal" class="modal-mask" @click.self="deleteWorkspaceModal = null">
+      <div class="modal-card">
+        <h3>删除星域「{{ deleteWorkspaceModal.name }}」</h3>
+        <p class="modal-hint">
+          删除星域不会删除任何桌面原文件；该星域内的所有图标将自动安全回流至「星尘收件箱」。
+        </p>
+        <div class="modal-actions">
+          <button class="pill-btn" type="button" @click="deleteWorkspaceModal = null">取消</button>
+          <button class="pill-btn danger-btn" type="button" @click="confirmDeleteWorkspace">
+            确认删除
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1093,6 +1409,7 @@ onUnmounted(() => {
 
 .workspace-tabs {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
@@ -1103,6 +1420,7 @@ onUnmounted(() => {
   background: var(--sw-surface);
   color: var(--sw-text-muted);
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .tab-btn.active {
@@ -1111,18 +1429,37 @@ onUnmounted(() => {
   background: var(--sw-surface-elevated);
 }
 
+.tab-btn.is-drop-target {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+  color: var(--sw-starlight);
+}
+
 .tab-btn.add-tab {
   padding: 5px 10px;
 }
 
+.tab-rename-input {
+  width: 110px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-accent);
+  background: var(--sw-surface-elevated);
+  outline: none;
+}
+
 .search-wrap {
   flex: 1;
-  max-width: 440px;
+  max-width: 460px;
   margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .search-input {
-  width: 100%;
+  flex: 1;
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
@@ -1133,6 +1470,21 @@ onUnmounted(() => {
 
 .search-input:focus {
   border-color: var(--sw-accent);
+}
+
+.palette-trigger-btn {
+  padding: 5px 10px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-surface);
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.palette-trigger-btn:hover {
+  color: var(--sw-starlight);
+  border-color: var(--sw-border-strong);
 }
 
 .top-actions {
@@ -1163,12 +1515,11 @@ onUnmounted(() => {
   background: var(--sw-surface-elevated);
 }
 
-.add-popover {
-  position: absolute;
-  top: 36px;
-  right: 0;
-  z-index: 70;
-  min-width: 132px;
+.add-popover,
+.ws-context-menu {
+  position: fixed;
+  z-index: 95;
+  min-width: 136px;
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -1178,7 +1529,14 @@ onUnmounted(() => {
   box-shadow: var(--sw-shadow);
 }
 
-.add-popover button {
+.add-popover {
+  position: absolute;
+  top: 36px;
+  right: 0;
+}
+
+.add-popover button,
+.ws-context-menu button {
   padding: 6px 10px;
   border: none;
   border-radius: 6px;
@@ -1187,8 +1545,55 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.add-popover button:hover {
+.add-popover button:hover,
+.ws-context-menu button:hover {
   background: var(--sw-accent-soft);
+}
+
+.ws-context-menu button.danger-item {
+  color: var(--sw-danger);
+}
+
+.pointer-drag-ghost {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: rgba(20, 30, 62, 0.88);
+  border: 1px solid var(--sw-accent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+}
+
+.ghost-icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.ghost-fallback {
+  font-size: 16px;
+}
+
+.ghost-name {
+  max-width: 160px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ghost-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--sw-accent);
+  color: #0b1020;
 }
 
 .zen-hint {
@@ -1224,6 +1629,12 @@ onUnmounted(() => {
   border-color: var(--sw-accent);
 }
 
+.pill-btn.danger-btn {
+  background: rgba(255, 133, 148, 0.18);
+  border-color: var(--sw-danger);
+  color: var(--sw-danger);
+}
+
 .toast-banner {
   position: fixed;
   bottom: 18px;
@@ -1243,7 +1654,7 @@ onUnmounted(() => {
   top: 16px;
   right: 16px;
   bottom: 16px;
-  width: 340px;
+  width: 348px;
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -1330,9 +1741,19 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 5px 8px;
   border-radius: var(--sw-radius-sm);
   background: rgba(8, 12, 24, 0.45);
+}
+
+.dir-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .rule-check {
@@ -1427,7 +1848,7 @@ onUnmounted(() => {
 }
 
 .modal-card {
-  width: 360px;
+  width: 380px;
   max-width: 92vw;
   padding: 18px;
   display: flex;

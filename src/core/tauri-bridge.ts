@@ -1,6 +1,8 @@
 import type {
   DataPathsInfo,
   DesktopItem,
+  IndexedFile,
+  IndexStats,
   WorkbenchConfig,
   WorkbenchMode,
   WorkspacesData,
@@ -97,6 +99,7 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
     },
   ],
   useBuiltinBackdrop: false,
+  searchDirs: [],
 };
 
 const DEFAULT_WORKSPACES: WorkspacesData = {
@@ -107,6 +110,7 @@ const DEFAULT_WORKSPACES: WorkspacesData = {
   seenPaths: [],
   pinnedPaths: [],
   launchCounts: {},
+  hiddenPaths: [],
   workspaces: [
     {
       id: 'ws-home',
@@ -252,6 +256,48 @@ export const tauriBridge = {
       return;
     }
     console.info('[Mock] revealInExplorer:', path);
+  },
+
+  async moveToRecycleBin(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('move_to_recycle_bin', { path });
+      return;
+    }
+    console.info('[Mock] moveToRecycleBin:', path);
+  },
+
+  async rebuildFileIndex(dirs: string[]): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('rebuild_file_index', { dirs });
+    }
+  },
+
+  async searchIndexedFiles(
+    query: string,
+    category = 'all',
+    limit = 40,
+  ): Promise<IndexedFile[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<IndexedFile[]>('search_indexed_files', { query, category, limit });
+    }
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return MOCK_ITEMS.filter((i) => i.name.toLowerCase().includes(q)).map((i) => ({
+      path: i.path,
+      name: i.name,
+      extension: i.extension,
+      isDir: i.isDir,
+      category: i.isDir ? 'folder' : 'app',
+      parentDir: 'C:\\Users\\Demo\\Desktop',
+      modifiedMs: i.modifiedMs,
+    }));
+  },
+
+  async getIndexStats(): Promise<IndexStats> {
+    if (isTauriRuntime()) {
+      return invokeTauri<IndexStats>('get_index_stats');
+    }
+    return { totalFiles: MOCK_ITEMS.length, indexing: false };
   },
 
   async toggleWorkbench(): Promise<boolean> {

@@ -1,0 +1,396 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { filterDesktopItems } from '@/core/search/fuzzySearch';
+import { tauriBridge } from '@/core/tauri-bridge';
+import type { DesktopItem, IndexedFile, IndexStats } from '@/core/plugin-host/types';
+
+const props = defineProps<{
+  open: boolean;
+  desktopItems: DesktopItem[];
+  iconCache: Record<string, string>;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  launch: [path: string, asAdmin: boolean];
+  reveal: [path: string];
+  iconsLoaded: [icons: Record<string, string>];
+}>();
+
+type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';
+
+interface PaletteResult {
+  path: string;
+  name: string;
+  subtitle: string;
+  category: 'app' | 'doc' | 'folder' | 'file';
+  isDir: boolean;
+  iconDataUrl?: string;
+  sourceBadge: string;
+}
+
+const query = ref('');
+const category = ref<CategoryFilter>('all');
+const activeIndex = ref(0);
+const inputRef = ref<HTMLInputElement | null>(null);
+const fileHits = ref<IndexedFile[]>([]);
+const stats = ref<IndexStats>({ totalFiles: 0, indexing: false });
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function desktopCategory(item: DesktopItem): 'app' | 'doc' | 'folder' {
+  if (item.isDir) return 'folder';
+  const ext = item.extension.toLowerCase();
+  if (['lnk', 'exe', 'msi', 'url', 'bat', 'cmd', 'appref-ms'].includes(ext)) return 'app';
+  return 'doc';
+}
+
+const combinedResults = computed<PaletteResult[]>(() => {
+  const q = query.value.trim();
+  const seen = new Set<string>();
+  const out: PaletteResult[] = [];
+
+  const matchedDesktop = q ? filterDesktopItems(props.desktopItems, q) : props.desktopItems.slice(0, 12);
+  for (const item of matchedDesktop) {
+    const cat = desktopCategory(item);
+    if (category.value !== 'all' && cat !== category.value) continue;
+    seen.add(item.path);
+    out.push({
+      path: item.path,
+      name: item.alias || item.name,
+      subtitle: item.source === 'external_ref' ? '外部快捷入口' : '桌面工作台',
+      category: cat,
+      isDir: item.isDir,
+      iconDataUrl: props.iconCache[item.path] || item.iconDataUrl,
+      sourceBadge: cat === 'app' ? '软件' : cat === 'folder' ? '文件夹' : '文档',
+    });
+  }
+
+  for (const file of fileHits.value) {
+    if (seen.has(file.path)) continue;
+    const cat = file.category;
+    if (category.value !== 'all' && cat !== category.value) continue;
+    seen.add(file.path);
+    out.push({
+      path: file.path,
+      name: file.name,
+      subtitle: file.parentDir,
+      category: cat,
+      isDir: file.isDir,
+      iconDataUrl: props.iconCache[file.path],
+      sourceBadge: cat === 'app' ? '软件' : cat === 'folder' ? '文件夹' : '文件',
+    });
+  }
+
+  return out.slice(0, 36);
+});
+
+async function refreshStats(): Promise<void> {
+  stats.value = await tauriBridge.getIndexStats();
+}
+
+async function runFileSearch(): Promise<void> {
+  const q = query.value.trim();
+  if (!q) {
+    fileHits.value = [];
+    return;
+  }
+  const hits = await tauriBridge.searchIndexedFiles(q, category.value, 30);
+  fileHits.value = hits;
+
+  const missing = hits
+    .filter((f) => !props.iconCache[f.path])
+    .slice(0, 12)
+    .map((f) => ({ path: f.path, modifiedMs: f.modifiedMs }));
+
+  if (missing.length > 0) {
+    const fetched = await tauriBridge.getItemIcons(missing);
+    if (Object.keys(fetched).length > 0) {
+      emit('iconsLoaded', fetched);
+    }
+  }
+}
+
+watch(
+  () => props.open,
+  async (val) => {
+    if (val) {
+      activeIndex.value = 0;
+      await refreshStats();
+      await nextTick();
+      inputRef.value?.focus();
+      inputRef.value?.select();
+    }
+  },
+);
+
+watch([query, category], () => {
+  activeIndex.value = 0;
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    void runFileSearch();
+  }, 85);
+});
+
+function onKeydown(e: KeyboardEvent): void {
+  const len = combinedResults.value.length;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (len > 0) activeIndex.value = (activeIndex.value + 1) % len;
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (len > 0) activeIndex.value = (activeIndex.value - 1 + len) % len;
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const target = combinedResults.value[activeIndex.value];
+    if (!target) return;
+    if (e.ctrlKey) {
+      emit('reveal', target.path);
+    } else {
+      emit('launch', target.path, false);
+      emit('close');
+    }
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    emit('close');
+  }
+}
+
+onMounted(() => {
+  void refreshStats();
+});
+</script>
+
+<template>
+  <div v-if="open" class="palette-mask" @click.self="emit('close')">
+    <div class="palette-card" @keydown="onKeydown">
+      <div class="palette-search-row">
+        <span class="palette-icon">✦</span>
+        <input
+          ref="inputRef"
+          v-model="query"
+          class="palette-input"
+          type="text"
+          placeholder="搜索软件、拼音首字母、文档或文件夹..."
+        />
+        <button class="palette-close" type="button" @click="emit('close')">Esc</button>
+      </div>
+
+      <div class="palette-filters">
+        <button
+          v-for="tab in ([
+            ['all', '全部'],
+            ['app', '软件'],
+            ['doc', '文档'],
+            ['folder', '文件夹'],
+          ] as const)"
+          :key="tab[0]"
+          type="button"
+          class="filter-pill"
+          :class="{ active: category === tab[0] }"
+          @click="category = tab[0]"
+        >
+          {{ tab[1] }}
+        </button>
+      </div>
+
+      <div class="palette-results">
+        <div v-if="combinedResults.length === 0" class="palette-empty">
+          未找到匹配的软件或本地文件
+        </div>
+        <button
+          v-for="(res, idx) in combinedResults"
+          :key="res.path"
+          type="button"
+          class="result-row"
+          :class="{ active: idx === activeIndex }"
+          @mouseenter="activeIndex = idx"
+          @click="emit('launch', res.path, false); emit('close')"
+        >
+          <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
+          <span v-else class="result-glyph">{{ res.isDir ? '📁' : res.category === 'app' ? '✦' : '📄' }}</span>
+          <div class="result-meta">
+            <div class="result-name">{{ res.name }}</div>
+            <div class="result-sub">{{ res.subtitle }}</div>
+          </div>
+          <span class="result-badge">{{ res.sourceBadge }}</span>
+        </button>
+      </div>
+
+      <footer class="palette-footer">
+        <span>
+          {{ stats.indexing ? '正在更新本地文件索引...' : `已离线索引 ${stats.totalFiles.toLocaleString()} 个本地文件` }}
+        </span>
+        <span>↑↓ 选择 · Enter 打开 · Ctrl+Enter 定位</span>
+      </footer>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.palette-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 11vh;
+  background: rgba(5, 8, 18, 0.52);
+  backdrop-filter: blur(8px);
+}
+
+.palette-card {
+  width: min(660px, 92vw);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 23, 46, 0.92);
+  backdrop-filter: blur(24px);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), var(--sw-highlight);
+  overflow: hidden;
+}
+
+.palette-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--sw-border);
+}
+
+.palette-icon {
+  color: var(--sw-accent);
+  font-size: 16px;
+}
+
+.palette-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  outline: none;
+}
+
+.palette-close {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.palette-filters {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid rgba(180, 206, 255, 0.08);
+}
+
+.filter-pill {
+  padding: 3px 11px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.filter-pill.active {
+  color: var(--sw-starlight);
+  background: var(--sw-accent-soft);
+  border-color: var(--sw-border-strong);
+}
+
+.palette-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.palette-empty {
+  padding: 32px 12px;
+  text-align: center;
+  color: var(--sw-text-muted);
+}
+
+.result-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.result-row.active {
+  background: var(--sw-accent-soft);
+  border-color: var(--sw-border);
+}
+
+.result-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.result-glyph {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.result-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-name {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-sub {
+  font-size: 11px;
+  color: var(--sw-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-badge {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  background: rgba(180, 206, 255, 0.12);
+  color: var(--sw-text-muted);
+  flex-shrink: 0;
+}
+
+.palette-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 16px;
+  font-size: 11px;
+  color: var(--sw-text-muted);
+  border-top: 1px solid rgba(180, 206, 255, 0.1);
+}
+</style>

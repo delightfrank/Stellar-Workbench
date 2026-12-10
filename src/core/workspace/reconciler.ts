@@ -24,10 +24,13 @@ export function mergeDesktopAndExternal(
   scanned: DesktopItem[],
   external: DesktopItem[],
   aliases: Record<string, string> = {},
+  hiddenPaths: string[] = [],
 ): DesktopItem[] {
+  const hiddenSet = new Set(hiddenPaths);
   const map = new Map<string, DesktopItem>();
 
   for (const item of scanned) {
+    if (hiddenSet.has(item.path)) continue;
     map.set(item.path, {
       ...item,
       alias: aliases[item.path] || item.alias,
@@ -35,6 +38,7 @@ export function mergeDesktopAndExternal(
   }
 
   for (const ext of external) {
+    if (hiddenSet.has(ext.path)) continue;
     if (!map.has(ext.path)) {
       map.set(ext.path, {
         ...ext,
@@ -358,4 +362,96 @@ export function computeDockItems(
   }
 
   return result;
+}
+
+/**
+ * Hides desktop items from the workbench without touching real files on disk.
+ */
+export function hideItemsInWorkbench(
+  data: WorkspacesData,
+  itemPaths: string[],
+): WorkspacesData {
+  const next: WorkspacesData = clonePlain(data);
+  const hideSet = new Set(itemPaths);
+  if (hideSet.size === 0) return next;
+
+  const existing = new Set(next.hiddenPaths ?? []);
+  for (const p of itemPaths) existing.add(p);
+  next.hiddenPaths = Array.from(existing);
+
+  for (const ws of next.workspaces) {
+    for (const w of ws.widgets) {
+      w.itemPaths = w.itemPaths.filter((p) => !hideSet.has(p));
+    }
+  }
+  if (next.pinnedPaths) {
+    next.pinnedPaths = next.pinnedPaths.filter((p) => !hideSet.has(p));
+  }
+  return next;
+}
+
+/**
+ * Restores a previously hidden item back into the workbench (appears in Inbox or auto-routed).
+ */
+export function unhideItemInWorkbench(
+  data: WorkspacesData,
+  itemPath: string,
+): WorkspacesData {
+  const next: WorkspacesData = clonePlain(data);
+  next.hiddenPaths = (next.hiddenPaths ?? []).filter((p) => p !== itemPath);
+  return next;
+}
+
+/**
+ * Renames a workspace page safely.
+ */
+export function renameWorkspacePage(
+  data: WorkspacesData,
+  workspaceId: string,
+  newName: string,
+): WorkspacesData {
+  const trimmed = newName.trim();
+  if (!trimmed) return data;
+  const next: WorkspacesData = clonePlain(data);
+  const ws = next.workspaces.find((w) => w.id === workspaceId);
+  if (ws) ws.name = trimmed;
+  return next;
+}
+
+/**
+ * Moves a workspace tab left (-1) or right (+1).
+ */
+export function moveWorkspacePage(
+  data: WorkspacesData,
+  workspaceId: string,
+  direction: -1 | 1,
+): WorkspacesData {
+  const next: WorkspacesData = clonePlain(data);
+  const idx = next.workspaces.findIndex((w) => w.id === workspaceId);
+  if (idx === -1) return next;
+  const targetIdx = idx + direction;
+  if (targetIdx < 0 || targetIdx >= next.workspaces.length) return next;
+
+  const [moved] = next.workspaces.splice(idx, 1);
+  next.workspaces.splice(targetIdx, 0, moved);
+  return next;
+}
+
+/**
+ * Deletes a workspace page safely: refuses to delete 'ws-home' or the last remaining page.
+ * All desktop items assigned to its boxes naturally return to Stardust Inbox.
+ */
+export function deleteWorkspaceSafely(
+  data: WorkspacesData,
+  workspaceId: string,
+): WorkspacesData {
+  if (workspaceId === 'ws-home' || data.workspaces.length <= 1) {
+    return data;
+  }
+  const next: WorkspacesData = clonePlain(data);
+  next.workspaces = next.workspaces.filter((w) => w.id !== workspaceId);
+  if (next.activeWorkspaceId === workspaceId && next.workspaces.length > 0) {
+    next.activeWorkspaceId = next.workspaces[0].id;
+  }
+  return next;
 }

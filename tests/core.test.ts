@@ -6,11 +6,16 @@ import {
   applyAutoRouteToInbox,
   computeDockItems,
   deleteWidgetSafely,
+  deleteWorkspaceSafely,
+  hideItemsInWorkbench,
   matchAutoRouteRule,
   mergeDesktopAndExternal,
   moveItemsToBox,
+  moveWorkspacePage,
   reconcileWorkspaceState,
+  renameWorkspacePage,
   reorderItemInBox,
+  unhideItemInWorkbench,
 } from '../src/core/workspace/reconciler.ts';
 import { cleanDisplayName } from '../src/core/workspace/nameCleaner.ts';
 import {
@@ -305,4 +310,38 @@ test('cleanDisplayName, moveItemsToBox, reorderItemInBox, and computeDockItems w
     dock.map((i) => i.path),
     ['p1', 'p2', 'p3'],
   );
+});
+
+test('hide/unhide items and workspace rename/move/safe-delete work cleanly', () => {
+  const ws = wrapDeepProxy(makeWorkspaces());
+  ws.workspaces.push({ id: 'ws-home', name: '星穹首页', widgets: [] });
+  ws.workspaces.push({ id: 'ws-extra', name: '临时星域', widgets: [] });
+
+  // Hide and unhide
+  const hidden = hideItemsInWorkbench(ws, ['a.lnk']);
+  assert.deepEqual(hidden.hiddenPaths, ['a.lnk']);
+  const filtered = mergeDesktopAndExternal(
+    [makeItem({ path: 'a.lnk', name: 'A' }), makeItem({ path: 'b.lnk', name: 'B' })],
+    [],
+    {},
+    hidden.hiddenPaths,
+  );
+  assert.deepEqual(
+    filtered.map((i) => i.path),
+    ['b.lnk'],
+  );
+  const unhidden = unhideItemInWorkbench(hidden, 'a.lnk');
+  assert.deepEqual(unhidden.hiddenPaths, []);
+
+  // Rename and move workspace
+  const renamed = renameWorkspacePage(unhidden, 'ws-extra', '自定义星域');
+  assert.equal(renamed.workspaces.find((w) => w.id === 'ws-extra')?.name, '自定义星域');
+  const moved = moveWorkspacePage(renamed, 'ws-extra', -1);
+  assert.equal(moved.workspaces[1].id, 'ws-extra');
+
+  // Protect ws-home from deletion, allow deleting ws-extra
+  const homeProtected = deleteWorkspaceSafely(moved, 'ws-home');
+  assert.equal(homeProtected.workspaces.length, 3);
+  const afterDel = deleteWorkspaceSafely(moved, 'ws-extra');
+  assert.equal(afterDel.workspaces.length, 2);
 });

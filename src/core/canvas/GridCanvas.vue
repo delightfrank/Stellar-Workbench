@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
+import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 import WidgetErrorBoundary from '@/core/plugin-host/WidgetErrorBoundary.vue';
 import IconBoxWidget, { type BoxTargetOption } from '@/widgets/icon-box/IconBoxWidget.vue';
@@ -24,12 +25,16 @@ const emit = defineEmits<{
   toggleViewMode: [widgetId: string];
   moveItems: [itemPaths: string[], targetWidgetId: string];
   reorderItem: [widgetId: string, draggedPath: string, targetPath: string];
+  pinDock: [itemPaths: string[]];
+  switchWorkspace: [workspaceId: string];
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
   smartOrganize: [];
   editAlias: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
+  hideItem: [itemPath: string];
+  requestRecycle: [item: DesktopItem];
   removeExternal: [itemPath: string];
   moveWidget: [widgetId: string, col: number, row: number];
   resizeWidget: [widgetId: string, w: number, h: number];
@@ -56,7 +61,7 @@ const visibleWidgets = computed(() =>
   props.widgets.filter((w) => {
     if (!w.isInbox) return true;
     const count = props.itemsByWidget[w.id]?.length ?? 0;
-    return count > 0 || Boolean(props.searchActive);
+    return count > 0 || Boolean(props.searchActive) || pointerDragState.active;
   }),
 );
 
@@ -192,12 +197,16 @@ onUnmounted(() => {
           @toggle-view-mode="(id) => emit('toggleViewMode', id)"
           @move-items="(paths, targetId) => emit('moveItems', paths, targetId)"
           @reorder-item="(wId, dragged, target) => emit('reorderItem', wId, dragged, target)"
+          @pin-dock="(paths) => emit('pinDock', paths)"
+          @switch-workspace="(wsId) => emit('switchWorkspace', wsId)"
           @rename-box="(id, title) => emit('renameBox', id, title)"
           @delete-box="(id) => emit('deleteBox', id)"
           @smart-organize="emit('smartOrganize')"
           @edit-alias="(item) => emit('editAlias', item)"
           @toggle-pin="(p) => emit('togglePin', p)"
           @return-to-inbox="(p) => emit('returnToInbox', p)"
+          @hide-item="(p) => emit('hideItem', p)"
+          @request-recycle="(item) => emit('requestRecycle', item)"
           @remove-external="(p) => emit('removeExternal', p)"
           @start-move="(id, ev) => beginDrag('move', id, ev)"
           @start-resize="(id, ev) => beginDrag('resize', id, ev)"

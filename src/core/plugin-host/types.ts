@@ -36,6 +36,7 @@ export interface WorkbenchConfig {
   autoRouteRules: AutoRouteRule[];
   useBuiltinBackdrop: boolean;
   showClock?: boolean;
+  searchDirs?: string[];
 }
 
 export interface GridWidgetPlacement {
@@ -68,6 +69,22 @@ export interface WorkspacesData {
   seenPaths?: string[];
   pinnedPaths?: string[];
   launchCounts?: Record<string, number>;
+  hiddenPaths?: string[];
+}
+
+export interface IndexedFile {
+  path: string;
+  name: string;
+  extension: string;
+  isDir: boolean;
+  category: 'app' | 'doc' | 'folder' | 'file';
+  parentDir: string;
+  modifiedMs: number;
+}
+
+export interface IndexStats {
+  totalFiles: number;
+  indexing: boolean;
 }
 
 export interface DataPathsInfo {

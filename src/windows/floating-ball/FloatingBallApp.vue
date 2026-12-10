@@ -7,47 +7,43 @@ const hovered = ref(false);
 const dockedSide = ref<'left' | 'right'>('left');
 const currentMode = ref<'desktop-pinned' | 'background-hidden'>('desktop-pinned');
 
-let downX = 0;
-let downY = 0;
-let didDrag = false;
+let lastDragEndTime = 0;
 
 const orbShiftClass = computed(() => {
   if (hovered.value || menuOpen.value) return 'is-revealed';
   return dockedSide.value === 'right' ? 'dock-right-hidden' : 'dock-left-hidden';
 });
 
-async function onPointerDown(e: MouseEvent): Promise<void> {
-  if (e.button !== 0) return;
-  downX = e.screenX;
-  downY = e.screenY;
-  didDrag = false;
+function onPointerDown(e: MouseEvent): void {
+  if (e.button !== 0 || !isTauriRuntime()) return;
+  const downX = e.screenX;
+  const downY = e.screenY;
 
-  if (!isTauriRuntime()) return;
+  const cleanup = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', cleanup);
+    window.removeEventListener('blur', cleanup);
+  };
 
   const onMove = async (moveEv: MouseEvent) => {
     const dist = Math.hypot(moveEv.screenX - downX, moveEv.screenY - downY);
-    if (dist > 4 && !didDrag) {
-      didDrag = true;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+    if (dist > 5) {
+      cleanup();
+      lastDragEndTime = Date.now();
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
       await getCurrentWindow().startDragging();
       dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
+      lastDragEndTime = Date.now();
     }
   };
 
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-  };
-
   window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
+  window.addEventListener('mouseup', cleanup);
+  window.addEventListener('blur', cleanup);
 }
 
 async function onOrbClick(): Promise<void> {
-  if (didDrag) {
-    didDrag = false;
+  if (Date.now() - lastDragEndTime < 180) {
     return;
   }
   if (menuOpen.value) {
@@ -96,7 +92,7 @@ onMounted(async () => {
       class="stellar-orb"
       :class="orbShiftClass"
       type="button"
-      title="左键唤出/收起 · 拖拽贴边吸附 · 右键快捷菜单"
+      title="左键唤出/收起 · 拖拽贴边吸附 · 右键菜单"
       @mousedown="onPointerDown"
       @click="onOrbClick"
     >
@@ -132,25 +128,25 @@ onMounted(async () => {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  border: 1px solid rgba(148, 179, 255, 0.45);
-  background: radial-gradient(circle at 32% 30%, rgba(56, 82, 160, 0.92), rgba(14, 19, 38, 0.92));
+  border: 1px solid rgba(164, 194, 255, 0.52);
+  background: radial-gradient(circle at 32% 30%, rgba(62, 92, 178, 0.94), rgba(14, 19, 38, 0.94));
   box-shadow: 0 6px 18px rgba(6, 10, 24, 0.55);
-  color: #e6efff;
+  color: #eef4ff;
   cursor: pointer;
   display: grid;
   place-items: center;
-  opacity: 0.85;
-  transition: opacity 160ms ease, transform 160ms ease;
+  opacity: 0.78;
+  transition: opacity 150ms ease, transform 150ms ease;
 }
 
 .stellar-orb.dock-left-hidden {
-  opacity: 0.45;
-  transform: translateX(-20px);
+  opacity: 0.72;
+  transform: translateX(-10px);
 }
 
 .stellar-orb.dock-right-hidden {
-  opacity: 0.45;
-  transform: translateX(20px);
+  opacity: 0.72;
+  transform: translateX(10px);
 }
 
 .stellar-orb.is-revealed,

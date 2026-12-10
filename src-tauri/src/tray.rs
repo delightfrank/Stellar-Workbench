@@ -80,15 +80,20 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+pub fn bind_orb_menu_events(app: &AppHandle) {
+    if let Some(orb) = app.get_webview_window("floating-ball") {
+        orb.on_menu_event(|win, event| {
+            handle_menu_action(win.app_handle(), event.id.as_ref());
+        });
+    }
+}
+
 #[tauri::command]
 pub fn show_orb_context_menu(app: AppHandle) -> Result<(), String> {
     let orb = app
         .get_webview_window("floating-ball")
         .ok_or_else(|| "Floating ball window not found".to_string())?;
     let menu = build_app_menu(&app).map_err(|e| e.to_string())?;
-    orb.on_menu_event(|win, event| {
-        handle_menu_action(win.app_handle(), event.id.as_ref());
-    });
     orb.popup_menu(&menu).map_err(|e| e.to_string())?;
     Ok(())
 }

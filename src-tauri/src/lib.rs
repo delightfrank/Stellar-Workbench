@@ -2,12 +2,14 @@ mod autostart;
 mod desktop_scanner;
 mod desktop_visibility;
 mod desktop_watcher;
+mod file_indexer;
 mod icon_extractor;
 mod launcher;
 mod storage;
 mod tray;
 mod window_manager;
 
+use file_indexer::FileIndexState;
 use tauri::Manager;
 use window_manager::WorkbenchRuntimeState;
 
@@ -28,12 +30,16 @@ pub fn run() {
     if let Ok(mut guard) = runtime_state.mode.lock() {
         *guard = initial_cfg.mode.clone();
     }
+    let file_index_state = FileIndexState::default();
+    let initial_search_dirs = initial_cfg.search_dirs.clone();
 
     tauri::Builder::default()
         .manage(runtime_state)
+        .manage(file_index_state.clone())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             tray::setup_tray(app.handle())?;
+            tray::bind_orb_menu_events(app.handle());
             window_manager::apply_initial_window_state(
                 app.handle(),
                 &initial_cfg.mode,
@@ -48,6 +54,7 @@ pub fn run() {
             {
                 app.manage(watcher_handle);
             }
+            file_indexer::spawn_index_refresh(file_index_state, initial_search_dirs);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -55,6 +62,10 @@ pub fn run() {
             icon_extractor::get_item_icons,
             launcher::launch_item,
             launcher::reveal_in_explorer,
+            launcher::move_to_recycle_bin,
+            file_indexer::rebuild_file_index,
+            file_indexer::search_indexed_files,
+            file_indexer::get_index_stats,
             desktop_visibility::toggle_native_desktop_icons,
             window_manager::toggle_workbench,
             window_manager::drop_workbench,

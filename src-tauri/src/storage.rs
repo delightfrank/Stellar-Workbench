@@ -8,6 +8,22 @@ fn default_true() -> bool {
     true
 }
 
+fn default_search_dirs() -> Vec<String> {
+    let mut out = Vec::new();
+    for dir in [dirs::desktop_dir(), dirs::document_dir(), dirs::download_dir()]
+        .into_iter()
+        .flatten()
+    {
+        if dir.exists() {
+            let s = dir.to_string_lossy().to_string();
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoRouteRule {
@@ -36,6 +52,8 @@ pub struct WorkbenchConfig {
     pub use_builtin_backdrop: bool,
     #[serde(default = "default_true")]
     pub show_clock: bool,
+    #[serde(default = "default_search_dirs")]
+    pub search_dirs: Vec<String>,
 }
 
 impl Default for WorkbenchConfig {
@@ -52,6 +70,7 @@ impl Default for WorkbenchConfig {
             auto_route_rules: default_auto_route_rules(),
             use_builtin_backdrop: false,
             show_clock: true,
+            search_dirs: default_search_dirs(),
         }
     }
 }
@@ -197,6 +216,8 @@ pub struct WorkspacesData {
     pub pinned_paths: Vec<String>,
     #[serde(default)]
     pub launch_counts: HashMap<String, u32>,
+    #[serde(default)]
+    pub hidden_paths: Vec<String>,
 }
 
 fn make_box(
@@ -234,6 +255,7 @@ impl Default for WorkspacesData {
             seen_paths: Vec::new(),
             pinned_paths: Vec::new(),
             launch_counts: HashMap::new(),
+            hidden_paths: Vec::new(),
             workspaces: vec![
                 WorkspacePage {
                     id: "ws-home".to_string(),
@@ -348,6 +370,9 @@ pub fn load_config() -> Result<WorkbenchConfig, String> {
         cfg.schema_version = 4;
         cfg.auto_route_enabled = true;
         cfg.show_clock = true;
+        if cfg.search_dirs.is_empty() {
+            cfg.search_dirs = default_search_dirs();
+        }
         cfg.auto_route_rules = default_auto_route_rules();
         atomic_write_json(&path, &cfg)?;
     }
@@ -371,6 +396,7 @@ pub fn load_workspaces() -> Result<WorkspacesData, String> {
         upgraded.external_entries = data.external_entries;
         upgraded.pinned_paths = data.pinned_paths;
         upgraded.launch_counts = data.launch_counts;
+        upgraded.hidden_paths = data.hidden_paths;
         data = upgraded;
         atomic_write_json(&path, &data)?;
     }

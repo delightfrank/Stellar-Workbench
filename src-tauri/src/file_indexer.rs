@@ -1,0 +1,332 @@
+use serde::Serialize;
+use std::collections::VecDeque;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::UNIX_EPOCH;
+use tauri::State;
+
+const MAX_DEPTH: usize = 6;
+const MAX_ENTRIES: usize = 40_000;
+
+const IGNORED_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "appdata",
+    "$recycle.bin",
+    "system volume information",
+    ".cargo",
+    ".pnpm-store",
+    ".vs",
+    ".idea",
+];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexedFile {
+    pub path: String,
+    pub name: String,
+    pub extension: String,
+    pub is_dir: bool,
+    pub category: String,
+    pub parent_dir: String,
+    pub modified_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStats {
+    pub total_files: usize,
+    pub indexing: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct FileIndexState {
+    pub entries: Arc<RwLock<Vec<IndexedFile>>>,
+    pub indexing: Arc<AtomicBool>,
+}
+
+fn classify_entry(is_dir: bool, ext_lower: &str) -> &'static str {
+    if is_dir {
+        return "folder";
+    }
+    if matches!(
+        ext_lower,
+        "lnk" | "exe" | "msi" | "url" | "bat" | "cmd" | "appref-ms"
+    ) {
+        return "app";
+    }
+    if matches!(
+        ext_lower,
+        "pdf"
+            | "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "txt"
+            | "md"
+            | "csv"
+            | "wps"
+            | "et"
+            | "dps"
+            | "json"
+            | "sldprt"
+    ) {
+        return "doc";
+    }
+    "file"
+}
+
+#[cfg(windows)]
+fn is_hidden_or_system(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+    (meta.file_attributes() & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0
+}
+
+#[cfg(not(windows))]
+fn is_hidden_or_system(_meta: &fs::Metadata) -> bool {
+    false
+}
+
+pub fn build_index_from_dirs(dirs: &[String]) -> Vec<IndexedFile> {
+    let mut results = Vec::new();
+    let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
+
+    for raw in dirs {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(trimmed);
+        if p.exists() && p.is_dir() {
+            queue.push_back((p, 0));
+        }
+    }
+
+    while let Some((dir, depth)) = queue.pop_front() {
+        if results.len() >= MAX_ENTRIES {
+            break;
+        }
+        let Ok(read_dir) = fs::read_dir(&dir) else {
+            continue;
+        };
+
+        for entry in read_dir.flatten() {
+            if results.len() >= MAX_ENTRIES {
+                break;
+            }
+            let path = entry.path();
+            let Some(name_os) = path.file_name() else {
+                continue;
+            };
+            let name = name_os.to_string_lossy().to_string();
+            let name_lower = name.to_ascii_lowercase();
+
+            if name.starts_with('.')
+                || name.starts_with("~$")
+                || name_lower == "desktop.ini"
+                || name_lower == "thumbs.db"
+            {
+                continue;
+            }
+
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if is_hidden_or_system(&meta) {
+                continue;
+            }
+
+            let is_dir = meta.is_dir();
+            if is_dir && IGNORED_DIRS.contains(&name_lower.as_str()) {
+                continue;
+            }
+
+            let extension = if is_dir {
+                String::new()
+            } else {
+                path.extension()
+                    .map(|e| e.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            };
+            let ext_lower = extension.to_ascii_lowercase();
+            let category = classify_entry(is_dir, &ext_lower).to_string();
+
+            let parent_dir = path
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+
+            results.push(IndexedFile {
+                path: path.to_string_lossy().to_string(),
+                name,
+                extension,
+                is_dir,
+                category,
+                parent_dir,
+                modified_ms,
+            });
+
+            if is_dir && depth < MAX_DEPTH {
+                queue.push_back((path, depth + 1));
+            }
+        }
+    }
+
+    results
+}
+
+pub fn spawn_index_refresh(state: FileIndexState, dirs: Vec<String>) {
+    if state.indexing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let built = build_index_from_dirs(&dirs);
+        if let Ok(mut guard) = state.entries.write() {
+            *guard = built;
+        }
+        state.indexing.store(false, Ordering::SeqCst);
+    });
+}
+
+fn score_file(entry: &IndexedFile, tokens: &[&str]) -> i32 {
+    let name_lower = entry.name.to_lowercase();
+    let parent_lower = entry.parent_dir.to_lowercase();
+    let mut total = 0;
+
+    for tok in tokens {
+        if name_lower == *tok {
+            total += 100;
+        } else if name_lower.starts_with(tok) {
+            total += 80;
+        } else if name_lower.contains(tok) {
+            total += 60;
+        } else if parent_lower.contains(tok) {
+            total += 25;
+        } else {
+            return 0;
+        }
+    }
+    total
+}
+
+pub fn search_entries(
+    entries: &[IndexedFile],
+    query: &str,
+    category: Option<&str>,
+    limit: usize,
+) -> Vec<IndexedFile> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let tokens: Vec<&str> = q.split_whitespace().collect();
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+
+    let mut scored: Vec<(i32, &IndexedFile)> = entries
+        .iter()
+        .filter(|e| match category {
+            Some("all") | None => true,
+            Some(cat) => e.category == cat,
+        })
+        .filter_map(|e| {
+            let s = score_file(e, &tokens);
+            if s > 0 {
+                Some((s, e))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.modified_ms.cmp(&a.1.modified_ms))
+    });
+
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, e)| e.clone())
+        .collect()
+}
+
+#[tauri::command]
+pub fn rebuild_file_index(state: State<'_, FileIndexState>, dirs: Vec<String>) -> Result<(), String> {
+    spawn_index_refresh(state.inner().clone(), dirs);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn search_indexed_files(
+    state: State<'_, FileIndexState>,
+    query: String,
+    category: Option<String>,
+    limit: Option<usize>,
+) -> Vec<IndexedFile> {
+    let Ok(guard) = state.entries.read() else {
+        return Vec::new();
+    };
+    search_entries(&guard, &query, category.as_deref(), limit.unwrap_or(40))
+}
+
+#[tauri::command]
+pub fn get_index_stats(state: State<'_, FileIndexState>) -> IndexStats {
+    let total_files = state.entries.read().map(|g| g.len()).unwrap_or(0);
+    let indexing = state.indexing.load(Ordering::SeqCst);
+    IndexStats {
+        total_files,
+        indexing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_file_indexer_excludes_junk_and_ranks_matches() {
+        let base = std::env::temp_dir().join(format!("stellar_idx_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("docs")).unwrap();
+        fs::create_dir_all(base.join("node_modules/pkg")).unwrap();
+        fs::create_dir_all(base.join(".git/objects")).unwrap();
+
+        fs::write(base.join("docs/report_2026.pdf"), b"pdf").unwrap();
+        fs::write(base.join("docs/~$temp.docx"), b"tmp").unwrap();
+        fs::write(base.join("node_modules/pkg/report_ignored.js"), b"js").unwrap();
+        fs::write(base.join(".git/objects/report_git"), b"git").unwrap();
+
+        let indexed = build_index_from_dirs(&[base.to_string_lossy().to_string()]);
+        assert!(indexed.iter().any(|e| e.name == "report_2026.pdf" && e.category == "doc"));
+        assert!(!indexed.iter().any(|e| e.name.contains("ignored")));
+        assert!(!indexed.iter().any(|e| e.name.contains("~$temp")));
+        assert!(!indexed.iter().any(|e| e.name.contains("report_git")));
+
+        let hits = search_entries(&indexed, "report", Some("doc"), 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "report_2026.pdf");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}

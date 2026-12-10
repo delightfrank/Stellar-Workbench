@@ -63,3 +63,52 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         Err("reveal_in_explorer is only supported on Windows".to_string())
     }
 }
+
+#[tauri::command]
+pub fn move_to_recycle_bin(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+    {
+        return Err("Only local files or folders can be moved to the Recycle Bin".to_string());
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FO_DELETE,
+            SHFILEOPSTRUCTW,
+        };
+
+        // SHFileOperationW requires double-null-terminated pFrom
+        let wide: Vec<u16> = std::ffi::OsStr::new(trimmed)
+            .encode_wide()
+            .chain([0u16, 0u16])
+            .collect();
+
+        let mut op = SHFILEOPSTRUCTW {
+            hwnd: Default::default(),
+            wFunc: FO_DELETE,
+            pFrom: PCWSTR(wide.as_ptr()),
+            pTo: PCWSTR::null(),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT).0 as u16,
+            fAnyOperationsAborted: Default::default(),
+            hNameMappings: std::ptr::null_mut(),
+            lpszProgressTitle: PCWSTR::null(),
+        };
+
+        let code = unsafe { SHFileOperationW(&mut op) };
+        if code != 0 || op.fAnyOperationsAborted.as_bool() {
+            return Err(format!("SHFileOperationW failed with code {code}"));
+        }
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("move_to_recycle_bin is only supported on Windows".to_string())
+    }
+}
