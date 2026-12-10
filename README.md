@@ -78,6 +78,13 @@ pnpm tauri dev        # 启动完整桌面应用开发模式
 pnpm tauri build --bundles nsis   # 构建 Windows NSIS 安装包
 ```
 
+---
+
+## 🧩 外部插件开发
+
+支持在「星域组装中心」一键生成插件模板、导入 `.zip` 插件包或卸载，并支持接入 AI 助手操控。详见：[外部插件开发指南 (docs/PLUGIN_DEV.md)](docs/PLUGIN_DEV.md)。
+```
+
 ## 相关文档
 
 - [系统架构设计](docs/architecture.md)

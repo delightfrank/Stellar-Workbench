@@ -437,6 +437,34 @@ export const tauriBridge = {
     }
   },
 
+  async createExternalPluginTemplate(
+    pluginId: string,
+    name: string,
+    description: string,
+  ): Promise<ExternalPluginMeta> {
+    if (isTauriRuntime()) {
+      return invokeTauri<ExternalPluginMeta>('create_external_plugin_template', {
+        pluginId,
+        name,
+        description,
+      });
+    }
+    throw new Error('需要在桌面端运行环境创建插件模板');
+  },
+
+  async importExternalPluginZip(zipPath: string): Promise<ExternalPluginMeta> {
+    if (isTauriRuntime()) {
+      return invokeTauri<ExternalPluginMeta>('import_external_plugin_zip', { zipPath });
+    }
+    throw new Error('需要在桌面端运行环境导入插件包');
+  },
+
+  async uninstallExternalPlugin(pluginId: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('uninstall_external_plugin', { pluginId });
+    }
+  },
+
   async listExternalWindows(): Promise<ExternalWindowInfo[]> {
     if (isTauriRuntime()) {
       return invokeTauri<ExternalWindowInfo[]>('list_external_windows');

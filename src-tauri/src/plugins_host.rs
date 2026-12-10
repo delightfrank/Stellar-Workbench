@@ -237,9 +237,227 @@ pub fn open_plugins_folder() -> Result<(), String> {
     Ok(())
 }
 
+fn validate_strict_plugin_id(plugin_id: &str) -> Result<String, String> {
+    let safe = validate_plugin_id(plugin_id)?;
+    if !safe
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+    {
+        return Err("插件 ID 仅支持字母、数字、点(.)、中划线(-)与下划线(_)".to_string());
+    }
+    Ok(safe)
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    let entries = fs::read_dir(src).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let target = dst.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir_recursive(&path, &target)?;
+        } else {
+            fs::copy(&path, &target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn build_plugin_template_files(
+    plugin_id: &str,
+    name: &str,
+    description: &str,
+) -> (String, String) {
+    let meta = serde_json::json!({
+        "id": plugin_id,
+        "name": name,
+        "version": "1.0.0",
+        "sdkVersion": "1.0",
+        "type": "widget",
+        "offlineCapable": true,
+        "description": description,
+        "defaultSize": { "w": 4, "h": 3 },
+        "permissions": ["storage:local"],
+        "agentTools": [
+            {
+                "name": "say_hello",
+                "description": format!("向「{}」发送问候语并更新卡片显示", name),
+                "risk": "safe",
+                "paramsHint": "{\"message\":\"你好，星空工作台\"}"
+            }
+        ]
+    });
+    let manifest = serde_json::to_string_pretty(&meta).unwrap_or_default();
+    let script = format!(
+        r#"export async function mount(container, sdk) {{
+  let msg = (await sdk.storage.get('message')) || '已就绪，点击下方按钮或通过 AI 助手交互';
+
+  const render = () => {{
+    container.innerHTML = `
+      <div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;gap:8px;text-align:center;padding:10px;">
+        <div style="font-size:13px;font-weight:600;color:#8ab4ff;">✦ {name}</div>
+        <div style="font-size:12px;opacity:.85;word-break:break-all;">${{msg}}</div>
+        <button id="stellar-demo-btn" style="padding:4px 10px;border-radius:6px;border:1px solid rgba(138,180,255,.4);background:rgba(138,180,255,.15);color:#eef4ff;cursor:pointer;font-size:11px;">
+          记录当前时间
+        </button>
+      </div>
+    `;
+    const btn = container.querySelector('#stellar-demo-btn');
+    if (btn) {{
+      btn.addEventListener('click', async () => {{
+        msg = '上次点击：' + new Date().toLocaleTimeString();
+        await sdk.storage.set('message', msg);
+        render();
+      }});
+    }}
+  }};
+
+  sdk.registerAgentTool?.('say_hello', async (args) => {{
+    msg = String(args.message || '你好！');
+    await sdk.storage.set('message', msg);
+    render();
+    return `{name} 已更新显示：${{msg}}`;
+  }});
+
+  render();
+}}
+"#,
+        name = name.replace('`', "'").replace('$', "")
+    );
+    (manifest, script)
+}
+
+#[tauri::command]
+pub fn create_external_plugin_template(
+    plugin_id: String,
+    name: String,
+    description: String,
+) -> Result<ExternalPluginMeta, String> {
+    let safe_id = validate_strict_plugin_id(&plugin_id)?;
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err("插件名称不能为空".to_string());
+    }
+    let clean_desc = if description.trim().is_empty() {
+        "自定义星空工作台外部插件".to_string()
+    } else {
+        description.trim().to_string()
+    };
+
+    let root = plugins_root()?;
+    let target_dir = root.join(&safe_id);
+    if target_dir.exists() {
+        return Err(format!("插件目录 {} 已存在", safe_id));
+    }
+    fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+
+    let (manifest, script) = build_plugin_template_files(&safe_id, clean_name, &clean_desc);
+    fs::write(target_dir.join("manifest.json"), &manifest).map_err(|e| e.to_string())?;
+    fs::write(target_dir.join("index.js"), &script).map_err(|e| e.to_string())?;
+
+    serde_json::from_str::<ExternalPluginMeta>(&manifest).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn import_external_plugin_zip(zip_path: String) -> Result<ExternalPluginMeta, String> {
+    let src_zip = PathBuf::from(zip_path.trim());
+    if !src_zip.exists() || !src_zip.is_file() {
+        return Err("所选压缩包文件不存在".to_string());
+    }
+    if src_zip
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case("zip"))
+        != Some(true)
+    {
+        return Err("仅支持导入 .zip 格式的插件包".to_string());
+    }
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temp_dir = std::env::temp_dir().join(format!("stellar-plugin-import-{}", ts));
+    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let script = format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            src_zip.to_string_lossy().replace('\'', "''"),
+            temp_dir.to_string_lossy().replace('\'', "''")
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("解压失败: {e}"))?;
+        if !output.status.success() {
+            let _ = fs::remove_dir_all(&temp_dir);
+            return Err(format!(
+                "解压插件包失败: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+
+    let mut plugin_src = temp_dir.clone();
+    if !plugin_src.join("manifest.json").exists() {
+        let mut subdirs = Vec::new();
+        if let Ok(entries) = fs::read_dir(&temp_dir) {
+            for e in entries.flatten() {
+                if e.path().is_dir() {
+                    subdirs.push(e.path());
+                }
+            }
+        }
+        if subdirs.len() == 1 && subdirs[0].join("manifest.json").exists() {
+            plugin_src = subdirs[0].clone();
+        }
+    }
+
+    let manifest_path = plugin_src.join("manifest.json");
+    let index_path = plugin_src.join("index.js");
+    if !manifest_path.exists() || !index_path.exists() {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err("插件包缺少 manifest.json 或 index.js".to_string());
+    }
+
+    let raw_manifest = fs::read_to_string(&manifest_path).map_err(|e| e.to_string())?;
+    let meta: ExternalPluginMeta = serde_json::from_str(&raw_manifest).map_err(|e| {
+        let _ = fs::remove_dir_all(&temp_dir);
+        format!("manifest.json 解析失败: {e}")
+    })?;
+    let safe_id = validate_strict_plugin_id(&meta.id).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&temp_dir);
+    })?;
+
+    let root = plugins_root()?;
+    let dest_dir = root.join(&safe_id);
+    if dest_dir.exists() {
+        let _ = fs::remove_dir_all(&dest_dir);
+    }
+    copy_dir_recursive(&plugin_src, &dest_dir)?;
+    let _ = fs::remove_dir_all(&temp_dir);
+    Ok(meta)
+}
+
+#[tauri::command]
+pub fn uninstall_external_plugin(plugin_id: String) -> Result<(), String> {
+    let safe_id = validate_strict_plugin_id(&plugin_id)?;
+    let root = plugins_root()?;
+    let target_dir = root.join(&safe_id);
+    if !target_dir.exists() {
+        return Err(format!("未找到插件目录 {}", safe_id));
+    }
+    fs::remove_dir_all(target_dir).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::validate_plugin_id;
+    use super::{build_plugin_template_files, validate_plugin_id, validate_strict_plugin_id, ExternalPluginMeta};
 
     #[test]
     fn test_validate_plugin_id_blocks_path_traversal() {
@@ -248,5 +466,17 @@ mod tests {
         assert!(validate_plugin_id("a/b").is_err());
         assert!(validate_plugin_id("a\\b").is_err());
         assert!(validate_plugin_id("   ").is_err());
+        assert!(validate_strict_plugin_id("com.test.demo_1").is_ok());
+        assert!(validate_strict_plugin_id("bad id!").is_err());
+    }
+
+    #[test]
+    fn test_build_plugin_template_files_produces_valid_manifest() {
+        let (manifest, script) =
+            build_plugin_template_files("com.test.demo", "测试插件", "这是一个测试插件");
+        let parsed: ExternalPluginMeta = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(parsed.id, "com.test.demo");
+        assert_eq!(parsed.agent_tools.len(), 1);
+        assert!(script.contains("registerAgentTool"));
     }
 }
