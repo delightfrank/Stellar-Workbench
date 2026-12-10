@@ -20,6 +20,8 @@ import {
 } from '@/core/workspace/reconciler';
 import CommandPalette from '@/widgets/command-palette/CommandPalette.vue';
 import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
+import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
+import { applyThemeToRoot, THEME_PRESETS } from '@/core/theme/themes';
 import type {
   AutoRouteRule,
   DataPathsInfo,
@@ -30,8 +32,9 @@ import type {
 } from '@/core/plugin-host/types';
 
 const paletteOpen = ref(false);
+const hubOpen = ref(false);
 const settingsOpen = ref(false);
-const settingsTab = ref<'general' | 'search' | 'rules'>('general');
+const settingsTab = ref<'general' | 'appearance' | 'search' | 'rules'>('general');
 const addMenuOpen = ref(false);
 const isElevated = ref(false);
 const selectedPaths = ref<Set<string>>(new Set());
@@ -422,7 +425,38 @@ async function handleDeleteBox(widgetId: string): Promise<void> {
     widgetId,
   );
   await persistWorkspaces();
-  showToast('已移除分类盒，图标已自动回流至星尘收件箱');
+  showToast('已移除卡片，图标已自动回流至星尘收件箱');
+}
+
+async function handleSetBoxColor(widgetId: string, color: string): Promise<void> {
+  const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
+  if (!widget) return;
+  widget.accentColor = color;
+  await persistWorkspaces();
+}
+
+async function handleAddWidget(payload: {
+  pluginId: string;
+  title: string;
+  w: number;
+  h: number;
+}): Promise<void> {
+  if (!workspacesData.value || !activeWorkspace.value) return;
+  const widgets = activeWorkspace.value.widgets;
+  const { col, row } = findNextOpenSlot(widgets, payload.w, payload.h);
+  widgets.push({
+    id: `w-${Date.now()}`,
+    pluginId: payload.pluginId,
+    title: payload.title,
+    col,
+    row,
+    w: payload.w,
+    h: payload.h,
+    collapsed: false,
+    itemPaths: [],
+  });
+  await persistWorkspaces();
+  showToast(`已组装「${payload.title}」到当前星域`);
 }
 
 async function handleSmartOrganize(): Promise<void> {
@@ -688,7 +722,24 @@ async function handleImportBackup(e: Event): Promise<void> {
 
 async function updateConfig(): Promise<void> {
   if (config.value) {
+    applyThemeToRoot(config.value);
     await tauriBridge.saveConfig(config.value);
+  }
+}
+
+async function pickExternalPath(pickFolder: boolean): Promise<void> {
+  const picked = await tauriBridge.pickPathDialog(pickFolder);
+  if (picked) {
+    externalModal.value.path = picked;
+    externalModal.value.isDir = pickFolder;
+  }
+}
+
+async function pickSearchDir(): Promise<void> {
+  const picked = await tauriBridge.pickPathDialog(true);
+  if (picked) {
+    newSearchDirDraft.value = picked;
+    await addSearchDir();
   }
 }
 
@@ -868,6 +919,7 @@ onMounted(async () => {
     ]);
     loadedConfig.autoStart = actualAutostart;
     config.value = loadedConfig;
+    applyThemeToRoot(loadedConfig);
     workspacesData.value = loadedWs;
     dataPaths.value = paths;
     indexStats.value = stats;
@@ -956,20 +1008,14 @@ onUnmounted(() => {
         </div>
 
         <div class="top-actions">
-          <div class="add-menu-wrap">
-            <button
-              class="icon-pill-btn"
-              type="button"
-              title="新建分类盒 / 添加外部入口"
-              @click.stop="addMenuOpen = !addMenuOpen"
-            >
-              ＋
-            </button>
-            <div v-if="addMenuOpen" class="add-popover">
-              <button type="button" @click="createCategoryBox">新建分类盒</button>
-              <button type="button" @click="openExternalModal">添加外部入口</button>
-            </div>
-          </div>
+          <button
+            class="icon-pill-btn"
+            type="button"
+            title="星域组装中心（新建分类盒 / 添加组件与插件）"
+            @click.stop="hubOpen = true"
+          >
+            ＋
+          </button>
 
           <button
             class="icon-pill-btn"
@@ -1075,6 +1121,7 @@ onUnmounted(() => {
       @rename-box="handleRenameBox"
       @delete-box="handleDeleteBox"
       @smart-organize="handleSmartOrganize"
+      @set-box-color="handleSetBoxColor"
       @edit-alias="openAliasModal"
       @toggle-pin="handleTogglePin"
       @return-to-inbox="handleReturnToInbox"
@@ -1084,6 +1131,14 @@ onUnmounted(() => {
       @move-widget="handleMoveWidget"
       @resize-widget="handleResizeWidget"
       @dblclick-empty="onEmptyDoubleClick"
+    />
+
+    <PluginHubModal
+      :open="hubOpen"
+      @close="hubOpen = false"
+      @create-box="createCategoryBox"
+      @open-external="openExternalModal"
+      @add-widget="handleAddWidget"
     />
 
     <CommandPalette
@@ -1109,6 +1164,14 @@ onUnmounted(() => {
           @click="settingsTab = 'general'"
         >
           常规
+        </button>
+        <button
+          type="button"
+          class="drawer-tab"
+          :class="{ active: settingsTab === 'appearance' }"
+          @click="settingsTab = 'appearance'"
+        >
+          外观
         </button>
         <button
           type="button"
@@ -1185,6 +1248,79 @@ onUnmounted(() => {
           </div>
         </template>
 
+        <template v-else-if="settingsTab === 'appearance'">
+          <section class="rules-section" style="border-top: none; padding-top: 0">
+            <div class="rules-header">
+              <span>毛玻璃主题皮肤</span>
+            </div>
+            <div class="theme-grid">
+              <button
+                v-for="t in THEME_PRESETS"
+                :key="t.id"
+                type="button"
+                class="theme-chip"
+                :class="{ active: (config.themeId ?? 'starlight-mist') === t.id }"
+                @click="config.themeId = t.id; updateConfig()"
+              >
+                <span class="theme-dot" :style="{ background: t.previewColor }" />
+                <span>{{ t.name }}</span>
+              </button>
+            </div>
+          </section>
+
+          <label class="slider-row">
+            <div class="slider-head">
+              <span>卡片不透明度</span>
+              <span>{{ config.glassOpacity ?? 48 }}%</span>
+            </div>
+            <input
+              v-model.number="config.glassOpacity"
+              type="range"
+              min="25"
+              max="90"
+              @input="applyThemeToRoot(config)"
+              @change="updateConfig"
+            />
+          </label>
+
+          <label class="slider-row">
+            <div class="slider-head">
+              <span>毛玻璃模糊度</span>
+              <span>{{ config.glassBlur ?? 18 }}px</span>
+            </div>
+            <input
+              v-model.number="config.glassBlur"
+              type="range"
+              min="4"
+              max="32"
+              @input="applyThemeToRoot(config)"
+              @change="updateConfig"
+            />
+          </label>
+
+          <section class="rules-section">
+            <div class="rules-header">
+              <span>图标尺寸密度</span>
+            </div>
+            <div class="density-row">
+              <button
+                v-for="opt in ([
+                  ['compact', '紧凑 36px'],
+                  ['standard', '标准 48px'],
+                  ['large', '大图标 60px'],
+                ] as const)"
+                :key="opt[0]"
+                type="button"
+                class="pill-btn"
+                :class="{ primary: (config.iconSize ?? 'standard') === opt[0] }"
+                @click="config.iconSize = opt[0]; updateConfig()"
+              >
+                {{ opt[1] }}
+              </button>
+            </div>
+          </section>
+        </template>
+
         <template v-else-if="settingsTab === 'search'">
           <section class="rules-section" style="border-top: none; padding-top: 0">
             <div class="rules-header">
@@ -1197,6 +1333,7 @@ onUnmounted(() => {
             </div>
             <div class="hotkey-row">
               <input v-model="newSearchDirDraft" type="text" placeholder="添加目录 (如 D:\Projects)" />
+              <button class="mini-pill" type="button" @click="pickSearchDir">浏览…</button>
               <button class="mini-pill" type="button" @click="addSearchDir">添加</button>
             </div>
           </section>
@@ -1281,6 +1418,10 @@ onUnmounted(() => {
           type="text"
           placeholder="路径或网址 (如 D:\Tools\app.exe 或 https://github.com)"
         />
+        <div class="browse-row">
+          <button class="mini-pill" type="button" @click="pickExternalPath(false)">浏览文件…</button>
+          <button class="mini-pill" type="button" @click="pickExternalPath(true)">浏览文件夹…</button>
+        </div>
         <input
           v-model="externalModal.name"
           class="modal-input"
@@ -1678,10 +1819,59 @@ onUnmounted(() => {
 
 .drawer-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 10px 16px 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  padding: 10px 14px 6px;
   border-bottom: 1px solid var(--sw-border);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.theme-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--sw-border);
+  background: rgba(8, 12, 24, 0.28);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.theme-chip.active {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+}
+
+.theme-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--sw-text-muted);
+}
+
+.density-row,
+.browse-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .drawer-tab {

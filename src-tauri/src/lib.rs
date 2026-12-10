@@ -5,13 +5,17 @@ mod desktop_watcher;
 mod file_indexer;
 mod icon_extractor;
 mod launcher;
+mod native_dialogs;
+mod plugins_host;
 mod single_instance;
 mod storage;
+mod system_info;
 mod tray;
 mod window_manager;
 
 use file_indexer::FileIndexState;
-use tauri::Manager;
+use system_info::CpuSnapshotState;
+use tauri::{Manager, WindowEvent};
 use window_manager::WorkbenchRuntimeState;
 
 #[tauri::command]
@@ -33,16 +37,29 @@ pub fn run() {
     let initial_cfg = storage::load_config().unwrap_or_default();
     let runtime_state = WorkbenchRuntimeState::default();
     let file_index_state = FileIndexState::default();
+    let cpu_snapshot_state = CpuSnapshotState::default();
     let initial_search_dirs = initial_cfg.search_dirs.clone();
 
     tauri::Builder::default()
         .manage(instance_guard)
         .manage(runtime_state)
         .manage(file_index_state.clone())
+        .manage(cpu_snapshot_state)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .on_window_event(|window, event| {
+            if let WindowEvent::Resized(_) = event {
+                let label = window.label();
+                if label == "main" || label == "floating-ball" {
+                    if let Ok(true) = window.is_minimized() {
+                        let _ = window.unminimize();
+                    }
+                }
+            }
+        })
         .setup(move |app| {
             tray::setup_tray(app.handle())?;
             tray::bind_orb_menu_events(app.handle());
+            plugins_host::ensure_sample_external_plugin();
             single_instance::spawn_ipc_listener(
                 app.handle().clone(),
                 app.state::<single_instance::SingleInstanceGuard>().inner(),
@@ -50,6 +67,8 @@ pub fn run() {
             window_manager::apply_initial_window_state(
                 app.handle(),
                 initial_cfg.floating_ball_enabled,
+                initial_cfg.orb_x,
+                initial_cfg.orb_y,
             );
             let _ = window_manager::apply_global_hotkey(
                 app.handle(),
@@ -72,6 +91,16 @@ pub fn run() {
             file_indexer::rebuild_file_index,
             file_indexer::search_indexed_files,
             file_indexer::get_index_stats,
+            file_indexer::get_indexed_files_snapshot,
+            native_dialogs::pick_path_dialog,
+            system_info::get_system_metrics,
+            system_info::read_clipboard_text,
+            system_info::write_clipboard_text,
+            plugins_host::list_external_plugins,
+            plugins_host::load_external_plugin_code,
+            plugins_host::plugin_storage_get,
+            plugins_host::plugin_storage_set,
+            plugins_host::open_plugins_folder,
             desktop_visibility::toggle_native_desktop_icons,
             window_manager::toggle_workbench,
             window_manager::hide_workbench,

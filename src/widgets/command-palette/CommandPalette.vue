@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { filterDesktopItems } from '@/core/search/fuzzySearch';
+import { extractSearchInitials } from '@/core/search/pinyin';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem, IndexedFile, IndexStats } from '@/core/plugin-host/types';
 
@@ -35,6 +36,7 @@ const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const fileHits = ref<IndexedFile[]>([]);
 const stats = ref<IndexStats>({ totalFiles: 0, indexing: false });
+let snapshotCache: Array<{ file: IndexedFile; initials: string }> | null = null;
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -96,6 +98,29 @@ async function runFileSearch(): Promise<void> {
     return;
   }
   const hits = await tauriBridge.searchIndexedFiles(q, category.value, 30);
+
+  // Supplement with Chinese pinyin-initial matching for ASCII queries
+  const qLower = q.toLowerCase().replace(/\s+/g, '');
+  if (/^[a-z0-9]+$/.test(qLower) && hits.length < 15) {
+    if (!snapshotCache) {
+      const snap = await tauriBridge.getIndexedFilesSnapshot(8000);
+      snapshotCache = snap.map((file) => ({
+        file,
+        initials: extractSearchInitials(file.name),
+      }));
+    }
+    const seen = new Set(hits.map((h) => h.path));
+    for (const entry of snapshotCache) {
+      if (hits.length >= 30) break;
+      if (seen.has(entry.file.path)) continue;
+      if (category.value !== 'all' && entry.file.category !== category.value) continue;
+      if (entry.initials.includes(qLower)) {
+        seen.add(entry.file.path);
+        hits.push(entry.file);
+      }
+    }
+  }
+
   fileHits.value = hits;
 
   const missing = hits

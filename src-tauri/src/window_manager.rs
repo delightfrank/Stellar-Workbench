@@ -45,6 +45,44 @@ pub fn send_window_to_bottom(win: &WebviewWindow) {
 pub fn send_window_to_bottom(_win: &WebviewWindow) {}
 
 #[cfg(windows)]
+pub fn shield_from_show_desktop(win: &WebviewWindow) {
+    use windows::core::w;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SetWindowLongPtrW, GWL_HWNDPARENT,
+    };
+
+    if let Ok(raw_hwnd) = win.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        unsafe {
+            if let Ok(progman) = FindWindowW(w!("Progman"), None) {
+                if !progman.0.is_null() {
+                    SetWindowLongPtrW(hwnd, GWL_HWNDPARENT, progman.0 as isize);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn shield_from_show_desktop(_win: &WebviewWindow) {}
+
+#[cfg(windows)]
+fn clear_desktop_owner(win: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWL_HWNDPARENT};
+
+    if let Ok(raw_hwnd) = win.hwnd() {
+        unsafe {
+            SetWindowLongPtrW(HWND(raw_hwnd.0), GWL_HWNDPARENT, 0);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn clear_desktop_owner(_win: &WebviewWindow) {}
+
+#[cfg(windows)]
 fn is_main_obscured_by_foreground(app: &AppHandle, main_win: &WebviewWindow) -> bool {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
@@ -116,20 +154,36 @@ fn emit_elevation(app: &AppHandle, elevated: bool, open_palette: bool) {
     );
 }
 
-pub fn apply_initial_window_state(app: &AppHandle, floating_ball_enabled: bool) {
+pub fn apply_initial_window_state(
+    app: &AppHandle,
+    floating_ball_enabled: bool,
+    orb_x: Option<i32>,
+    orb_y: Option<i32>,
+) {
     if let Some(main_win) = app.get_webview_window("main") {
         fit_main_to_work_area(&main_win);
         let _ = main_win.set_always_on_top(false);
+        shield_from_show_desktop(&main_win);
         let _ = main_win.show();
         send_window_to_bottom(&main_win);
     }
 
     if let Some(orb_win) = app.get_webview_window("floating-ball") {
+        shield_from_show_desktop(&orb_win);
         if let Some(m) = orb_win.primary_monitor().ok().flatten() {
             let area = m.work_area();
             let ball_w = orb_win.outer_size().map(|s| s.width as i32).unwrap_or(68);
-            let x = area.position.x + area.size.width as i32 - ball_w;
-            let y = area.position.y + (area.size.height as i32) / 2 - 34;
+            let ball_h = orb_win.outer_size().map(|s| s.height as i32).unwrap_or(68);
+            let default_x = area.position.x + area.size.width as i32 - ball_w;
+            let default_y = area.position.y + (area.size.height as i32) / 2 - 34;
+
+            let min_x = area.position.x;
+            let max_x = area.position.x + area.size.width as i32 - ball_w;
+            let min_y = area.position.y;
+            let max_y = (area.position.y + area.size.height as i32 - ball_h).max(min_y);
+
+            let x = orb_x.unwrap_or(default_x).clamp(min_x, max_x);
+            let y = orb_y.unwrap_or(default_y).clamp(min_y, max_y);
             let _ = orb_win.set_position(PhysicalPosition::new(x, y));
         }
         if floating_ball_enabled {
@@ -180,6 +234,7 @@ fn hotkey_summon_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Result
     }
 
     fit_main_to_work_area(&win);
+    clear_desktop_owner(&win);
     let _ = win.show();
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
@@ -213,6 +268,7 @@ fn drop_workbench_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Resul
         }
         let _ = win.hide();
     } else {
+        shield_from_show_desktop(&win);
         send_window_to_bottom(&win);
     }
 
@@ -416,6 +472,13 @@ pub fn snap_floating_ball_to_edge(app: AppHandle) -> Result<String, String> {
 
     orb.set_position(PhysicalPosition::new(target_x, target_y))
         .map_err(|e| e.to_string())?;
+
+    if let Ok(mut cfg) = crate::storage::load_config() {
+        cfg.orb_x = Some(target_x);
+        cfg.orb_y = Some(target_y);
+        cfg.orb_side = Some(side.clone());
+        let _ = crate::storage::save_config(cfg);
+    }
 
     Ok(side)
 }

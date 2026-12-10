@@ -22,6 +22,9 @@ export interface AutoRouteRule {
   targetBoxId: string;
 }
 
+export type ThemeId = 'starlight-mist' | 'aurora-cyan' | 'warm-amber' | 'frost-light';
+export type IconSizePreset = 'compact' | 'standard' | 'large';
+
 export interface WorkbenchConfig {
   schemaVersion: number;
   hotkeyEnabled: boolean;
@@ -33,6 +36,13 @@ export interface WorkbenchConfig {
   autoRouteRules: AutoRouteRule[];
   showClock?: boolean;
   searchDirs?: string[];
+  themeId?: ThemeId;
+  glassOpacity?: number;
+  glassBlur?: number;
+  iconSize?: IconSizePreset;
+  orbX?: number;
+  orbY?: number;
+  orbSide?: string;
 }
 
 export interface GridWidgetPlacement {
@@ -47,6 +57,7 @@ export interface GridWidgetPlacement {
   autoRollup?: boolean;
   viewMode?: 'grid' | 'list';
   isInbox?: boolean;
+  accentColor?: string;
   itemPaths: string[];
 }
 
@@ -81,6 +92,33 @@ export interface IndexedFile {
 export interface IndexStats {
   totalFiles: number;
   indexing: boolean;
+}
+
+export interface DiskMetric {
+  drive: string;
+  freeGb: number;
+  totalGb: number;
+  usedPercent: number;
+}
+
+export interface SystemMetrics {
+  cpuPercent: number;
+  memUsedGb: number;
+  memTotalGb: number;
+  memPercent: number;
+  disks: DiskMetric[];
+}
+
+export interface ExternalPluginMeta {
+  id: string;
+  name: string;
+  version: string;
+  sdkVersion: string;
+  type: 'widget' | 'extension';
+  offlineCapable: boolean;
+  description: string;
+  defaultSize: { w: number; h: number };
+  permissions: PluginPermission[];
 }
 
 export interface DataPathsInfo {

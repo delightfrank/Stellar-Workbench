@@ -1,0 +1,196 @@
+<script setup lang="ts">
+import type { GridWidgetPlacement } from '@/core/plugin-host/types';
+
+defineProps<{
+  widget: GridWidgetPlacement;
+  badge?: string;
+}>();
+
+const emit = defineEmits<{
+  toggleCollapse: [widgetId: string];
+  deleteWidget: [widgetId: string];
+  startMove: [widgetId: string, event: MouseEvent];
+  startResize: [widgetId: string, event: MouseEvent];
+}>();
+
+function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.widget-actions') || target?.closest('button')) return;
+  emit('startMove', widgetId, e);
+}
+</script>
+
+<template>
+  <section class="widget-shell" :class="{ 'is-collapsed': widget.collapsed }">
+    <header
+      class="widget-header"
+      title="按住标题栏可拖动位置"
+      @mousedown="onHeaderMouseDown($event, widget.id)"
+    >
+      <div class="widget-title-group">
+        <span
+          class="widget-dot"
+          :style="widget.accentColor ? { background: widget.accentColor } : undefined"
+        />
+        <h3 class="widget-title">{{ widget.title }}</h3>
+        <span v-if="badge" class="widget-badge">{{ badge }}</span>
+      </div>
+      <div class="widget-actions">
+        <slot name="header-extra" />
+        <button
+          class="icon-btn"
+          type="button"
+          :title="widget.collapsed ? '展开' : '折叠'"
+          @click.stop="emit('toggleCollapse', widget.id)"
+        >
+          {{ widget.collapsed ? '▾' : '▴' }}
+        </button>
+        <button
+          class="icon-btn danger"
+          type="button"
+          title="移除组件"
+          @click.stop="emit('deleteWidget', widget.id)"
+        >
+          ✕
+        </button>
+      </div>
+    </header>
+
+    <div v-if="!widget.collapsed" class="widget-body">
+      <slot />
+    </div>
+
+    <div
+      v-if="!widget.collapsed"
+      class="resize-handle"
+      title="拖拽调整组件大小"
+      @mousedown.stop.prevent="emit('startResize', widget.id, $event)"
+    />
+  </section>
+</template>
+
+<style scoped>
+.widget-shell {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--sw-surface);
+  backdrop-filter: blur(var(--sw-blur));
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius);
+  box-shadow: var(--sw-shadow), var(--sw-highlight);
+  overflow: hidden;
+}
+
+.widget-shell.is-collapsed {
+  height: 44px;
+}
+
+.widget-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(180, 206, 255, 0.08);
+  cursor: grab;
+}
+
+.widget-header:active {
+  cursor: grabbing;
+}
+
+.widget-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.widget-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sw-accent);
+  flex-shrink: 0;
+}
+
+.widget-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.widget-badge {
+  padding: 1px 6px;
+  font-size: 10px;
+  border-radius: 999px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+}
+
+.widget-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.35;
+  transition: opacity 150ms ease;
+}
+
+.widget-shell:hover .widget-actions {
+  opacity: 1;
+}
+
+.icon-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--sw-surface-hover);
+  color: var(--sw-starlight);
+}
+
+.icon-btn.danger:hover {
+  color: var(--sw-danger);
+}
+
+.widget-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+}
+
+.resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 5px;
+}
+
+.resize-handle::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid rgba(180, 206, 255, 0.4);
+  border-bottom: 2px solid rgba(180, 206, 255, 0.4);
+  border-bottom-right-radius: 3px;
+}
+</style>

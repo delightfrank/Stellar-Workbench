@@ -300,6 +300,18 @@ pub fn get_index_stats(state: State<'_, FileIndexState>) -> IndexStats {
     }
 }
 
+#[tauri::command]
+pub fn get_indexed_files_snapshot(
+    state: State<'_, FileIndexState>,
+    limit: Option<usize>,
+) -> Vec<IndexedFile> {
+    let max_items = limit.unwrap_or(10_000);
+    let Ok(guard) = state.entries.read() else {
+        return Vec::new();
+    };
+    guard.iter().take(max_items).cloned().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

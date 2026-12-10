@@ -5,6 +5,7 @@ import {
   pointerDragState,
   wasRecentlyDragged,
 } from '@/core/canvas/usePointerItemDrag';
+import { BOX_ACCENT_COLORS } from '@/core/theme/themes';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
 export interface BoxTargetOption {
@@ -35,6 +36,7 @@ const emit = defineEmits<{
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
   smartOrganize: [];
+  setBoxColor: [widgetId: string, color: string];
   editAlias: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
@@ -48,6 +50,7 @@ const emit = defineEmits<{
 const isHovered = ref(false);
 const editingTitle = ref(false);
 const titleDraft = ref('');
+const colorPickerOpen = ref(false);
 const moveSubmenuOpen = ref(false);
 const contextItem = ref<{
   item: DesktopItem;
@@ -198,7 +201,24 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       @mousedown="onHeaderMouseDown"
     >
       <div class="box-title-group">
-        <span class="box-dot" :class="{ inbox: widget.isInbox }" />
+        <span
+          class="box-dot"
+          :class="{ inbox: widget.isInbox }"
+          :style="widget.accentColor ? { background: widget.accentColor } : undefined"
+          title="点击切换星标色"
+          @click.stop="colorPickerOpen = !colorPickerOpen"
+        />
+        <div v-if="colorPickerOpen" class="color-popover" @click.stop>
+          <button
+            v-for="c in BOX_ACCENT_COLORS"
+            :key="c.id"
+            type="button"
+            class="color-swatch"
+            :style="{ background: c.color }"
+            :title="c.label"
+            @click="emit('setBoxColor', widget.id, c.color); colorPickerOpen = false"
+          />
+        </div>
         <input
           v-if="editingTitle"
           v-model="titleDraft"
@@ -458,11 +478,31 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .box-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--sw-accent);
   flex-shrink: 0;
+  cursor: pointer;
+}
+
+.color-popover {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border-strong);
+}
+
+.color-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  cursor: pointer;
 }
 
 .box-dot.inbox {
@@ -553,7 +593,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .box-body.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--sw-cell-min, 88px), 1fr));
   grid-auto-rows: max-content;
   gap: 10px 8px;
 }
@@ -624,8 +664,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .native-icon {
-  width: 48px;
-  height: 48px;
+  width: var(--sw-icon-px, 48px);
+  height: var(--sw-icon-px, 48px);
   object-fit: contain;
   pointer-events: none;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
@@ -638,8 +678,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .fallback-glyph {
-  width: 48px;
-  height: 48px;
+  width: var(--sw-icon-px, 48px);
+  height: var(--sw-icon-px, 48px);
   display: grid;
   place-items: center;
   font-size: 26px;

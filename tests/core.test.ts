@@ -24,6 +24,9 @@ import {
   moveWidgetToCell,
   resizeWidgetSpan,
 } from '../src/core/canvas/layoutMath.ts';
+import { computeThemeCssVars } from '../src/core/theme/themes.ts';
+import { createStellarSDK } from '../src/core/plugin-host/sdk.ts';
+import { BUILTIN_WIDGET_CATALOG } from '../src/core/plugin-host/registry.ts';
 import type {
   AutoRouteRule,
   DesktopItem,
@@ -361,4 +364,25 @@ test('layoutMath resolves collisions by pushing overlapping widgets downward and
   const slot = findNextOpenSlot(widgets, 4, 4);
   assert.equal(slot.col, 1);
   assert.equal(slot.row, 7);
+});
+
+test('computeThemeCssVars and StellarSDK permission gating work properly', async () => {
+  const vars = computeThemeCssVars({
+    themeId: 'aurora-cyan',
+    glassOpacity: 60,
+    glassBlur: 24,
+    iconSize: 'large',
+  });
+  assert.equal(vars['--sw-blur'], '24px');
+  assert.equal(vars['--sw-icon-px'], '60px');
+  assert.ok(vars['--sw-surface'].includes('0.60'));
+  assert.ok(BUILTIN_WIDGET_CATALOG.length >= 5);
+
+  const sdk = createStellarSDK('com.example.test', ['storage:local'], {
+    storageGet: async () => ({ ok: true }),
+    storageSet: async () => {},
+  });
+  const stored = await sdk.storage.get<{ ok: boolean }>('k');
+  assert.equal(stored?.ok, true);
+  await assert.rejects(() => sdk.launchItem('C:\\Windows\\notepad.exe'), /lacks required permission/);
 });

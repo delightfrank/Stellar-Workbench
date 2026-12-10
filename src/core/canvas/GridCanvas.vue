@@ -4,6 +4,12 @@ import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 import WidgetErrorBoundary from '@/core/plugin-host/WidgetErrorBoundary.vue';
 import IconBoxWidget, { type BoxTargetOption } from '@/widgets/icon-box/IconBoxWidget.vue';
+import StickyNotesWidget from '@/widgets/sticky-notes/StickyNotesWidget.vue';
+import PomodoroWidget from '@/widgets/pomodoro/PomodoroWidget.vue';
+import SysMonitorWidget from '@/widgets/sys-monitor/SysMonitorWidget.vue';
+import ClipboardWidget from '@/widgets/clipboard/ClipboardWidget.vue';
+import DailyPulseWidget from '@/widgets/daily-pulse/DailyPulseWidget.vue';
+import ExternalPluginWidget from '@/widgets/external-plugin/ExternalPluginWidget.vue';
 import { clampWidgetBounds } from './layoutMath';
 
 const props = defineProps<{
@@ -30,6 +36,7 @@ const emit = defineEmits<{
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
   smartOrganize: [];
+  setBoxColor: [widgetId: string, color: string];
   editAlias: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
@@ -211,12 +218,61 @@ onUnmounted(() => {
           @rename-box="(id, title) => emit('renameBox', id, title)"
           @delete-box="(id) => emit('deleteBox', id)"
           @smart-organize="emit('smartOrganize')"
+          @set-box-color="(id, color) => emit('setBoxColor', id, color)"
           @edit-alias="(item) => emit('editAlias', item)"
           @toggle-pin="(p) => emit('togglePin', p)"
           @return-to-inbox="(p) => emit('returnToInbox', p)"
           @hide-item="(p) => emit('hideItem', p)"
           @request-recycle="(item) => emit('requestRecycle', item)"
           @remove-external="(p) => emit('removeExternal', p)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <StickyNotesWidget
+          v-else-if="widget.pluginId === 'com.stellar.sticky-notes'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <PomodoroWidget
+          v-else-if="widget.pluginId === 'com.stellar.pomodoro'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <SysMonitorWidget
+          v-else-if="widget.pluginId === 'com.stellar.sys-monitor'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <ClipboardWidget
+          v-else-if="widget.pluginId === 'com.stellar.clipboard'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <DailyPulseWidget
+          v-else-if="widget.pluginId === 'com.stellar.daily-pulse'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
+        <ExternalPluginWidget
+          v-else
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
           @start-move="(id, ev) => beginDrag('move', id, ev)"
           @start-resize="(id, ev) => beginDrag('resize', id, ev)"
         />

@@ -4,6 +4,22 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+fn default_theme_id() -> String {
+    "starlight-mist".to_string()
+}
+
+fn default_glass_opacity() -> u32 {
+    48
+}
+
+fn default_glass_blur() -> u32 {
+    18
+}
+
+fn default_icon_size() -> String {
+    "standard".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -52,12 +68,26 @@ pub struct WorkbenchConfig {
     pub show_clock: bool,
     #[serde(default = "default_search_dirs")]
     pub search_dirs: Vec<String>,
+    #[serde(default = "default_theme_id")]
+    pub theme_id: String,
+    #[serde(default = "default_glass_opacity")]
+    pub glass_opacity: u32,
+    #[serde(default = "default_glass_blur")]
+    pub glass_blur: u32,
+    #[serde(default = "default_icon_size")]
+    pub icon_size: String,
+    #[serde(default)]
+    pub orb_x: Option<i32>,
+    #[serde(default)]
+    pub orb_y: Option<i32>,
+    #[serde(default)]
+    pub orb_side: Option<String>,
 }
 
 impl Default for WorkbenchConfig {
     fn default() -> Self {
         Self {
-            schema_version: 4,
+            schema_version: 5,
             hotkey_enabled: true,
             hotkey: "Alt+Space".to_string(),
             floating_ball_enabled: true,
@@ -67,6 +97,13 @@ impl Default for WorkbenchConfig {
             auto_route_rules: default_auto_route_rules(),
             show_clock: true,
             search_dirs: default_search_dirs(),
+            theme_id: default_theme_id(),
+            glass_opacity: default_glass_opacity(),
+            glass_blur: default_glass_blur(),
+            icon_size: default_icon_size(),
+            orb_x: None,
+            orb_y: None,
+            orb_side: None,
         }
     }
 }
@@ -185,6 +222,8 @@ pub struct GridWidgetPlacement {
     pub auto_rollup: Option<bool>,
     pub view_mode: Option<String>,
     pub is_inbox: Option<bool>,
+    #[serde(default)]
+    pub accent_color: Option<String>,
     pub item_paths: Vec<String>,
 }
 
@@ -237,6 +276,7 @@ fn make_box(
         auto_rollup: Some(false),
         view_mode: Some("grid".to_string()),
         is_inbox: Some(is_inbox),
+        accent_color: None,
         item_paths: vec![],
     }
 }

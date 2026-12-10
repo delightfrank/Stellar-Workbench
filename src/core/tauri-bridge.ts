@@ -1,8 +1,10 @@
 import type {
   DataPathsInfo,
   DesktopItem,
+  ExternalPluginMeta,
   IndexedFile,
   IndexStats,
+  SystemMetrics,
   WorkbenchConfig,
   WorkspacesData,
 } from '@/core/plugin-host/types';
@@ -295,6 +297,84 @@ export const tauriBridge = {
       return invokeTauri<IndexStats>('get_index_stats');
     }
     return { totalFiles: MOCK_ITEMS.length, indexing: false };
+  },
+
+  async getIndexedFilesSnapshot(limit = 10_000): Promise<IndexedFile[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<IndexedFile[]>('get_indexed_files_snapshot', { limit });
+    }
+    return [];
+  },
+
+  async pickPathDialog(pickFolder: boolean): Promise<string | null> {
+    if (isTauriRuntime()) {
+      return invokeTauri<string | null>('pick_path_dialog', { pickFolder });
+    }
+    return null;
+  },
+
+  async getSystemMetrics(): Promise<SystemMetrics> {
+    if (isTauriRuntime()) {
+      return invokeTauri<SystemMetrics>('get_system_metrics');
+    }
+    return {
+      cpuPercent: 18.4,
+      memUsedGb: 8.6,
+      memTotalGb: 16.0,
+      memPercent: 54,
+      disks: [{ drive: 'C:', freeGb: 128.5, totalGb: 512.0, usedPercent: 75 }],
+    };
+  },
+
+  async readClipboardText(): Promise<[number, string] | null> {
+    if (isTauriRuntime()) {
+      return invokeTauri<[number, string] | null>('read_clipboard_text');
+    }
+    return null;
+  },
+
+  async writeClipboardText(text: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('write_clipboard_text', { text });
+    } else if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+    }
+  },
+
+  async listExternalPlugins(): Promise<ExternalPluginMeta[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<ExternalPluginMeta[]>('list_external_plugins');
+    }
+    return [];
+  },
+
+  async loadExternalPluginCode(pluginId: string): Promise<string> {
+    if (isTauriRuntime()) {
+      return invokeTauri<string>('load_external_plugin_code', { pluginId });
+    }
+    return '';
+  },
+
+  async pluginStorageGet<T = unknown>(pluginId: string, key: string): Promise<T | null> {
+    if (isTauriRuntime()) {
+      return invokeTauri<T | null>('plugin_storage_get', { pluginId, key });
+    }
+    const raw = localStorage.getItem(`sw_plugin_${pluginId}_${key}`);
+    return raw ? (JSON.parse(raw) as T) : null;
+  },
+
+  async pluginStorageSet<T = unknown>(pluginId: string, key: string, value: T): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('plugin_storage_set', { pluginId, key, value });
+      return;
+    }
+    localStorage.setItem(`sw_plugin_${pluginId}_${key}`, JSON.stringify(value));
+  },
+
+  async openPluginsFolder(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('open_plugins_folder');
+    }
   },
 
   async toggleWorkbench(): Promise<boolean> {
