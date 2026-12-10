@@ -1,0 +1,259 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import type { DesktopItem } from '@/core/plugin-host/types';
+
+const props = defineProps<{
+  items: DesktopItem[];
+  pinnedPaths: string[];
+  showClock: boolean;
+  zenMode?: boolean;
+}>();
+
+const emit = defineEmits<{
+  launch: [path: string, asAdmin: boolean];
+  reveal: [path: string];
+  togglePin: [path: string];
+  pinDrop: [itemPath: string];
+}>();
+
+const now = ref(new Date());
+const isDragOver = ref(false);
+const ctxItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
+let timer: ReturnType<typeof setInterval> | null = null;
+
+const timeText = computed(() => {
+  const h = String(now.value.getHours()).padStart(2, '0');
+  const m = String(now.value.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+});
+
+const dateText = computed(() => {
+  const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  return `${now.value.getMonth() + 1}月${now.value.getDate()}日 · ${days[now.value.getDay()]}`;
+});
+
+function isPinned(path: string): boolean {
+  return props.pinnedPaths.includes(path);
+}
+
+function onDragOver(e: DragEvent): void {
+  if (e.dataTransfer?.types.includes('text/stellar-item-path')) {
+    e.preventDefault();
+    isDragOver.value = true;
+  }
+}
+
+function onDrop(e: DragEvent): void {
+  isDragOver.value = false;
+  const path = e.dataTransfer?.getData('text/stellar-item-path');
+  if (path) {
+    emit('pinDrop', path);
+  }
+}
+
+function openCtx(e: MouseEvent, item: DesktopItem): void {
+  e.preventDefault();
+  ctxItem.value = { item, x: e.clientX, y: e.clientY };
+}
+
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = new Date();
+  }, 15_000);
+});
+
+onUnmounted(() => {
+  if (timer) clearInterval(timer);
+});
+</script>
+
+<template>
+  <section class="hero-stage" @click="ctxItem = null">
+    <div v-if="showClock" class="clock-block">
+      <div class="clock-time">{{ timeText }}</div>
+      <div class="clock-date">{{ dateText }}</div>
+    </div>
+
+    <div
+      v-if="!zenMode && items.length > 0"
+      class="dock-rail"
+      :class="{ 'is-drag-over': isDragOver }"
+      @dragover="onDragOver"
+      @dragleave="isDragOver = false"
+      @drop="onDrop"
+    >
+      <button
+        v-for="item in items"
+        :key="item.path"
+        class="dock-item"
+        type="button"
+        :title="`${item.alias || item.name}${isPinned(item.path) ? ' (已固定)' : ' (高频直达)'}`"
+        @click.stop="emit('launch', item.path, false)"
+        @contextmenu.stop="openCtx($event, item)"
+      >
+        <img
+          v-if="item.iconDataUrl"
+          class="dock-icon"
+          :src="item.iconDataUrl"
+          :alt="item.alias || item.name"
+          draggable="false"
+        />
+        <span v-else class="dock-fallback">{{ item.isDir ? '📁' : '✦' }}</span>
+        <span class="dock-label">{{ item.alias || item.name }}</span>
+        <span v-if="isPinned(item.path)" class="pin-dot" />
+      </button>
+    </div>
+
+    <div
+      v-if="ctxItem"
+      class="dock-menu"
+      :style="{ left: `${ctxItem.x}px`, top: `${ctxItem.y}px` }"
+      @click.stop
+    >
+      <button type="button" @click="emit('launch', ctxItem.item.path, false); ctxItem = null">
+        打开
+      </button>
+      <button type="button" @click="emit('togglePin', ctxItem.item.path); ctxItem = null">
+        {{ isPinned(ctxItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
+      </button>
+      <button type="button" @click="emit('reveal', ctxItem.item.path); ctxItem = null">
+        打开文件所在位置
+      </button>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.hero-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 18px 2px;
+  pointer-events: none;
+}
+
+.clock-block {
+  text-align: center;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+
+.clock-time {
+  font-size: 38px;
+  font-weight: 300;
+  letter-spacing: 2px;
+  line-height: 1.05;
+  color: var(--sw-starlight);
+}
+
+.clock-date {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--sw-text-muted);
+  letter-spacing: 0.5px;
+}
+
+.dock-rail {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(92vw, 960px);
+  padding: 8px 14px;
+  border-radius: 22px;
+  background: var(--sw-surface);
+  backdrop-filter: blur(var(--sw-blur));
+  border: 1px solid var(--sw-border);
+  box-shadow: var(--sw-shadow), var(--sw-highlight);
+  overflow-x: auto;
+}
+
+.dock-rail.is-drag-over {
+  border-color: var(--sw-accent);
+  background: var(--sw-surface-elevated);
+}
+
+.dock-item {
+  position: relative;
+  width: 68px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.dock-item:hover {
+  transform: translateY(-3px);
+  background: var(--sw-surface-hover);
+  border-color: var(--sw-border);
+}
+
+.dock-icon {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+.dock-fallback {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+}
+
+.dock-label {
+  width: 100%;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.pin-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sw-accent);
+}
+
+.dock-menu {
+  pointer-events: auto;
+  position: fixed;
+  z-index: 95;
+  min-width: 150px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: var(--sw-radius-sm);
+  box-shadow: var(--sw-shadow);
+}
+
+.dock-menu button {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dock-menu button:hover {
+  background: var(--sw-accent-soft);
+}
+</style>

@@ -241,3 +241,121 @@ export function deleteWidgetSafely(
   ws.widgets = ws.widgets.filter((w) => w.id !== widgetId);
   return next;
 }
+
+/**
+ * Moves one or more items (supporting Ctrl multi-select batch move) into targetWidgetId.
+ * If targetWidgetId is an inbox widget, items are removed from regular boxes so they return to inbox.
+ */
+export function moveItemsToBox(
+  data: WorkspacesData,
+  itemPaths: string[],
+  targetWidgetId: string,
+): WorkspacesData {
+  const next: WorkspacesData = clonePlain(data);
+  const pathSet = new Set(itemPaths);
+  if (pathSet.size === 0) return next;
+
+  for (const ws of next.workspaces) {
+    for (const widget of ws.widgets) {
+      widget.itemPaths = widget.itemPaths.filter((p) => !pathSet.has(p));
+      if (widget.id === targetWidgetId && !widget.isInbox) {
+        for (const p of itemPaths) {
+          if (!widget.itemPaths.includes(p)) {
+            widget.itemPaths.push(p);
+          }
+        }
+      }
+    }
+  }
+  return next;
+}
+
+/**
+ * Reorders an item inside a category box by placing draggedPath before targetPath.
+ */
+export function reorderItemInBox(
+  data: WorkspacesData,
+  widgetId: string,
+  draggedPath: string,
+  targetPath: string,
+): WorkspacesData {
+  if (draggedPath === targetPath) return data;
+  const next: WorkspacesData = clonePlain(data);
+
+  for (const ws of next.workspaces) {
+    const widget = ws.widgets.find((w) => w.id === widgetId && !w.isInbox);
+    if (!widget) continue;
+    const fromIdx = widget.itemPaths.indexOf(draggedPath);
+    const toIdx = widget.itemPaths.indexOf(targetPath);
+    if (fromIdx === -1 || toIdx === -1) return next;
+
+    widget.itemPaths.splice(fromIdx, 1);
+    const insertIdx = widget.itemPaths.indexOf(targetPath);
+    widget.itemPaths.splice(insertIdx === -1 ? widget.itemPaths.length : insertIdx, 0, draggedPath);
+    return next;
+  }
+  return next;
+}
+
+const STARTER_DOCK_KEYWORDS = [
+  '微信',
+  'qq',
+  'microsoft edge',
+  'visual studio code',
+  'antigravity',
+  '豆包',
+  'gemini',
+  'steam',
+];
+
+/**
+ * Computes items for the Home Starlight Dock:
+ * 1) User-pinned paths in exact pinned order
+ * 2) Highest launch-frequency items
+ * 3) Recognizable daily starter apps if still under minStarter slots on fresh install
+ */
+export function computeDockItems(
+  mergedItems: DesktopItem[],
+  pinnedPaths: string[] = [],
+  launchCounts: Record<string, number> = {},
+  maxCount = 10,
+): DesktopItem[] {
+  const lookup = new Map(mergedItems.map((i) => [i.path, i]));
+  const result: DesktopItem[] = [];
+  const used = new Set<string>();
+
+  for (const p of pinnedPaths) {
+    const item = lookup.get(p);
+    if (item && !used.has(p)) {
+      result.push(item);
+      used.add(p);
+      if (result.length >= maxCount) return result;
+    }
+  }
+
+  const byFreq = mergedItems
+    .filter((i) => !used.has(i.path) && (launchCounts[i.path] ?? 0) > 0)
+    .sort((a, b) => (launchCounts[b.path] ?? 0) - (launchCounts[a.path] ?? 0));
+
+  for (const item of byFreq) {
+    result.push(item);
+    used.add(item.path);
+    if (result.length >= maxCount) return result;
+  }
+
+  const targetStarter = Math.min(8, maxCount, mergedItems.length);
+  if (result.length < targetStarter) {
+    for (const kw of STARTER_DOCK_KEYWORDS) {
+      const match = mergedItems.find(
+        (i) => !used.has(i.path) && (i.alias || i.name).toLowerCase().includes(kw),
+      );
+      if (match) {
+        result.push(match);
+        used.add(match.path);
+        if (result.length >= targetStarter) break;
+      }
+    }
+  }
+
+  return result;
+}

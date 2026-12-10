@@ -19,6 +19,30 @@ pub struct DesktopItem {
 }
 
 #[cfg(windows)]
+struct ComGuard(bool);
+
+#[cfg(windows)]
+impl ComGuard {
+    fn init() -> Self {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        unsafe {
+            let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            Self(hr.is_ok())
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            use windows::Win32::System::Com::CoUninitialize;
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+#[cfg(windows)]
 fn get_known_folder(folder_id: &windows::core::GUID) -> Option<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
@@ -56,6 +80,109 @@ pub fn desktop_folder_paths() -> Vec<PathBuf> {
     desktop_folders().into_iter().map(|(_, p)| p).collect()
 }
 
+/// Non-destructively cleans redundant shortcut suffixes from display names.
+pub fn clean_display_name(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    let suffixes = [
+        ".lnk",
+        ".url",
+        ".exe",
+        " - 快捷方式",
+        " - Shortcut",
+        " (Simplified Chinese)",
+        " - 简体中文",
+        " (64-bit)",
+        " (x64)",
+    ];
+
+    loop {
+        let mut changed = false;
+        let lower = s.to_ascii_lowercase();
+        for suf in suffixes {
+            let suf_lower = suf.to_ascii_lowercase();
+            if lower.ends_with(&suf_lower) && s.len() > suf.len() {
+                let cut = s.len() - suf.len();
+                s.truncate(cut);
+                s = s.trim_end().to_string();
+                changed = true;
+                break;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    if s.is_empty() {
+        raw.to_string()
+    } else {
+        s
+    }
+}
+
+#[cfg(windows)]
+fn is_hidden_or_system(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+    let attrs = meta.file_attributes();
+    (attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0
+}
+
+#[cfg(not(windows))]
+fn is_hidden_or_system(_meta: &fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn is_lnk_pointing_to_dir(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{Interface, PCWSTR};
+    use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        let Ok(persist) = link.cast::<IPersistFile>() else {
+            return false;
+        };
+        if persist.Load(PCWSTR(wide.as_ptr()), STGM_READ).is_err() {
+            return false;
+        }
+
+        let mut buf = [0u16; 520];
+        let mut find_data = WIN32_FIND_DATAW::default();
+        if link
+            .GetPath(&mut buf, &mut find_data, SLGP_RAWPATH.0 as u32)
+            .is_err()
+        {
+            return false;
+        }
+
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let target = String::from_utf16_lossy(&buf[..len]);
+        let trimmed = target.trim();
+        !trimmed.is_empty() && Path::new(trimmed).is_dir()
+    }
+}
+
+#[cfg(not(windows))]
+fn is_lnk_pointing_to_dir(_path: &Path) -> bool {
+    false
+}
+
 fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -68,14 +195,23 @@ fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
         };
         let file_name = file_name_os.to_string_lossy().to_string();
 
-        if file_name.eq_ignore_ascii_case("desktop.ini") || file_name.starts_with('.') {
+        // Filter system metadata, hidden dotfiles, and Office/SolidWorks ~$ temporary lock files
+        if file_name.eq_ignore_ascii_case("desktop.ini")
+            || file_name.eq_ignore_ascii_case("thumbs.db")
+            || file_name.starts_with('.')
+            || file_name.starts_with("~$")
+        {
             continue;
         }
 
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        let is_dir = meta.is_dir();
+        if is_hidden_or_system(&meta) {
+            continue;
+        }
+
+        let mut is_dir = meta.is_dir();
         let extension = if is_dir {
             String::new()
         } else {
@@ -84,10 +220,15 @@ fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
                 .unwrap_or_default()
         };
 
-        let display_name = if extension.eq_ignore_ascii_case("lnk") || extension.eq_ignore_ascii_case("url") {
-            path.file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_else(|| file_name.clone())
+        if !is_dir && extension.eq_ignore_ascii_case("lnk") && is_lnk_pointing_to_dir(&path) {
+            is_dir = true;
+        }
+
+        let display_name = if extension.eq_ignore_ascii_case("lnk")
+            || extension.eq_ignore_ascii_case("url")
+            || extension.eq_ignore_ascii_case("exe")
+        {
+            clean_display_name(&file_name)
         } else {
             file_name
         };
@@ -112,10 +253,35 @@ fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
 
 #[tauri::command]
 pub fn scan_desktop_items() -> Vec<DesktopItem> {
+    #[cfg(windows)]
+    let _com = ComGuard::init();
+
     let mut items = Vec::new();
     for (source, dir) in desktop_folders() {
         collect_dir_entries(&dir, source, &mut items);
     }
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_display_name;
+
+    #[test]
+    fn test_clean_display_name() {
+        assert_eq!(
+            clean_display_name("Plain Craft Launcher 2.exe - 快捷方式.lnk"),
+            "Plain Craft Launcher 2"
+        );
+        assert_eq!(
+            clean_display_name("AutoCAD 2020 - 简体中文 (Simplified Chinese).lnk"),
+            "AutoCAD 2020"
+        );
+        assert_eq!(
+            clean_display_name("AiCube-ISP-v6.96G.exe.lnk"),
+            "AiCube-ISP-v6.96G"
+        );
+        assert_eq!(clean_display_name("Visual Studio Code.lnk"), "Visual Studio Code");
+    }
 }

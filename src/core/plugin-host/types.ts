@@ -35,6 +35,7 @@ export interface WorkbenchConfig {
   autoRouteEnabled: boolean;
   autoRouteRules: AutoRouteRule[];
   useBuiltinBackdrop: boolean;
+  showClock?: boolean;
 }
 
 export interface GridWidgetPlacement {
@@ -46,6 +47,7 @@ export interface GridWidgetPlacement {
   w: number;
   h: number;
   collapsed?: boolean;
+  autoRollup?: boolean;
   viewMode?: 'grid' | 'list';
   isInbox?: boolean;
   itemPaths: string[];
@@ -64,6 +66,8 @@ export interface WorkspacesData {
   itemAliases?: Record<string, string>;
   externalEntries?: DesktopItem[];
   seenPaths?: string[];
+  pinnedPaths?: string[];
+  launchCounts?: Record<string, number>;
 }
 
 export interface DataPathsInfo {

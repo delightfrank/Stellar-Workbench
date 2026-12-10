@@ -6,10 +6,14 @@ import { filterDesktopItems } from '@/core/search/fuzzySearch';
 import { tauriBridge } from '@/core/tauri-bridge';
 import {
   applyAutoRouteToInbox,
+  computeDockItems,
   deleteWidgetSafely,
   mergeDesktopAndExternal,
+  moveItemsToBox,
   reconcileWorkspaceState,
+  reorderItemInBox,
 } from '@/core/workspace/reconciler';
+import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
 import type {
   AutoRouteRule,
   DataPathsInfo,
@@ -26,7 +30,8 @@ const addMenuOpen = ref(false);
 const topbarHovered = ref(false);
 const topbarPinned = ref(false);
 const isElevated = ref(false);
-const selectedPath = ref<string | null>(null);
+const zenMode = ref(false);
+const selectedPaths = ref<Set<string>>(new Set());
 const statusToast = ref<string | null>(null);
 
 const scannedItems = ref<DesktopItem[]>([]);
@@ -73,12 +78,13 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 const topbarVisible = computed(
   () =>
-    topbarHovered.value ||
-    topbarPinned.value ||
-    isElevated.value ||
-    settingsOpen.value ||
-    addMenuOpen.value ||
-    searchQuery.value.trim().length > 0,
+    !zenMode.value &&
+    (topbarHovered.value ||
+      topbarPinned.value ||
+      isElevated.value ||
+      settingsOpen.value ||
+      addMenuOpen.value ||
+      searchQuery.value.trim().length > 0),
 );
 
 function showToast(msg: string): void {
@@ -98,6 +104,8 @@ const activeWorkspace = computed(() => {
   );
 });
 
+const isHomeWorkspace = computed(() => activeWorkspace.value?.id === 'ws-home');
+
 const allCategoryBoxes = computed(() => {
   if (!workspacesData.value) return [];
   return workspacesData.value.workspaces.flatMap((ws) =>
@@ -116,6 +124,17 @@ const mergedItems = computed<DesktopItem[]>(() => {
     iconDataUrl: iconCache.value[item.path] || item.iconDataUrl,
   }));
 });
+
+const pinnedPaths = computed(() => workspacesData.value?.pinnedPaths ?? []);
+
+const dockItems = computed(() =>
+  computeDockItems(
+    mergedItems.value,
+    workspacesData.value?.pinnedPaths ?? [],
+    workspacesData.value?.launchCounts ?? {},
+    10,
+  ),
+);
 
 const itemsByWidget = computed<Record<string, DesktopItem[]>>(() => {
   const map: Record<string, DesktopItem[]> = {};
@@ -198,11 +217,34 @@ async function refreshDesktopItems(): Promise<void> {
   }
 }
 
+function handleSelectItem(path: string | null, multi: boolean): void {
+  if (!path) {
+    if (selectedPaths.value.size > 0) {
+      selectedPaths.value = new Set();
+    }
+    return;
+  }
+  if (multi) {
+    const next = new Set(selectedPaths.value);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    selectedPaths.value = next;
+  } else {
+    selectedPaths.value = new Set([path]);
+  }
+}
+
 async function handleLaunch(path: string, asAdmin: boolean): Promise<void> {
   if (newPaths.value.has(path)) {
     const next = new Set(newPaths.value);
     next.delete(path);
     newPaths.value = next;
+  }
+  if (workspacesData.value) {
+    const counts = { ...(workspacesData.value.launchCounts ?? {}) };
+    counts[path] = (counts[path] ?? 0) + 1;
+    workspacesData.value.launchCounts = counts;
+    void persistWorkspaces();
   }
   await tauriBridge.launchItem(path, asAdmin);
   if (isElevated.value) {
@@ -215,28 +257,52 @@ async function handleReveal(path: string): Promise<void> {
   await tauriBridge.revealInExplorer(path);
 }
 
-async function handleMoveItem(itemPath: string, targetWidgetId: string): Promise<void> {
+async function handleMoveItems(itemPaths: string[], targetWidgetId: string): Promise<void> {
   if (!workspacesData.value) return;
-  for (const ws of workspacesData.value.workspaces) {
-    for (const widget of ws.widgets) {
-      widget.itemPaths = widget.itemPaths.filter((p) => p !== itemPath);
-      if (widget.id === targetWidgetId && !widget.isInbox) {
-        widget.itemPaths.push(itemPath);
-      }
-    }
+  workspacesData.value = moveItemsToBox(workspacesData.value, itemPaths, targetWidgetId);
+  selectedPaths.value = new Set();
+  await persistWorkspaces();
+  if (itemPaths.length > 1) {
+    showToast(`已批量移动 ${itemPaths.length} 个图标`);
+  }
+}
+
+async function handleReorderItem(
+  widgetId: string,
+  draggedPath: string,
+  targetPath: string,
+): Promise<void> {
+  if (!workspacesData.value) return;
+  workspacesData.value = reorderItemInBox(workspacesData.value, widgetId, draggedPath, targetPath);
+  await persistWorkspaces();
+}
+
+async function handleTogglePin(path: string): Promise<void> {
+  if (!workspacesData.value) return;
+  const current = workspacesData.value.pinnedPaths ?? [];
+  if (current.includes(path)) {
+    workspacesData.value.pinnedPaths = current.filter((p) => p !== path);
+    showToast('已取消星轨固定');
+  } else {
+    workspacesData.value.pinnedPaths = [...current, path];
+    showToast('已固定到高频星轨');
   }
   await persistWorkspaces();
 }
 
+async function handlePinDrop(path: string): Promise<void> {
+  if (!workspacesData.value) return;
+  const current = workspacesData.value.pinnedPaths ?? [];
+  if (!current.includes(path)) {
+    workspacesData.value.pinnedPaths = [...current, path];
+    await persistWorkspaces();
+    showToast('已固定到高频星轨');
+  }
+}
+
 async function handleReturnToInbox(itemPath: string): Promise<void> {
   if (!workspacesData.value) return;
-  for (const ws of workspacesData.value.workspaces) {
-    for (const widget of ws.widgets) {
-      if (!widget.isInbox) {
-        widget.itemPaths = widget.itemPaths.filter((p) => p !== itemPath);
-      }
-    }
-  }
+  workspacesData.value = moveItemsToBox(workspacesData.value, [itemPath], 'box-inbox');
   await persistWorkspaces();
   showToast('已移回星尘收件箱');
 }
@@ -246,6 +312,14 @@ async function handleToggleCollapse(widgetId: string): Promise<void> {
   if (!widget) return;
   widget.collapsed = !widget.collapsed;
   await persistWorkspaces();
+}
+
+async function handleToggleAutoRollup(widgetId: string): Promise<void> {
+  const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
+  if (!widget) return;
+  widget.autoRollup = !widget.autoRollup;
+  await persistWorkspaces();
+  showToast(widget.autoRollup ? '已开启自动卷帘（移开自动收起）' : '已关闭自动卷帘');
 }
 
 async function handleToggleViewMode(widgetId: string): Promise<void> {
@@ -430,6 +504,7 @@ async function createCategoryBox(): Promise<void> {
     w: 4,
     h: 5,
     viewMode: 'grid',
+    autoRollup: false,
     isInbox: false,
     itemPaths: [],
   });
@@ -451,8 +526,9 @@ async function createWorkspacePage(): Promise<void> {
         col: 1,
         row: 1,
         w: 6,
-        h: 6,
+        h: 5,
         viewMode: 'grid',
+        autoRollup: false,
         isInbox: false,
         itemPaths: [],
       },
@@ -465,6 +541,7 @@ async function createWorkspacePage(): Promise<void> {
 async function switchWorkspace(id: string): Promise<void> {
   if (!workspacesData.value) return;
   workspacesData.value.activeWorkspaceId = id;
+  selectedPaths.value = new Set();
   await persistWorkspaces();
 }
 
@@ -593,9 +670,18 @@ function launchTopSearchResult(): void {
   }
 }
 
+function toggleZenMode(): void {
+  zenMode.value = !zenMode.value;
+  if (zenMode.value) {
+    settingsOpen.value = false;
+    addMenuOpen.value = false;
+  }
+}
+
 function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && document.activeElement !== searchInputRef.value)) {
     e.preventDefault();
+    zenMode.value = false;
     searchInputRef.value?.focus();
   } else if (e.key === 'Escape') {
     if (aliasModal.value) {
@@ -608,6 +694,8 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       searchQuery.value = '';
     } else if (settingsOpen.value) {
       settingsOpen.value = false;
+    } else if (zenMode.value) {
+      zenMode.value = false;
     } else if (isElevated.value) {
       isElevated.value = false;
       void tauriBridge.dropWorkbench();
@@ -635,6 +723,7 @@ onMounted(async () => {
     unlistenElevationChanged = await tauriBridge.onElevationChanged((elevated) => {
       isElevated.value = elevated;
       if (elevated) {
+        zenMode.value = false;
         setTimeout(() => searchInputRef.value?.focus(), 30);
       }
     });
@@ -657,16 +746,19 @@ onUnmounted(() => {
     :class="{
       'is-elevated': isElevated,
       'has-builtin-backdrop': Boolean(config?.useBuiltinBackdrop),
+      'is-zen': zenMode,
     }"
-    @click="selectedPath = null; addMenuOpen = false"
+    @click="selectedPaths = new Set(); addMenuOpen = false"
+    @dblclick.self="toggleZenMode"
   >
     <!-- Top auto-reveal hover trigger & subtle dock handle -->
     <div
+      v-if="!zenMode"
       class="top-dock-area"
       @mouseenter="topbarHovered = true"
       @mouseleave="topbarHovered = false"
     >
-      <div v-if="!topbarVisible" class="top-handle-pill" title="移到顶部展开导航与搜索">
+      <div v-if="!topbarVisible" class="top-handle-pill" title="移到顶部展开星域切换与搜索">
         <span class="brand-star">✦</span>
         <span>{{ activeWorkspace?.name ?? '星空工作台' }}</span>
       </div>
@@ -737,27 +829,49 @@ onUnmounted(() => {
     </div>
 
     <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
+    <div v-if="zenMode" class="zen-hint" @dblclick="toggleZenMode">
+      纯净观壁纸模式 · 双击任意空白处恢复
+    </div>
+
+    <StarlightDock
+      v-if="isHomeWorkspace && config"
+      :items="dockItems"
+      :pinned-paths="pinnedPaths"
+      :show-clock="config.showClock !== false"
+      :zen-mode="zenMode"
+      @launch="handleLaunch"
+      @reveal="handleReveal"
+      @toggle-pin="handleTogglePin"
+      @pin-drop="handlePinDrop"
+    />
 
     <GridCanvas
-      v-if="activeWorkspace"
+      v-if="activeWorkspace && !zenMode"
       :widgets="activeWorkspace.widgets"
       :items-by-widget="itemsByWidget"
       :new-paths="newPaths"
-      :selected-path="selectedPath"
-      @select-item="(p) => (selectedPath = p)"
+      :selected-paths="selectedPaths"
+      :pinned-paths="pinnedPaths"
+      :all-boxes="allCategoryBoxes"
+      :search-active="searchQuery.trim().length > 0"
+      @select-item="handleSelectItem"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-collapse="handleToggleCollapse"
+      @toggle-auto-rollup="handleToggleAutoRollup"
       @toggle-view-mode="handleToggleViewMode"
-      @move-item="handleMoveItem"
+      @move-items="handleMoveItems"
+      @reorder-item="handleReorderItem"
       @rename-box="handleRenameBox"
       @delete-box="handleDeleteBox"
       @smart-organize="handleSmartOrganize"
       @edit-alias="openAliasModal"
+      @toggle-pin="handleTogglePin"
       @return-to-inbox="handleReturnToInbox"
       @remove-external="handleRemoveExternal"
       @move-widget="handleMoveWidget"
       @resize-widget="handleResizeWidget"
+      @dblclick-empty="toggleZenMode"
     />
 
     <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
@@ -779,6 +893,10 @@ onUnmounted(() => {
           </button>
         </div>
 
+        <label class="setting-row">
+          <span>显示首页极简时钟</span>
+          <input v-model="config.showClock" type="checkbox" @change="updateConfig" />
+        </label>
         <label class="setting-row">
           <span>开机静默自启</span>
           <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
@@ -824,7 +942,7 @@ onUnmounted(() => {
           <div class="rule-creator">
             <input v-model="newRuleDraft.name" type="text" placeholder="规则名 (如: 图片)" />
             <input v-model="newRuleDraft.extensions" type="text" placeholder="扩展名 (如: png,jpg)" />
-            <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (可选)" />
+            <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (支持 a|b)" />
             <label class="rule-check">
               <input v-model="newRuleDraft.onlyDir" type="checkbox" />
               <span>仅匹配文件夹</span>
@@ -932,19 +1050,19 @@ onUnmounted(() => {
 
 .top-handle-pill {
   position: absolute;
-  top: 4px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 12px;
+  padding: 3px 14px;
   border-radius: 999px;
   font-size: 11px;
   color: var(--sw-text-muted);
-  background: rgba(13, 18, 34, 0.45);
-  border: 1px solid rgba(148, 179, 255, 0.16);
-  backdrop-filter: blur(8px);
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+  backdrop-filter: blur(12px);
   cursor: pointer;
 }
 
@@ -952,7 +1070,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 18px 2px;
+  padding: 10px 22px 2px;
   opacity: 0;
   max-height: 0;
   overflow: hidden;
@@ -979,7 +1097,7 @@ onUnmounted(() => {
 }
 
 .tab-btn {
-  padding: 5px 12px;
+  padding: 5px 13px;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
   background: var(--sw-surface);
@@ -1071,6 +1189,21 @@ onUnmounted(() => {
 
 .add-popover button:hover {
   background: var(--sw-accent-soft);
+}
+
+.zen-hint {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--sw-text-muted);
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+  backdrop-filter: blur(10px);
+  cursor: pointer;
 }
 
 .pill-btn {

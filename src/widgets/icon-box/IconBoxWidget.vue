@@ -2,24 +2,34 @@
 import { computed, ref } from 'vue';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
+export interface BoxTargetOption {
+  id: string;
+  label: string;
+}
+
 const props = defineProps<{
   widget: GridWidgetPlacement;
   items: DesktopItem[];
   newPaths?: Set<string>;
-  selectedPath?: string | null;
+  selectedPaths?: Set<string>;
+  pinnedPaths?: string[];
+  allBoxes?: BoxTargetOption[];
 }>();
 
 const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
-  selectItem: [path: string | null];
+  selectItem: [path: string | null, multi: boolean];
   toggleCollapse: [widgetId: string];
+  toggleAutoRollup: [widgetId: string];
   toggleViewMode: [widgetId: string];
-  moveItem: [itemPath: string, targetWidgetId: string];
+  moveItems: [itemPaths: string[], targetWidgetId: string];
+  reorderItem: [widgetId: string, draggedPath: string, targetPath: string];
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
   smartOrganize: [];
   editAlias: [item: DesktopItem];
+  togglePin: [path: string];
   returnToInbox: [itemPath: string];
   removeExternal: [itemPath: string];
   startMove: [widgetId: string, event: MouseEvent];
@@ -27,11 +37,18 @@ const emit = defineEmits<{
 }>();
 
 const isDragOver = ref(false);
+const isHovered = ref(false);
+const dragOverTargetPath = ref<string | null>(null);
 const editingTitle = ref(false);
 const titleDraft = ref('');
+const moveSubmenuOpen = ref(false);
 const contextItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
+const isRolledUp = computed(
+  () => Boolean(props.widget.autoRollup) && !isHovered.value && !contextItem.value && !isDragOver.value,
+);
+const bodyVisible = computed(() => !props.widget.collapsed && !isRolledUp.value);
 
 function glyphFor(item: DesktopItem): string {
   if (item.isDir) return '📁';
@@ -48,6 +65,14 @@ function isHttpUrl(path: string): boolean {
 
 function isNewItem(path: string): boolean {
   return Boolean(props.newPaths?.has(path));
+}
+
+function isSelected(path: string): boolean {
+  return Boolean(props.selectedPaths?.has(path));
+}
+
+function isPinned(path: string): boolean {
+  return Boolean(props.pinnedPaths?.includes(path));
 }
 
 function onHeaderMouseDown(e: MouseEvent): void {
@@ -74,7 +99,15 @@ function commitRename(): void {
 
 function onDragStart(e: DragEvent, item: DesktopItem): void {
   if (!e.dataTransfer) return;
+  const selected = props.selectedPaths;
+  const batch =
+    selected && selected.has(item.path) && selected.size > 1
+      ? Array.from(selected)
+      : [item.path];
+
   e.dataTransfer.setData('text/stellar-item-path', item.path);
+  e.dataTransfer.setData('application/stellar-item-paths', JSON.stringify(batch));
+  e.dataTransfer.setData('text/stellar-source-widget', props.widget.id);
   e.dataTransfer.effectAllowed = 'move';
 }
 
@@ -89,19 +122,53 @@ function onDragLeave(): void {
   isDragOver.value = false;
 }
 
+function parseDraggedPaths(e: DragEvent): string[] {
+  const multiRaw = e.dataTransfer?.getData('application/stellar-item-paths');
+  if (multiRaw) {
+    try {
+      const arr = JSON.parse(multiRaw);
+      if (Array.isArray(arr) && arr.length > 0) return arr;
+    } catch {
+      // fall through to single path
+    }
+  }
+  const single = e.dataTransfer?.getData('text/stellar-item-path');
+  return single ? [single] : [];
+}
+
 function onDrop(e: DragEvent): void {
   isDragOver.value = false;
-  const itemPath = e.dataTransfer?.getData('text/stellar-item-path');
-  if (itemPath) {
-    emit('moveItem', itemPath, props.widget.id);
+  dragOverTargetPath.value = null;
+  const paths = parseDraggedPaths(e);
+  if (paths.length > 0) {
+    emit('moveItems', paths, props.widget.id);
+  }
+}
+
+function onItemDragOver(e: DragEvent, targetItem: DesktopItem): void {
+  if (!e.dataTransfer?.types.includes('text/stellar-item-path')) return;
+  e.preventDefault();
+  dragOverTargetPath.value = targetItem.path;
+}
+
+function onItemDrop(e: DragEvent, targetItem: DesktopItem): void {
+  dragOverTargetPath.value = null;
+  const sourceWidgetId = e.dataTransfer?.getData('text/stellar-source-widget');
+  const singlePath = e.dataTransfer?.getData('text/stellar-item-path');
+  if (sourceWidgetId === props.widget.id && singlePath && !props.widget.isInbox) {
+    e.preventDefault();
+    e.stopPropagation();
+    isDragOver.value = false;
+    emit('reorderItem', props.widget.id, singlePath, targetItem.path);
   }
 }
 
 function openContextMenu(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
-  emit('selectItem', item.path);
-  const maxX = Math.max(8, window.innerWidth - 188);
-  const maxY = Math.max(8, window.innerHeight - 190);
+  emit('selectItem', item.path, false);
+  moveSubmenuOpen.value = false;
+  const maxX = Math.max(8, window.innerWidth - 200);
+  const maxY = Math.max(8, window.innerHeight - 240);
   contextItem.value = {
     item,
     x: Math.min(e.clientX, maxX),
@@ -111,18 +178,30 @@ function openContextMenu(e: MouseEvent, item: DesktopItem): void {
 
 function closeContextMenu(): void {
   contextItem.value = null;
+  moveSubmenuOpen.value = false;
 }
 
 function onBoxClick(): void {
   closeContextMenu();
-  emit('selectItem', null);
+  emit('selectItem', null, false);
+}
+
+function onItemClick(e: MouseEvent, item: DesktopItem): void {
+  closeContextMenu();
+  emit('selectItem', item.path, e.ctrlKey || e.metaKey);
 }
 </script>
 
 <template>
   <section
     class="icon-box"
-    :class="{ 'is-drag-over': isDragOver, 'is-collapsed': widget.collapsed }"
+    :class="{
+      'is-drag-over': isDragOver,
+      'is-collapsed': widget.collapsed || isRolledUp,
+      'is-curtain-hovered': widget.autoRollup && isHovered,
+    }"
+    @mouseenter="isHovered = true"
+    @mouseleave="isHovered = false; dragOverTargetPath = null"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
@@ -167,6 +246,15 @@ function onBoxClick(): void {
         </button>
         <button
           class="icon-btn"
+          :class="{ active: widget.autoRollup }"
+          type="button"
+          :title="widget.autoRollup ? '关闭自动卷帘' : '开启自动卷帘（移开自动收起，悬停展开）'"
+          @click.stop="emit('toggleAutoRollup', widget.id)"
+        >
+          ⇕
+        </button>
+        <button
+          class="icon-btn"
           type="button"
           :title="viewMode === 'grid' ? '切换列表视图' : '切换网格视图'"
           @click.stop="emit('toggleViewMode', widget.id)"
@@ -193,7 +281,7 @@ function onBoxClick(): void {
       </div>
     </header>
 
-    <div v-if="!widget.collapsed" class="box-body" :class="viewMode">
+    <div v-if="bodyVisible" class="box-body" :class="viewMode">
       <div v-if="items.length === 0" class="empty-hint">
         {{ widget.isInbox ? '未匹配规则的新图标会暂存在这里' : '拖拽图标到此处进行收纳' }}
       </div>
@@ -201,12 +289,17 @@ function onBoxClick(): void {
         v-for="item in items"
         :key="item.path"
         class="desktop-item"
-        :class="{ 'is-selected': selectedPath === item.path }"
+        :class="{
+          'is-selected': isSelected(item.path),
+          'is-reorder-target': dragOverTargetPath === item.path,
+        }"
         type="button"
         draggable="true"
-        :title="item.path"
+        :title="`${item.alias || item.name}\n${item.path}`"
         @dragstart="onDragStart($event, item)"
-        @click.stop="emit('selectItem', item.path); closeContextMenu()"
+        @dragover="onItemDragOver($event, item)"
+        @drop="onItemDrop($event, item)"
+        @click.stop="onItemClick($event, item)"
         @dblclick.stop="emit('launch', item.path, false)"
         @keydown.enter.prevent="emit('launch', item.path, false)"
         @contextmenu="openContextMenu($event, item)"
@@ -248,6 +341,24 @@ function onBoxClick(): void {
       >
         打开文件所在位置
       </button>
+      <button type="button" @click="emit('togglePin', contextItem.item.path); closeContextMenu()">
+        {{ isPinned(contextItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
+      </button>
+      <div class="submenu-wrap">
+        <button type="button" @click="moveSubmenuOpen = !moveSubmenuOpen">
+          移动到分类盒 ▸
+        </button>
+        <div v-if="moveSubmenuOpen && allBoxes" class="submenu-list">
+          <button
+            v-for="b in allBoxes.filter((x) => x.id !== widget.id)"
+            :key="b.id"
+            type="button"
+            @click="emit('moveItems', [contextItem.item.path], b.id); closeContextMenu()"
+          >
+            {{ b.label }}
+          </button>
+        </div>
+      </div>
       <button type="button" @click="emit('editAlias', contextItem.item); closeContextMenu()">
         设置显示别名
       </button>
@@ -269,7 +380,7 @@ function onBoxClick(): void {
     </div>
 
     <div
-      v-if="!widget.collapsed"
+      v-if="bodyVisible"
       class="resize-handle"
       title="拖拽调整分类盒大小"
       @mousedown.stop.prevent="emit('startResize', widget.id, $event)"
@@ -287,9 +398,19 @@ function onBoxClick(): void {
   backdrop-filter: blur(var(--sw-blur));
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius);
-  box-shadow: var(--sw-shadow);
+  box-shadow: var(--sw-shadow), var(--sw-highlight);
   overflow: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.icon-box.is-collapsed {
+  height: 44px;
+}
+
+.icon-box.is-curtain-hovered {
+  z-index: 35;
+  background: var(--sw-surface-elevated);
+  border-color: var(--sw-border-strong);
 }
 
 .icon-box.is-drag-over {
@@ -301,8 +422,9 @@ function onBoxClick(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid rgba(148, 179, 255, 0.12);
+  min-height: 42px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(180, 206, 255, 0.08);
   cursor: grab;
 }
 
@@ -334,6 +456,7 @@ function onBoxClick(): void {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -350,10 +473,10 @@ function onBoxClick(): void {
 }
 
 .box-count {
-  padding: 1px 6px;
+  padding: 1px 7px;
   font-size: 11px;
   border-radius: 999px;
-  background: rgba(148, 179, 255, 0.14);
+  background: rgba(180, 206, 255, 0.12);
   color: var(--sw-text-muted);
 }
 
@@ -388,9 +511,10 @@ function onBoxClick(): void {
   cursor: pointer;
 }
 
-.icon-btn:hover {
+.icon-btn:hover,
+.icon-btn.active {
   background: var(--sw-surface-hover);
-  color: var(--sw-text);
+  color: var(--sw-starlight);
 }
 
 .icon-btn.danger:hover {
@@ -399,7 +523,7 @@ function onBoxClick(): void {
 
 .box-body {
   flex: 1;
-  padding: 12px;
+  padding: 12px 14px;
   overflow-y: auto;
 }
 
@@ -449,13 +573,17 @@ function onBoxClick(): void {
 }
 
 .desktop-item:hover {
-  background: rgba(148, 179, 255, 0.12);
-  border-color: rgba(148, 179, 255, 0.24);
+  background: rgba(180, 206, 255, 0.12);
+  border-color: rgba(180, 206, 255, 0.22);
 }
 
 .desktop-item.is-selected {
-  background: rgba(122, 162, 255, 0.24);
-  border-color: rgba(148, 179, 255, 0.65);
+  background: rgba(138, 180, 255, 0.24);
+  border-color: rgba(180, 206, 255, 0.65);
+}
+
+.desktop-item.is-reorder-target {
+  border-left: 3px solid var(--sw-accent);
 }
 
 .new-badge {
@@ -475,7 +603,7 @@ function onBoxClick(): void {
   height: 48px;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
 }
 
 .box-body.list .native-icon {
@@ -506,7 +634,7 @@ function onBoxClick(): void {
   width: 100%;
   font-size: 12px;
   line-height: 1.3;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -522,7 +650,7 @@ function onBoxClick(): void {
 .context-menu {
   position: fixed;
   z-index: 90;
-  min-width: 172px;
+  min-width: 176px;
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -533,6 +661,7 @@ function onBoxClick(): void {
 }
 
 .context-menu button {
+  width: 100%;
   padding: 6px 10px;
   border: none;
   border-radius: 6px;
@@ -549,6 +678,20 @@ function onBoxClick(): void {
   color: var(--sw-danger);
 }
 
+.submenu-wrap {
+  position: relative;
+}
+
+.submenu-list {
+  margin: 2px 0 4px 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--sw-border);
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
 .resize-handle {
   position: absolute;
   right: 0;
@@ -559,15 +702,15 @@ function onBoxClick(): void {
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 5px;
+  padding: 6px;
 }
 
 .resize-handle::after {
   content: '';
   width: 8px;
   height: 8px;
-  border-right: 2px solid rgba(148, 179, 255, 0.42);
-  border-bottom: 2px solid rgba(148, 179, 255, 0.42);
+  border-right: 2px solid rgba(180, 206, 255, 0.4);
+  border-bottom: 2px solid rgba(180, 206, 255, 0.4);
   border-bottom-right-radius: 3px;
   transition: border-color 120ms ease;
 }

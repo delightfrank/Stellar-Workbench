@@ -4,11 +4,15 @@ import { extractSearchInitials } from '../src/core/search/pinyin.ts';
 import { filterDesktopItems } from '../src/core/search/fuzzySearch.ts';
 import {
   applyAutoRouteToInbox,
+  computeDockItems,
   deleteWidgetSafely,
   matchAutoRouteRule,
   mergeDesktopAndExternal,
+  moveItemsToBox,
   reconcileWorkspaceState,
+  reorderItemInBox,
 } from '../src/core/workspace/reconciler.ts';
+import { cleanDisplayName } from '../src/core/workspace/nameCleaner.ts';
 import {
   clampWidgetBounds,
   moveWidgetToCell,
@@ -278,4 +282,27 @@ test('reconciler works safely on Vue-style Proxy objects and multi-keyword OR ru
 
   const deleted = deleteWidgetSafely(wrapDeepProxy(organized.data), 'ws-main', 'box-apps');
   assert.equal(deleted.workspaces[0].widgets.length, 2);
+});
+
+test('cleanDisplayName, moveItemsToBox, reorderItemInBox, and computeDockItems work cleanly', () => {
+  assert.equal(cleanDisplayName('Plain Craft Launcher 2.exe - 快捷方式.lnk'), 'Plain Craft Launcher 2');
+  assert.equal(cleanDisplayName('AutoCAD 2020 - 简体中文 (Simplified Chinese).lnk'), 'AutoCAD 2020');
+
+  const ws = wrapDeepProxy(makeWorkspaces());
+  const moved = moveItemsToBox(ws, ['a.lnk', 'b.lnk', 'c.lnk'], 'box-apps');
+  assert.deepEqual(moved.workspaces[0].widgets[1].itemPaths, ['a.lnk', 'b.lnk', 'c.lnk']);
+
+  const reordered = reorderItemInBox(moved, 'box-apps', 'c.lnk', 'a.lnk');
+  assert.deepEqual(reordered.workspaces[0].widgets[1].itemPaths, ['c.lnk', 'a.lnk', 'b.lnk']);
+
+  const items = [
+    makeItem({ path: 'p1', name: 'App1' }),
+    makeItem({ path: 'p2', name: 'Steam' }),
+    makeItem({ path: 'p3', name: '微信' }),
+  ];
+  const dock = computeDockItems(items, ['p1'], { p2: 5 }, 3);
+  assert.deepEqual(
+    dock.map((i) => i.path),
+    ['p1', 'p2', 'p3'],
+  );
 });

@@ -2,31 +2,38 @@
 import { computed, onUnmounted, ref } from 'vue';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 import WidgetErrorBoundary from '@/core/plugin-host/WidgetErrorBoundary.vue';
-import IconBoxWidget from '@/widgets/icon-box/IconBoxWidget.vue';
+import IconBoxWidget, { type BoxTargetOption } from '@/widgets/icon-box/IconBoxWidget.vue';
 import { clampWidgetBounds } from './layoutMath';
 
 const props = defineProps<{
   widgets: GridWidgetPlacement[];
   itemsByWidget: Record<string, DesktopItem[]>;
   newPaths?: Set<string>;
-  selectedPath?: string | null;
+  selectedPaths?: Set<string>;
+  pinnedPaths?: string[];
+  allBoxes?: BoxTargetOption[];
+  searchActive?: boolean;
 }>();
 
 const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
-  selectItem: [path: string | null];
+  selectItem: [path: string | null, multi: boolean];
   toggleCollapse: [widgetId: string];
+  toggleAutoRollup: [widgetId: string];
   toggleViewMode: [widgetId: string];
-  moveItem: [itemPath: string, targetWidgetId: string];
+  moveItems: [itemPaths: string[], targetWidgetId: string];
+  reorderItem: [widgetId: string, draggedPath: string, targetPath: string];
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
   smartOrganize: [];
   editAlias: [item: DesktopItem];
+  togglePin: [path: string];
   returnToInbox: [itemPath: string];
   removeExternal: [itemPath: string];
   moveWidget: [widgetId: string, col: number, row: number];
   resizeWidget: [widgetId: string, w: number, h: number];
+  dblclickEmpty: [];
 }>();
 
 const canvasRef = ref<HTMLElement | null>(null);
@@ -44,6 +51,14 @@ const dragState = ref<{
   previewW: number;
   previewH: number;
 } | null>(null);
+
+const visibleWidgets = computed(() =>
+  props.widgets.filter((w) => {
+    if (!w.isInbox) return true;
+    const count = props.itemsByWidget[w.id]?.length ?? 0;
+    return count > 0 || Boolean(props.searchActive);
+  }),
+);
 
 const ghostStyle = computed(() => {
   if (!dragState.value) return null;
@@ -67,7 +82,7 @@ function stepSizes(): { colStep: number; rowStep: number } {
   const innerWidth = Math.max(240, width - 36);
   return {
     colStep: innerWidth / 12,
-    rowStep: 72, // 58px row + 14px gap
+    rowStep: 72,
   };
 }
 
@@ -152,10 +167,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="canvasRef" class="grid-canvas">
+  <div ref="canvasRef" class="grid-canvas" @dblclick.self="emit('dblclickEmpty')">
     <div v-if="ghostStyle" class="grid-ghost" :style="ghostStyle" />
     <div
-      v-for="widget in widgets"
+      v-for="widget in visibleWidgets"
       :key="widget.id"
       class="grid-cell"
       :style="cellStyle(widget)"
@@ -166,17 +181,22 @@ onUnmounted(() => {
           :widget="widget"
           :items="itemsByWidget[widget.id] ?? []"
           :new-paths="newPaths"
-          :selected-path="selectedPath"
+          :selected-paths="selectedPaths"
+          :pinned-paths="pinnedPaths"
+          :all-boxes="allBoxes"
           @launch="(p, admin) => emit('launch', p, admin)"
           @reveal="(p) => emit('reveal', p)"
-          @select-item="(p) => emit('selectItem', p)"
+          @select-item="(p, multi) => emit('selectItem', p, multi)"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @toggle-auto-rollup="(id) => emit('toggleAutoRollup', id)"
           @toggle-view-mode="(id) => emit('toggleViewMode', id)"
-          @move-item="(itemPath, targetId) => emit('moveItem', itemPath, targetId)"
+          @move-items="(paths, targetId) => emit('moveItems', paths, targetId)"
+          @reorder-item="(wId, dragged, target) => emit('reorderItem', wId, dragged, target)"
           @rename-box="(id, title) => emit('renameBox', id, title)"
           @delete-box="(id) => emit('deleteBox', id)"
           @smart-organize="emit('smartOrganize')"
           @edit-alias="(item) => emit('editAlias', item)"
+          @toggle-pin="(p) => emit('togglePin', p)"
           @return-to-inbox="(p) => emit('returnToInbox', p)"
           @remove-external="(p) => emit('removeExternal', p)"
           @start-move="(id, ev) => beginDrag('move', id, ev)"
@@ -192,11 +212,11 @@ onUnmounted(() => {
   position: relative;
   flex: 1;
   min-height: 0;
-  padding: 20px 18px 18px;
+  padding: 16px 22px 22px;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   grid-auto-rows: 58px;
-  gap: 14px;
+  gap: 16px;
   overflow-y: auto;
 }
 
@@ -204,7 +224,7 @@ onUnmounted(() => {
   z-index: 20;
   border-radius: var(--sw-radius);
   border: 2px dashed var(--sw-accent);
-  background: rgba(122, 162, 255, 0.14);
+  background: rgba(138, 180, 255, 0.14);
   pointer-events: none;
 }
 
