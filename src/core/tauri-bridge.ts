@@ -339,10 +339,24 @@ export const tauriBridge = {
     }
   },
 
-  async onElevationChanged(cb: (elevated: boolean) => void): Promise<() => void> {
+  async onElevationChanged(
+    cb: (payload: { elevated: boolean; openPalette: boolean }) => void,
+  ): Promise<() => void> {
     if (isTauriRuntime()) {
       const { listen } = await import('@tauri-apps/api/event');
-      return listen<boolean>('stellar://elevation-changed', (ev) => cb(Boolean(ev.payload)));
+      return listen<boolean | { elevated: boolean; openPalette: boolean }>(
+        'stellar://elevation-changed',
+        (ev) => {
+          if (typeof ev.payload === 'boolean') {
+            cb({ elevated: ev.payload, openPalette: false });
+          } else {
+            cb({
+              elevated: Boolean(ev.payload?.elevated),
+              openPalette: Boolean(ev.payload?.openPalette),
+            });
+          }
+        },
+      );
     }
     return () => {};
   },

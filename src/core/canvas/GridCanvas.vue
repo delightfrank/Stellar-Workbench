@@ -43,6 +43,7 @@ const emit = defineEmits<{
 
 const canvasRef = ref<HTMLElement | null>(null);
 const dragState = ref<{
+  active: boolean;
   mode: 'move' | 'resize';
   widgetId: string;
   startX: number;
@@ -66,7 +67,7 @@ const visibleWidgets = computed(() =>
 );
 
 const ghostStyle = computed(() => {
-  if (!dragState.value) return null;
+  if (!dragState.value || !dragState.value.active) return null;
   const d = dragState.value;
   return {
     gridColumn: `${d.previewCol} / span ${d.previewW}`,
@@ -96,6 +97,7 @@ function beginDrag(mode: 'move' | 'resize', widgetId: string, event: MouseEvent)
   if (!widget) return;
 
   dragState.value = {
+    active: false,
     mode,
     widgetId,
     startX: event.clientX,
@@ -117,6 +119,12 @@ function beginDrag(mode: 'move' | 'resize', widgetId: string, event: MouseEvent)
 function onMouseMove(e: MouseEvent): void {
   if (!dragState.value) return;
   const d = dragState.value;
+  if (!d.active) {
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) <= 6) {
+      return;
+    }
+    d.active = true;
+  }
   const { colStep, rowStep } = stepSizes();
   const deltaCols = Math.round((e.clientX - d.startX) / colStep);
   const deltaRows = Math.round((e.clientY - d.startY) / rowStep);
@@ -158,6 +166,7 @@ function onMouseUp(): void {
   const d = dragState.value;
   dragState.value = null;
 
+  if (!d.active) return;
   if (d.mode === 'move' && (d.previewCol !== d.origCol || d.previewRow !== d.origRow)) {
     emit('moveWidget', d.widgetId, d.previewCol, d.previewRow);
   } else if (d.mode === 'resize' && (d.previewW !== d.origW || d.previewH !== d.origH)) {

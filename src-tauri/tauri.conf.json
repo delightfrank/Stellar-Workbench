@@ -21,20 +21,23 @@
         "decorations": false,
         "skipTaskbar": true,
         "dragDropEnabled": false,
+        "shadow": false,
         "center": true
       },
       {
         "label": "floating-ball",
         "title": "Stellar Orb",
         "url": "floating-ball.html",
-        "width": 64,
-        "height": 64,
+        "width": 68,
+        "height": 68,
         "x": 24,
         "y": 320,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
+        "dragDropEnabled": false,
+        "shadow": false,
         "resizable": false
       }
     ],

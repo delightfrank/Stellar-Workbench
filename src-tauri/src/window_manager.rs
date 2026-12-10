@@ -56,6 +56,13 @@ pub fn fit_main_to_work_area(win: &WebviewWindow) {
     }
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ElevationPayload {
+    elevated: bool,
+    open_palette: bool,
+}
+
 pub fn apply_initial_window_state(app: &AppHandle, mode: &str, floating_ball_enabled: bool) {
     if let Some(main_win) = app.get_webview_window("main") {
         if mode == "background-hidden" {
@@ -70,6 +77,12 @@ pub fn apply_initial_window_state(app: &AppHandle, mode: &str, floating_ball_ena
     }
 
     if let Some(orb_win) = app.get_webview_window("floating-ball") {
+        if let Some(m) = orb_win.primary_monitor().ok().flatten() {
+            let area = m.work_area();
+            let x = area.position.x + area.size.width as i32 - 92;
+            let y = area.position.y + (area.size.height as i32) / 2 - 34;
+            let _ = orb_win.set_position(PhysicalPosition::new(x, y));
+        }
         if floating_ball_enabled {
             let _ = orb_win.show();
         } else {
@@ -89,16 +102,16 @@ pub fn apply_global_hotkey(app: &AppHandle, enabled: bool, hotkey: &str) -> Resu
     gs.on_shortcut(hotkey, |app, _shortcut, event| {
         if event.state == ShortcutState::Pressed {
             let state = app.state::<WorkbenchRuntimeState>();
-            let _ = toggle_workbench(app.clone(), state);
+            let _ = toggle_workbench_inner(app, &state, true);
         }
     })
     .map_err(|e| format!("Failed to register global shortcut '{hotkey}': {e}"))
 }
 
-#[tauri::command]
-pub fn toggle_workbench(
-    app: AppHandle,
-    state: State<'_, WorkbenchRuntimeState>,
+fn toggle_workbench_inner(
+    app: &AppHandle,
+    state: &WorkbenchRuntimeState,
+    open_palette: bool,
 ) -> Result<bool, String> {
     let win = app
         .get_webview_window("main")
@@ -115,14 +128,26 @@ pub fn toggle_workbench(
         if visible {
             let _ = win.set_always_on_top(false);
             win.hide().map_err(|e| e.to_string())?;
-            let _ = app.emit("stellar://elevation-changed", false);
+            let _ = app.emit(
+                "stellar://elevation-changed",
+                ElevationPayload {
+                    elevated: false,
+                    open_palette: false,
+                },
+            );
             return Ok(false);
         } else {
             fit_main_to_work_area(&win);
             win.show().map_err(|e| e.to_string())?;
             let _ = win.set_always_on_top(true);
             let _ = win.set_focus();
-            let _ = app.emit("stellar://elevation-changed", true);
+            let _ = app.emit(
+                "stellar://elevation-changed",
+                ElevationPayload {
+                    elevated: true,
+                    open_palette,
+                },
+            );
             return Ok(true);
         }
     }
@@ -137,8 +162,22 @@ pub fn toggle_workbench(
     } else {
         send_window_to_bottom(&win);
     }
-    let _ = app.emit("stellar://elevation-changed", *elevated);
+    let _ = app.emit(
+        "stellar://elevation-changed",
+        ElevationPayload {
+            elevated: *elevated,
+            open_palette: *elevated && open_palette,
+        },
+    );
     Ok(*elevated)
+}
+
+#[tauri::command]
+pub fn toggle_workbench(
+    app: AppHandle,
+    state: State<'_, WorkbenchRuntimeState>,
+) -> Result<bool, String> {
+    toggle_workbench_inner(&app, &state, false)
 }
 
 #[tauri::command]
@@ -166,7 +205,13 @@ pub fn drop_workbench(
     } else {
         send_window_to_bottom(&win);
     }
-    let _ = app.emit("stellar://elevation-changed", false);
+    let _ = app.emit(
+        "stellar://elevation-changed",
+        ElevationPayload {
+            elevated: false,
+            open_palette: false,
+        },
+    );
     Ok(())
 }
 
@@ -192,7 +237,13 @@ pub fn set_workbench_mode(
             let _ = win.show();
             send_window_to_bottom(&win);
         }
-        let _ = app.emit("stellar://elevation-changed", false);
+        let _ = app.emit(
+            "stellar://elevation-changed",
+            ElevationPayload {
+                elevated: false,
+                open_palette: false,
+            },
+        );
     }
     Ok(())
 }

@@ -1,18 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { isTauriRuntime, tauriBridge } from '@/core/tauri-bridge';
 
 const menuOpen = ref(false);
-const hovered = ref(false);
-const dockedSide = ref<'left' | 'right'>('left');
 const currentMode = ref<'desktop-pinned' | 'background-hidden'>('desktop-pinned');
-
 let lastDragEndTime = 0;
-
-const orbShiftClass = computed(() => {
-  if (hovered.value || menuOpen.value) return 'is-revealed';
-  return dockedSide.value === 'right' ? 'dock-right-hidden' : 'dock-left-hidden';
-});
 
 function onPointerDown(e: MouseEvent): void {
   if (e.button !== 0 || !isTauriRuntime()) return;
@@ -32,7 +24,6 @@ function onPointerDown(e: MouseEvent): void {
       lastDragEndTime = Date.now();
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
       await getCurrentWindow().startDragging();
-      dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
       lastDragEndTime = Date.now();
     }
   };
@@ -43,7 +34,7 @@ function onPointerDown(e: MouseEvent): void {
 }
 
 async function onOrbClick(): Promise<void> {
-  if (Date.now() - lastDragEndTime < 180) {
+  if (Date.now() - lastDragEndTime < 200) {
     return;
   }
   if (menuOpen.value) {
@@ -73,26 +64,17 @@ function onContextMenu(e: MouseEvent): void {
 }
 
 onMounted(async () => {
-  if (isTauriRuntime()) {
-    dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
-  }
   const cfg = await tauriBridge.loadConfig();
   currentMode.value = cfg.mode;
 });
 </script>
 
 <template>
-  <div
-    class="orb-stage"
-    @mouseenter="hovered = true"
-    @mouseleave="hovered = false"
-    @contextmenu="onContextMenu"
-  >
+  <div class="orb-stage" @contextmenu="onContextMenu">
     <button
       class="stellar-orb"
-      :class="orbShiftClass"
       type="button"
-      title="左键唤出/收起 · 拖拽贴边吸附 · 右键菜单"
+      title="左键唤出/收起 · 按住自由拖动 · 右键快捷菜单"
       @mousedown="onPointerDown"
       @click="onOrbClick"
     >
@@ -116,8 +98,8 @@ onMounted(async () => {
 
 <style scoped>
 .orb-stage {
-  width: 64px;
-  height: 64px;
+  width: 68px;
+  height: 68px;
   display: grid;
   place-items: center;
   background: transparent;
@@ -125,39 +107,42 @@ onMounted(async () => {
 }
 
 .stellar-orb {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  border: 1px solid rgba(164, 194, 255, 0.52);
-  background: radial-gradient(circle at 32% 30%, rgba(62, 92, 178, 0.94), rgba(14, 19, 38, 0.94));
-  box-shadow: 0 6px 18px rgba(6, 10, 24, 0.55);
-  color: #eef4ff;
+  border: 1.5px solid rgba(176, 204, 255, 0.58);
+  background: radial-gradient(
+    circle at 32% 28%,
+    rgba(96, 134, 232, 0.94),
+    rgba(20, 28, 56, 0.94) 68%,
+    rgba(10, 14, 30, 0.96)
+  );
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.35),
+    0 4px 14px rgba(10, 18, 42, 0.55);
+  color: #f3f7ff;
   cursor: pointer;
   display: grid;
   place-items: center;
-  opacity: 0.78;
-  transition: opacity 150ms ease, transform 150ms ease;
+  opacity: 0.88;
+  transition: opacity 150ms ease, transform 150ms ease, border-color 150ms ease;
 }
 
-.stellar-orb.dock-left-hidden {
-  opacity: 0.72;
-  transform: translateX(-10px);
-}
-
-.stellar-orb.dock-right-hidden {
-  opacity: 0.72;
-  transform: translateX(10px);
-}
-
-.stellar-orb.is-revealed,
 .stellar-orb:hover {
   opacity: 1;
-  transform: translateX(0) scale(1.04);
+  transform: scale(1.06);
+  border-color: rgba(210, 228, 255, 0.85);
+}
+
+.stellar-orb:active {
+  transform: scale(0.96);
 }
 
 .orb-star {
-  font-size: 18px;
+  font-size: 19px;
+  line-height: 1;
   pointer-events: none;
+  text-shadow: 0 0 8px rgba(178, 208, 255, 0.75);
 }
 
 .orb-menu {

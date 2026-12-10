@@ -40,6 +40,11 @@ export interface PointerDragCallbacks {
 
 let dwellTimer: ReturnType<typeof setTimeout> | null = null;
 let lastDwellWorkspace: string | null = null;
+let lastPointerDragEndMs = 0;
+
+export function wasRecentlyDragged(): boolean {
+  return Date.now() - lastPointerDragEndMs < 160;
+}
 
 function clearDwell(): void {
   if (dwellTimer) {
@@ -135,6 +140,7 @@ export function beginItemPointerDrag(
 
   const onUp = () => {
     if (started) {
+      lastPointerDragEndMs = Date.now();
       if (pointerDragState.hoveredDock) {
         callbacks.onPinDock(pointerDragState.paths);
       } else if (

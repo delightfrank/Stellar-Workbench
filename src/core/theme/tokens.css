@@ -1,21 +1,22 @@
 :root {
-  /* Starlight Mist: airy translucent frosted glass */
-  --sw-surface: rgba(15, 22, 42, 0.42);
-  --sw-surface-elevated: rgba(18, 26, 50, 0.78);
-  --sw-surface-hover: rgba(48, 66, 118, 0.42);
-  --sw-border: rgba(180, 206, 255, 0.16);
-  --sw-border-strong: rgba(180, 206, 255, 0.38);
-  --sw-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* Starlight Mist: gallery-grade airy frosted glass */
+  --sw-surface: rgba(14, 20, 40, 0.48);
+  --sw-surface-elevated: rgba(18, 26, 52, 0.82);
+  --sw-surface-hover: rgba(54, 74, 132, 0.44);
+  --sw-border: rgba(188, 214, 255, 0.18);
+  --sw-border-strong: rgba(188, 214, 255, 0.42);
+  --sw-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --sw-accent: #8ab4ff;
-  --sw-accent-soft: rgba(138, 180, 255, 0.18);
+  --sw-accent-soft: rgba(138, 180, 255, 0.2);
+  --sw-glow: 0 0 16px rgba(138, 180, 255, 0.22);
   --sw-starlight: #eef4ff;
-  --sw-text: #f3f7ff;
-  --sw-text-muted: rgba(218, 230, 255, 0.68);
+  --sw-text: #f5f8ff;
+  --sw-text-muted: rgba(218, 230, 255, 0.7);
   --sw-danger: #ff8594;
 
   --sw-blur: 18px;
   --sw-radius: 18px;
   --sw-radius-sm: 10px;
-  --sw-shadow: 0 10px 28px rgba(4, 7, 18, 0.34);
-  --sw-font: 'Segoe UI', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  --sw-shadow: 0 10px 28px rgba(4, 7, 18, 0.36);
+  --sw-font: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
 }

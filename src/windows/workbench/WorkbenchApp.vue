@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
 import { moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
-import { filterDesktopItems } from '@/core/search/fuzzySearch';
 import { tauriBridge } from '@/core/tauri-bridge';
 import {
   applyAutoRouteToInbox,
@@ -31,8 +30,6 @@ import type {
   WorkspacesData,
 } from '@/core/plugin-host/types';
 
-const searchQuery = ref('');
-const searchInputRef = ref<HTMLInputElement | null>(null);
 const paletteOpen = ref(false);
 const settingsOpen = ref(false);
 const addMenuOpen = ref(false);
@@ -103,8 +100,7 @@ const topbarVisible = computed(
       pointerDragState.active ||
       isElevated.value ||
       settingsOpen.value ||
-      addMenuOpen.value ||
-      searchQuery.value.trim().length > 0),
+      addMenuOpen.value),
 );
 
 function showToast(msg: string): void {
@@ -183,15 +179,12 @@ const itemsByWidget = computed<Record<string, DesktopItem[]>>(() => {
     }
   }
 
-  const query = searchQuery.value.trim();
   for (const widget of activeWorkspace.value.widgets) {
-    const rawList = widget.isInbox
+    map[widget.id] = widget.isInbox
       ? mergedItems.value.filter((item) => !assignedPaths.has(item.path))
       : widget.itemPaths
           .map((p) => itemLookup.get(p))
           .filter((v): v is DesktopItem => Boolean(v));
-
-    map[widget.id] = query ? filterDesktopItems(rawList, query) : rawList;
   }
   return map;
 });
@@ -811,18 +804,6 @@ async function deleteAutoRouteRule(ruleId: string): Promise<void> {
   await updateConfig();
 }
 
-function launchTopSearchResult(): void {
-  const q = searchQuery.value.trim();
-  if (!q || !activeWorkspace.value) return;
-  for (const w of activeWorkspace.value.widgets) {
-    const matches = itemsByWidget.value[w.id];
-    if (matches && matches.length > 0) {
-      void handleLaunch(matches[0].path, false);
-      return;
-    }
-  }
-}
-
 function toggleZenMode(): void {
   zenMode.value = !zenMode.value;
   if (zenMode.value) {
@@ -858,8 +839,6 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       wsContextMenu.value = null;
     } else if (addMenuOpen.value) {
       addMenuOpen.value = false;
-    } else if (searchQuery.value) {
-      searchQuery.value = '';
     } else if (settingsOpen.value) {
       settingsOpen.value = false;
     } else if (zenMode.value) {
@@ -890,11 +869,13 @@ onMounted(async () => {
     unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
       void refreshDesktopItems();
     });
-    unlistenElevationChanged = await tauriBridge.onElevationChanged((elevated) => {
+    unlistenElevationChanged = await tauriBridge.onElevationChanged(({ elevated, openPalette }) => {
       isElevated.value = elevated;
       if (elevated) {
         zenMode.value = false;
-        paletteOpen.value = true;
+        if (openPalette) {
+          paletteOpen.value = true;
+        }
       } else {
         paletteOpen.value = false;
       }
@@ -971,21 +952,15 @@ onUnmounted(() => {
         </nav>
 
         <div class="search-wrap">
-          <input
-            ref="searchInputRef"
-            v-model="searchQuery"
-            class="search-input"
-            type="text"
-            placeholder="过滤当前页 · 按 Ctrl+K 唤出全局文件搜索"
-            @keydown.enter="launchTopSearchResult"
-          />
           <button
-            class="palette-trigger-btn"
+            class="unified-search-btn"
             type="button"
-            title="打开全局软件与文件极速指挥台 (Ctrl+K)"
+            title="打开全局软件与文件极速指挥台 (Ctrl+K / Alt+Space)"
             @click="paletteOpen = true"
           >
-            ⌘K
+            <span class="brand-star">✦</span>
+            <span class="search-placeholder">搜索软件、拼音首字母、文档或文件夹…</span>
+            <kbd class="search-kbd">Ctrl K</kbd>
           </button>
         </div>
 
@@ -1005,6 +980,14 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <button
+            class="icon-pill-btn"
+            type="button"
+            title="纯净观壁纸模式（也可双击空白处）"
+            @click="toggleZenMode"
+          >
+            👁
+          </button>
           <button
             class="icon-pill-btn"
             :class="{ active: topbarPinned }"
@@ -1027,49 +1010,54 @@ onUnmounted(() => {
     </div>
 
     <!-- Workspace Tab Right-Click Menu -->
-    <div
-      v-if="wsContextMenu"
-      class="ws-context-menu"
-      :style="{ left: `${wsContextMenu.x}px`, top: `${wsContextMenu.y}px` }"
-      @click.stop
-    >
-      <button type="button" @click="startRenameWorkspace(wsContextMenu.id, wsContextMenu.name)">
-        重命名星域
-      </button>
-      <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, -1)">
-        向左移动
-      </button>
-      <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, 1)">
-        向右移动
-      </button>
-      <button
-        v-if="wsContextMenu.id !== 'ws-home'"
-        class="danger-item"
-        type="button"
-        @click="requestDeleteWorkspace(wsContextMenu.id, wsContextMenu.name)"
+    <Teleport to="body">
+      <div
+        v-if="wsContextMenu"
+        class="ws-context-menu"
+        :style="{ left: `${wsContextMenu.x}px`, top: `${wsContextMenu.y}px` }"
+        @mousedown.stop
+        @click.stop
       >
-        删除星域…
-      </button>
-    </div>
+        <button type="button" @click="startRenameWorkspace(wsContextMenu.id, wsContextMenu.name)">
+          重命名星域
+        </button>
+        <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, -1)">
+          向左移动
+        </button>
+        <button type="button" @click="handleMoveWorkspace(wsContextMenu.id, 1)">
+          向右移动
+        </button>
+        <button
+          v-if="wsContextMenu.id !== 'ws-home'"
+          class="danger-item"
+          type="button"
+          @click="requestDeleteWorkspace(wsContextMenu.id, wsContextMenu.name)"
+        >
+          删除星域…
+        </button>
+      </div>
+    </Teleport>
 
     <!-- Floating Pointer Drag Ghost -->
-    <div
-      v-if="pointerDragState.active"
-      class="pointer-drag-ghost"
-      :style="{ left: `${pointerDragState.x + 14}px`, top: `${pointerDragState.y + 14}px` }"
-    >
-      <img
-        v-if="pointerDragState.primaryIconUrl"
-        class="ghost-icon"
-        :src="pointerDragState.primaryIconUrl"
-        alt=""
-      />
-      <span v-else class="ghost-fallback">{{ pointerDragState.isDir ? '📁' : '✦' }}</span>
-      <span class="ghost-name">{{ pointerDragState.primaryName }}</span>
-      <span v-if="pointerDragState.paths.length > 1" class="ghost-count">
-        ×{{ pointerDragState.paths.length }}
-      </span>
-    </div>
+    <Teleport to="body">
+      <div
+        v-if="pointerDragState.active"
+        class="pointer-drag-ghost"
+        :style="{ left: `${pointerDragState.x + 14}px`, top: `${pointerDragState.y + 14}px` }"
+      >
+        <img
+          v-if="pointerDragState.primaryIconUrl"
+          class="ghost-icon"
+          :src="pointerDragState.primaryIconUrl"
+          alt=""
+        />
+        <span v-else class="ghost-fallback">{{ pointerDragState.isDir ? '📁' : '✦' }}</span>
+        <span class="ghost-name">{{ pointerDragState.primaryName }}</span>
+        <span v-if="pointerDragState.paths.length > 1" class="ghost-count">
+          ×{{ pointerDragState.paths.length }}
+        </span>
+      </div>
+    </Teleport>
 
     <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
     <div v-if="zenMode" class="zen-hint" @dblclick="toggleZenMode">
@@ -1095,7 +1083,7 @@ onUnmounted(() => {
       :selected-paths="selectedPaths"
       :pinned-paths="pinnedPaths"
       :all-boxes="allCategoryBoxes"
-      :search-active="searchQuery.trim().length > 0"
+      :search-active="false"
       @select-item="handleSelectItem"
       @launch="handleLaunch"
       @reveal="handleReveal"
@@ -1451,40 +1439,48 @@ onUnmounted(() => {
 
 .search-wrap {
   flex: 1;
-  max-width: 460px;
+  max-width: 440px;
   margin: 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
-.search-input {
-  flex: 1;
-  padding: 6px 14px;
+.unified-search-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
   background: var(--sw-surface);
   backdrop-filter: blur(var(--sw-blur));
-  outline: none;
+  box-shadow: var(--sw-highlight);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.search-input:focus {
-  border-color: var(--sw-accent);
+.unified-search-btn:hover {
+  border-color: var(--sw-border-strong);
+  background: var(--sw-surface-elevated);
 }
 
-.palette-trigger-btn {
-  padding: 5px 10px;
-  font-size: 11px;
+.search-placeholder {
+  flex: 1;
+  text-align: left;
+  font-size: 12px;
+  color: var(--sw-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-kbd {
+  padding: 1px 7px;
+  font-size: 10px;
+  font-family: inherit;
   border-radius: 999px;
   border: 1px solid var(--sw-border);
-  background: var(--sw-surface);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--sw-text-muted);
-  cursor: pointer;
-}
-
-.palette-trigger-btn:hover {
-  color: var(--sw-starlight);
-  border-color: var(--sw-border-strong);
 }
 
 .top-actions {

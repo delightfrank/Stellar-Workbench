@@ -37,9 +37,25 @@ function isPinned(path: string): boolean {
   return props.pinnedPaths.includes(path);
 }
 
+function onWindowMouseDown(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('.stellar-dock-menu')) {
+    closeCtx();
+  }
+}
+
 function openCtx(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
-  ctxItem.value = { item, x: e.clientX, y: e.clientY };
+  e.stopPropagation();
+  const maxX = Math.max(8, window.innerWidth - 170);
+  const maxY = Math.max(8, window.innerHeight - 130);
+  ctxItem.value = { item, x: Math.min(e.clientX, maxX), y: Math.min(e.clientY, maxY) };
+  window.addEventListener('mousedown', onWindowMouseDown);
+}
+
+function closeCtx(): void {
+  ctxItem.value = null;
+  window.removeEventListener('mousedown', onWindowMouseDown);
 }
 
 onMounted(() => {
@@ -50,6 +66,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (timer) clearInterval(timer);
+  window.removeEventListener('mousedown', onWindowMouseDown);
 });
 </script>
 
@@ -88,22 +105,25 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div
-      v-if="ctxItem"
-      class="dock-menu"
-      :style="{ left: `${ctxItem.x}px`, top: `${ctxItem.y}px` }"
-      @click.stop
-    >
-      <button type="button" @click="emit('launch', ctxItem.item.path, false); ctxItem = null">
-        打开
-      </button>
-      <button type="button" @click="emit('togglePin', ctxItem.item.path); ctxItem = null">
-        {{ isPinned(ctxItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
-      </button>
-      <button type="button" @click="emit('reveal', ctxItem.item.path); ctxItem = null">
-        打开文件所在位置
-      </button>
-    </div>
+    <Teleport to="body">
+      <div
+        v-if="ctxItem"
+        class="stellar-dock-menu"
+        :style="{ left: `${ctxItem.x}px`, top: `${ctxItem.y}px` }"
+        @mousedown.stop
+        @click.stop
+      >
+        <button type="button" @click="emit('launch', ctxItem.item.path, false); closeCtx()">
+          打开
+        </button>
+        <button type="button" @click="emit('togglePin', ctxItem.item.path); closeCtx()">
+          {{ isPinned(ctxItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
+        </button>
+        <button type="button" @click="emit('reveal', ctxItem.item.path); closeCtx()">
+          打开文件所在位置
+        </button>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -214,30 +234,33 @@ onUnmounted(() => {
   background: var(--sw-accent);
 }
 
-.dock-menu {
-  pointer-events: auto;
+.stellar-dock-menu {
   position: fixed;
-  z-index: 95;
-  min-width: 150px;
-  padding: 4px;
+  z-index: 220;
+  min-width: 160px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
-  background: var(--sw-surface-elevated);
+  background: rgba(16, 23, 46, 0.94);
+  backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-sm);
-  box-shadow: var(--sw-shadow);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  color: var(--sw-text);
+  font-size: 12.5px;
 }
 
-.dock-menu button {
-  padding: 6px 10px;
+.stellar-dock-menu button {
+  padding: 7px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
+  color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.dock-menu button:hover {
+.stellar-dock-menu button:hover {
   background: var(--sw-accent-soft);
 }
 </style>

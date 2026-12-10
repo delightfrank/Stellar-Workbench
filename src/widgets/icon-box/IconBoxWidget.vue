@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { beginItemPointerDrag, pointerDragState } from '@/core/canvas/usePointerItemDrag';
+import { computed, onUnmounted, ref } from 'vue';
+import {
+  beginItemPointerDrag,
+  pointerDragState,
+  wasRecentlyDragged,
+} from '@/core/canvas/usePointerItemDrag';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
 export interface BoxTargetOption {
@@ -119,23 +123,37 @@ function onItemMouseDown(e: MouseEvent, item: DesktopItem): void {
   });
 }
 
+function onWindowMouseDown(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('.stellar-context-menu')) {
+    closeContextMenu();
+  }
+}
+
 function openContextMenu(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
+  e.stopPropagation();
   emit('selectItem', item.path, false);
   moveSubmenuOpen.value = false;
-  const maxX = Math.max(8, window.innerWidth - 208);
-  const maxY = Math.max(8, window.innerHeight - 280);
+  const maxX = Math.max(8, window.innerWidth - 216);
+  const maxY = Math.max(8, window.innerHeight - 310);
   contextItem.value = {
     item,
     x: Math.min(e.clientX, maxX),
     y: Math.min(e.clientY, maxY),
   };
+  window.addEventListener('mousedown', onWindowMouseDown);
 }
 
 function closeContextMenu(): void {
   contextItem.value = null;
   moveSubmenuOpen.value = false;
+  window.removeEventListener('mousedown', onWindowMouseDown);
 }
+
+onUnmounted(() => {
+  window.removeEventListener('mousedown', onWindowMouseDown);
+});
 
 function onBoxClick(): void {
   closeContextMenu();
@@ -143,6 +161,7 @@ function onBoxClick(): void {
 }
 
 function onItemClick(e: MouseEvent, item: DesktopItem): void {
+  if (wasRecentlyDragged()) return;
   closeContextMenu();
   emit('selectItem', item.path, e.ctrlKey || e.metaKey);
 }
@@ -274,84 +293,87 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       </button>
     </div>
 
-    <div
-      v-if="contextItem"
-      class="context-menu"
-      :style="{ left: `${contextItem.x}px`, top: `${contextItem.y}px` }"
-      @click.stop
-    >
-      <button type="button" @click="emit('launch', contextItem.item.path, false); closeContextMenu()">
-        打开
-      </button>
-      <button
-        v-if="!isHttpUrl(contextItem.item.path)"
-        type="button"
-        @click="emit('launch', contextItem.item.path, true); closeContextMenu()"
+    <Teleport to="body">
+      <div
+        v-if="contextItem"
+        class="stellar-context-menu"
+        :style="{ left: `${contextItem.x}px`, top: `${contextItem.y}px` }"
+        @mousedown.stop
+        @click.stop
       >
-        以管理员身份运行
-      </button>
-      <button
-        v-if="!isHttpUrl(contextItem.item.path)"
-        type="button"
-        @click="emit('reveal', contextItem.item.path); closeContextMenu()"
-      >
-        打开文件所在位置
-      </button>
-      <button type="button" @click="emit('togglePin', contextItem.item.path); closeContextMenu()">
-        {{ isPinned(contextItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
-      </button>
-      <div class="submenu-wrap">
-        <button type="button" @click="moveSubmenuOpen = !moveSubmenuOpen">
-          移动到分类盒 ▸
+        <button type="button" @click="emit('launch', contextItem.item.path, false); closeContextMenu()">
+          打开
         </button>
-        <div v-if="moveSubmenuOpen && allBoxes" class="submenu-list">
-          <button
-            v-for="b in allBoxes.filter((x) => x.id !== widget.id)"
-            :key="b.id"
-            type="button"
-            @click="emit('moveItems', [contextItem.item.path], b.id); closeContextMenu()"
-          >
-            {{ b.label }}
-          </button>
-        </div>
-      </div>
-      <button type="button" @click="emit('editAlias', contextItem.item); closeContextMenu()">
-        设置显示别名
-      </button>
-      <button
-        v-if="!widget.isInbox"
-        type="button"
-        @click="emit('returnToInbox', contextItem.item.path); closeContextMenu()"
-      >
-        移回星尘收件箱
-      </button>
-
-      <div class="menu-divider" />
-
-      <button
-        v-if="contextItem.item.source === 'external_ref'"
-        class="danger-item"
-        type="button"
-        @click="emit('removeExternal', contextItem.item.path); closeContextMenu()"
-      >
-        移除外部快捷入口
-      </button>
-      <template v-else>
         <button
+          v-if="!isHttpUrl(contextItem.item.path)"
           type="button"
-          @click="emit('hideItem', contextItem.item.path); closeContextMenu()"
+          @click="emit('launch', contextItem.item.path, true); closeContextMenu()"
         >
-          从工作台隐藏（不动原文件）
+          以管理员身份运行
         </button>
         <button
+          v-if="!isHttpUrl(contextItem.item.path)"
+          type="button"
+          @click="emit('reveal', contextItem.item.path); closeContextMenu()"
+        >
+          打开文件所在位置
+        </button>
+        <button type="button" @click="emit('togglePin', contextItem.item.path); closeContextMenu()">
+          {{ isPinned(contextItem.item.path) ? '取消星轨固定' : '固定到高频星轨' }}
+        </button>
+        <div class="submenu-wrap">
+          <button type="button" @click="moveSubmenuOpen = !moveSubmenuOpen">
+            移动到分类盒 ▸
+          </button>
+          <div v-if="moveSubmenuOpen && allBoxes" class="submenu-list">
+            <button
+              v-for="b in allBoxes.filter((x) => x.id !== widget.id)"
+              :key="b.id"
+              type="button"
+              @click="emit('moveItems', [contextItem.item.path], b.id); closeContextMenu()"
+            >
+              {{ b.label }}
+            </button>
+          </div>
+        </div>
+        <button type="button" @click="emit('editAlias', contextItem.item); closeContextMenu()">
+          设置显示别名
+        </button>
+        <button
+          v-if="!widget.isInbox"
+          type="button"
+          @click="emit('returnToInbox', contextItem.item.path); closeContextMenu()"
+        >
+          移回星尘收件箱
+        </button>
+
+        <div class="menu-divider" />
+
+        <button
+          v-if="contextItem.item.source === 'external_ref'"
           class="danger-item"
           type="button"
-          @click="emit('requestRecycle', contextItem.item); closeContextMenu()"
+          @click="emit('removeExternal', contextItem.item.path); closeContextMenu()"
         >
-          移入 Windows 回收站…
+          移除外部快捷入口
         </button>
-      </template>
-    </div>
+        <template v-else>
+          <button
+            type="button"
+            @click="emit('hideItem', contextItem.item.path); closeContextMenu()"
+          >
+            从工作台隐藏（不动原文件）
+          </button>
+          <button
+            class="danger-item"
+            type="button"
+            @click="emit('requestRecycle', contextItem.item); closeContextMenu()"
+          >
+            移入 Windows 回收站…
+          </button>
+        </template>
+      </div>
+    </Teleport>
 
     <div
       v-if="bodyVisible"
@@ -460,6 +482,13 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   align-items: center;
   gap: 4px;
   cursor: default;
+  opacity: 0.25;
+  transition: opacity 150ms ease;
+}
+
+.icon-box:hover .box-actions,
+.box-actions:focus-within {
+  opacity: 1;
 }
 
 .mini-action-btn {
@@ -548,8 +577,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .desktop-item:hover {
-  background: rgba(180, 206, 255, 0.12);
-  border-color: rgba(180, 206, 255, 0.22);
+  transform: translateY(-2px);
+  background: rgba(180, 206, 255, 0.14);
+  border-color: rgba(180, 206, 255, 0.28);
 }
 
 .desktop-item.is-selected {
@@ -622,34 +652,38 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   -webkit-line-clamp: 1;
 }
 
-.context-menu {
+.stellar-context-menu {
   position: fixed;
-  z-index: 90;
-  min-width: 192px;
-  padding: 4px;
+  z-index: 220;
+  min-width: 196px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
-  background: var(--sw-surface-elevated);
+  background: rgba(16, 23, 46, 0.94);
+  backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-sm);
-  box-shadow: var(--sw-shadow);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  color: var(--sw-text);
+  font-size: 12.5px;
 }
 
-.context-menu button {
+.stellar-context-menu button {
   width: 100%;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
+  color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.context-menu button:hover {
+.stellar-context-menu button:hover {
   background: var(--sw-accent-soft);
 }
 
-.context-menu button.danger-item {
+.stellar-context-menu button.danger-item {
   color: var(--sw-danger);
 }
 
