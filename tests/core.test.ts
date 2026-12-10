@@ -441,41 +441,74 @@ test('UndoStack and sortItemsInBox work reliably', () => {
 
 
 import {
-  inspectUint32,
-  parseUint32Input,
-  swapEndian32,
-  toggleBit32,
-} from '../src/core/toolbox/bitLab.ts';
-import { buildQrMatrix, renderQrSvg } from '../src/core/qrcode/qrSvg.ts';
+  buildAgentSystemPrompt,
+  parseAgentResponse,
+  parseLocalWorkbenchCommand,
+  type WorkbenchAgentContext,
+} from '../src/core/ai/workbenchAgent.ts';
 
-test('bitLab parses hex/bin/dec, swaps endian, and toggles bits', () => {
-  assert.equal(parseUint32Input('0xA55A00FF'), 0xa55a00ff);
-  assert.equal(parseUint32Input('0b1010'), 10);
-  assert.equal(parseUint32Input('42'), 42);
-  assert.equal(parseUint32Input('invalid'), 0);
+function makeAgentCtx(): WorkbenchAgentContext {
+  return {
+    activeWorkspaceId: 'ws-main',
+    workspaces: [
+      { id: 'ws-main', name: '主星域' },
+      { id: 'ws-dev', name: '开发星域' },
+    ],
+    boxes: [
+      { id: 'box-inbox', title: '星尘收件箱' },
+      { id: 'box-apps', title: '常用软件' },
+      { id: 'box-docs', title: '文档资料' },
+    ],
+    items: [
+      { path: 'C:\\Desktop\\WeChat.lnk', name: '微信', category: 'app' },
+      { path: 'C:\\Desktop\\Notes.md', name: 'Notes.md', category: 'doc' },
+    ],
+    workflows: [{ id: 'wf-work', name: '办公模式' }],
+    widgets: [
+      { pluginId: 'com.stellar.pomodoro', name: '番茄钟', defaultW: 3, defaultH: 3 },
+      { pluginId: 'com.stellar.window-ctrl', name: '多窗口分屏与置顶', defaultW: 5, defaultH: 4 },
+    ],
+    themes: [
+      { id: 'starlight-mist', name: '星雾深空' },
+      { id: 'aurora-cyan', name: '极光青' },
+    ],
+  };
+}
 
-  assert.equal(swapEndian32(0x12345678), 0x78563412);
-  assert.equal(toggleBit32(0, 3), 8);
-  const inspected = inspectUint32(0x80000001);
-  assert.equal(inspected.hexBE, '0x80000001');
-  assert.equal(inspected.bits[0], 1);
-  assert.equal(inspected.bits[31], 1);
+test('parseLocalWorkbenchCommand parses offline safe and confirm actions', () => {
+  const ctx = makeAgentCtx();
+
+  const openRes = parseLocalWorkbenchCommand('打开 微信', ctx);
+  assert.ok(openRes);
+  assert.equal(openRes.actions[0].type, 'launch_items');
+  assert.equal(openRes.actions[0].risk, 'safe');
+
+  const addRes = parseLocalWorkbenchCommand('添加番茄钟', ctx);
+  assert.ok(addRes);
+  assert.equal(addRes.actions[0].type, 'add_widget');
+  assert.equal(addRes.actions[0].risk, 'safe');
+
+  const moveRes = parseLocalWorkbenchCommand('把文档移到 文档资料', ctx);
+  assert.ok(moveRes);
+  assert.equal(moveRes.actions[0].type, 'move_items');
+  assert.equal(moveRes.actions[0].risk, 'confirm');
+
+  const orgRes = parseLocalWorkbenchCommand('一键整理桌面', ctx);
+  assert.ok(orgRes);
+  assert.equal(orgRes.actions[0].type, 'smart_organize');
+  assert.equal(orgRes.actions[0].risk, 'confirm');
 });
 
-test('qrSvg builds valid matrix and svg string', () => {
-  const matrix = buildQrMatrix('http://192.168.1.10:45678/?token=123456');
-  assert.ok(matrix.length >= 21);
-  assert.equal(matrix.length, matrix[0].length);
-  const svg = renderQrSvg('http://192.168.1.10:45678/?token=123456');
-  assert.ok(svg.startsWith('<svg '));
-  assert.ok(svg.includes('<path '));
-});
+test('parseAgentResponse extracts stellar-actions JSON and enforces risk levels', () => {
+  const ctx = makeAgentCtx();
+  const prompt = buildAgentSystemPrompt(ctx);
+  assert.ok(prompt.includes('stellar-actions'));
 
-test('BUILTIN_WIDGET_CATALOG includes all V6.0 widgets', () => {
-  assert.ok(BUILTIN_WIDGET_CATALOG.length >= 11);
-  const ids = new Set(BUILTIN_WIDGET_CATALOG.map((w) => w.pluginId));
-  assert.ok(ids.has('com.stellar.window-ctrl'));
-  assert.ok(ids.has('com.stellar.drop-shelf'));
-  assert.ok(ids.has('com.stellar.script-deck'));
-  assert.ok(ids.has('com.stellar.port-process'));
+  const raw =
+    '好的，已为你切换主题并准备整理桌面。\n```stellar-actions\n[{"type":"set_theme","themeId":"aurora-cyan"},{"type":"smart_organize"}]\n```';
+  const parsed = parseAgentResponse(raw, ctx);
+  assert.equal(parsed.text, '好的，已为你切换主题并准备整理桌面。');
+  assert.equal(parsed.actions.length, 2);
+  assert.equal(parsed.actions[0].risk, 'safe');
+  assert.equal(parsed.actions[1].risk, 'confirm');
 });

@@ -10,17 +10,13 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         MenuItem::with_id(app, "toggle", "一键显示 / 隐藏工作台", true, None::<&str>)?;
     let ai_item =
         MenuItem::with_id(app, "ai-assistant", "✦ AI 工作台助手", true, None::<&str>)?;
-    let pin_item =
-        MenuItem::with_id(app, "screen-pin", "✂ 屏幕贴图截屏", true, None::<&str>)?;
-    let toolbox_item =
-        MenuItem::with_id(app, "dev-toolbox", "🧰 工程师工具箱", true, None::<&str>)?;
     let toggle_desktop =
         MenuItem::with_id(app, "toggle-desktop", "显示 / 隐藏原生桌面图标", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "安全退出", true, None::<&str>)?;
 
     Menu::with_items(
         app,
-        &[&toggle_item, &ai_item, &pin_item, &toolbox_item, &toggle_desktop, &quit_item],
+        &[&toggle_item, &ai_item, &toggle_desktop, &quit_item],
     )
 }
 
@@ -34,16 +30,6 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             crate::window_manager::summon_existing_workbench(app);
             use tauri::Emitter;
             let _ = app.emit("stellar://open-ai-assistant", ());
-        }
-        "screen-pin" => {
-            crate::window_manager::summon_existing_workbench(app);
-            use tauri::Emitter;
-            let _ = app.emit("stellar://open-screen-pin", ());
-        }
-        "dev-toolbox" => {
-            crate::window_manager::summon_existing_workbench(app);
-            use tauri::Emitter;
-            let _ = app.emit("stellar://open-dev-toolbox", ());
         }
         "toggle-desktop" => {
             let _ = desktop_visibility::toggle_native_desktop_icons();

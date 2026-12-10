@@ -2,16 +2,13 @@ mod autostart;
 mod desktop_scanner;
 mod desktop_visibility;
 mod desktop_watcher;
-mod dev_toolbox;
 mod file_indexer;
 mod file_preview;
 mod icon_extractor;
-mod lan_drop;
 mod launcher;
 mod native_dialogs;
 mod plugins_host;
 mod port_inspector;
-mod screen_pin;
 mod script_runner;
 mod single_instance;
 mod storage;
@@ -21,8 +18,6 @@ mod window_control;
 mod window_manager;
 
 use file_indexer::FileIndexState;
-use lan_drop::LanDropState;
-use screen_pin::PinImageStore;
 use system_info::CpuSnapshotState;
 use tauri::{Manager, WindowEvent};
 use window_manager::WorkbenchRuntimeState;
@@ -47,8 +42,6 @@ pub fn run() {
     let runtime_state = WorkbenchRuntimeState::default();
     let file_index_state = FileIndexState::default();
     let cpu_snapshot_state = CpuSnapshotState::default();
-    let lan_drop_state = LanDropState::default();
-    let pin_image_store = PinImageStore::default();
     let initial_search_dirs = initial_cfg.search_dirs.clone();
 
     tauri::Builder::default()
@@ -56,8 +49,6 @@ pub fn run() {
         .manage(runtime_state)
         .manage(file_index_state.clone())
         .manage(cpu_snapshot_state)
-        .manage(lan_drop_state)
-        .manage(pin_image_store)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|window, event| {
             if let WindowEvent::Resized(_) = event {
@@ -142,17 +133,9 @@ pub fn run() {
             file_preview::preview_file_quick,
             file_preview::copy_files_to_clipboard,
             script_runner::run_custom_script,
-            dev_toolbox::pick_screen_color,
-            dev_toolbox::compute_checksum,
             port_inspector::list_tcp_ports,
             port_inspector::list_com_ports,
             port_inspector::kill_process_by_pid,
-            lan_drop::lan_drop_start,
-            lan_drop::lan_drop_stop,
-            lan_drop::lan_drop_set_shared,
-            screen_pin::capture_screen_snapshot,
-            screen_pin::create_pin_window,
-            screen_pin::take_pin_image,
             quit_app,
         ])
         .run(tauri::generate_context!())

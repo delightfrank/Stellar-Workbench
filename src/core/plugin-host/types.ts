@@ -166,21 +166,6 @@ export interface ScriptRunOutput {
   durationMs: number;
 }
 
-export interface PickedColor {
-  hex: string;
-  rgb: string;
-  rgb565: string;
-  x: number;
-  y: number;
-}
-
-export interface ChecksumResult {
-  crc16Modbus: string;
-  crc32: string;
-  sha256: string;
-  byteLen: number;
-}
-
 export interface PortEntry {
   protocol: string;
   localAddr: string;
@@ -193,22 +178,6 @@ export interface PortEntry {
 export interface ComPortEntry {
   portName: string;
   deviceName: string;
-}
-
-export interface LanDropInfo {
-  running: boolean;
-  url: string;
-  ip: string;
-  port: number;
-  token: string;
-}
-
-export interface ScreenCaptureResult {
-  dataUrl: string;
-  width: number;
-  height: number;
-  monitorX: number;
-  monitorY: number;
 }
 
 export interface DataPathsInfo {

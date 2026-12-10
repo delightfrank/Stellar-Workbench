@@ -1,5 +1,4 @@
 import type {
-  ChecksumResult,
   ComPortEntry,
   DataPathsInfo,
   DesktopItem,
@@ -8,10 +7,7 @@ import type {
   FilePreviewData,
   IndexedFile,
   IndexStats,
-  LanDropInfo,
-  PickedColor,
   PortEntry,
-  ScreenCaptureResult,
   ScriptRunOutput,
   SystemMetrics,
   WorkbenchConfig,
@@ -489,29 +485,6 @@ export const tauriBridge = {
     return { stdout: '[Mock] OK', stderr: '', exitCode: 0, durationMs: 12 };
   },
 
-  async pickScreenColor(): Promise<PickedColor> {
-    if (isTauriRuntime()) {
-      return invokeTauri<PickedColor>('pick_screen_color');
-    }
-    return { hex: '#8AB4FF', rgb: 'rgb(138, 180, 255)', rgb565: '0x8DA7', x: 0, y: 0 };
-  },
-
-  async computeChecksum(
-    input: string,
-    isFile: boolean,
-    isHex: boolean,
-  ): Promise<ChecksumResult> {
-    if (isTauriRuntime()) {
-      return invokeTauri<ChecksumResult>('compute_checksum', { input, isFile, isHex });
-    }
-    return {
-      crc16Modbus: '0x4B37',
-      crc32: '0xCBF43926',
-      sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-      byteLen: input.length,
-    };
-  },
-
   async listTcpPorts(): Promise<PortEntry[]> {
     if (isTauriRuntime()) {
       return invokeTauri<PortEntry[]>('list_tcp_ports');
@@ -530,76 +503,6 @@ export const tauriBridge = {
     if (isTauriRuntime()) {
       await invokeTauri<void>('kill_process_by_pid', { pid });
     }
-  },
-
-  async lanDropStart(): Promise<LanDropInfo> {
-    if (isTauriRuntime()) {
-      return invokeTauri<LanDropInfo>('lan_drop_start');
-    }
-    return { running: true, url: 'http://192.168.1.100:54321/?t=123456', ip: '192.168.1.100', port: 54321, token: '123456' };
-  },
-
-  async lanDropStop(): Promise<void> {
-    if (isTauriRuntime()) {
-      await invokeTauri<void>('lan_drop_stop');
-    }
-  },
-
-  async lanDropSetShared(text: string, files: string[]): Promise<void> {
-    if (isTauriRuntime()) {
-      await invokeTauri<void>('lan_drop_set_shared', { text, files });
-    }
-  },
-
-  async captureScreenSnapshot(): Promise<ScreenCaptureResult> {
-    if (isTauriRuntime()) {
-      return invokeTauri<ScreenCaptureResult>('capture_screen_snapshot');
-    }
-    throw new Error('Screen capture requires Tauri runtime');
-  },
-
-  async createPinWindow(
-    dataUrl: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-  ): Promise<string> {
-    if (isTauriRuntime()) {
-      return invokeTauri<string>('create_pin_window', { dataUrl, x, y, width, height });
-    }
-    return 'pin-mock';
-  },
-
-  async takePinImage(label: string): Promise<string | null> {
-    if (isTauriRuntime()) {
-      return invokeTauri<string | null>('take_pin_image', { label });
-    }
-    return null;
-  },
-
-  async onOpenScreenPin(cb: () => void): Promise<() => void> {
-    if (isTauriRuntime()) {
-      const { listen } = await import('@tauri-apps/api/event');
-      return listen('stellar://open-screen-pin', () => cb());
-    }
-    return () => {};
-  },
-
-  async onOpenDevToolbox(cb: () => void): Promise<() => void> {
-    if (isTauriRuntime()) {
-      const { listen } = await import('@tauri-apps/api/event');
-      return listen('stellar://open-dev-toolbox', () => cb());
-    }
-    return () => {};
-  },
-
-  async onLanFileReceived(cb: (path: string) => void): Promise<() => void> {
-    if (isTauriRuntime()) {
-      const { listen } = await import('@tauri-apps/api/event');
-      return listen<string>('stellar://lan-file-received', (ev) => cb(ev.payload));
-    }
-    return () => {};
   },
 
   async toggleWorkbench(): Promise<boolean> {

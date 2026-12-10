@@ -11,7 +11,6 @@ const emit = defineEmits<{
   createBox: [];
   openExternal: [];
   addWidget: [payload: { pluginId: string; title: string; w: number; h: number }];
-  launchTool: [toolId: 'screen-pin' | 'dev-toolbox' | 'lan-drop'];
 }>();
 
 const externalPlugins = ref<ExternalPluginMeta[]>([]);
@@ -47,42 +46,6 @@ onMounted(() => {
           📂 打开 plugins/ 目录
         </button>
       </div>
-
-      <section class="hub-section">
-        <div class="sec-title">🧰 工具箱 / 功能小程序（即开即用）</div>
-        <div class="catalog-grid">
-          <div class="catalog-item">
-            <div class="item-top">
-              <strong>✂ 屏幕贴图截屏</strong>
-              <span class="badge">小程序</span>
-            </div>
-            <p class="item-desc">框选屏幕任意区域生成置顶悬浮贴图窗口</p>
-            <button class="add-btn" type="button" @click="emit('launchTool', 'screen-pin'); emit('close')">
-              ▶ 立即启动
-            </button>
-          </div>
-          <div class="catalog-item">
-            <div class="item-top">
-              <strong>🧰 离线工程师百宝箱</strong>
-              <span class="badge">小程序</span>
-            </div>
-            <p class="item-desc">屏幕取色、32位寄存器、JSON/Base64、CRC/SHA256</p>
-            <button class="add-btn" type="button" @click="emit('launchTool', 'dev-toolbox'); emit('close')">
-              ▶ 立即启动
-            </button>
-          </div>
-          <div class="catalog-item">
-            <div class="item-top">
-              <strong>📱 局域网双向快传</strong>
-              <span class="badge">小程序</span>
-            </div>
-            <p class="item-desc">同一 Wi-Fi 下手机扫码极速互传文件与文本</p>
-            <button class="add-btn" type="button" @click="emit('launchTool', 'lan-drop'); emit('close')">
-              ▶ 立即启动
-            </button>
-          </div>
-        </div>
-      </section>
 
       <section class="hub-section">
         <div class="sec-title">内置精选组件</div>

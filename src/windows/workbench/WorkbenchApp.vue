@@ -27,11 +27,10 @@ import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
 import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
-import DevToolboxModal from '@/widgets/dev-toolbox/DevToolboxModal.vue';
-import LanDropModal from '@/widgets/lan-drop/LanDropModal.vue';
-import ScreenCropOverlay from '@/widgets/screen-pin/ScreenCropOverlay.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
+import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import type { AiCategorizeSuggestion } from '@/core/ai/aiClient';
+import type { WorkbenchAction, WorkbenchAgentContext } from '@/core/ai/workbenchAgent';
 import type {
   AutoRouteRule,
   DataPathsInfo,
@@ -109,21 +108,8 @@ const newRuleDraft = ref<{
 let unlistenDesktopChanged: (() => void) | null = null;
 let unlistenElevationChanged: (() => void) | null = null;
 let unlistenOpenAi: (() => void) | null = null;
-let unlistenOpenScreenPin: (() => void) | null = null;
-let unlistenOpenDevToolbox: (() => void) | null = null;
-let unlistenLanFile: (() => void) | null = null;
 
 const quickLookPath = ref<string | null>(null);
-const devToolboxOpen = ref(false);
-const lanDropOpen = ref(false);
-const lanReceivedFiles = ref<string[]>([]);
-const screenPinOpen = ref(false);
-
-function handleLaunchMiniTool(toolId: 'screen-pin' | 'dev-toolbox' | 'lan-drop'): void {
-  if (toolId === 'screen-pin') screenPinOpen.value = true;
-  else if (toolId === 'dev-toolbox') devToolboxOpen.value = true;
-  else if (toolId === 'lan-drop') lanDropOpen.value = true;
-}
 let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -783,6 +769,113 @@ function handleAskAiFromPalette(prompt: string): void {
   aiOpen.value = true;
 }
 
+const aiAgentContext = computed<WorkbenchAgentContext>(() => ({
+  activeWorkspaceId: activeWorkspace.value?.id ?? '',
+  workspaces: (workspacesData.value?.workspaces ?? []).map((w) => ({ id: w.id, name: w.name })),
+  boxes: allCategoryBoxes.value.map((b) => ({ id: b.id, title: b.label })),
+  items: mergedItems.value.map((i) => ({
+    path: i.path,
+    name: i.alias || i.name,
+    alias: i.alias,
+    category: i.isDir ? 'folder' : (i.extension === 'lnk' || i.extension === 'exe' ? 'app' : 'doc'),
+  })),
+  workflows: (workspacesData.value?.workflows ?? []).map((w) => ({ id: w.id, name: w.name })),
+  widgets: BUILTIN_WIDGET_CATALOG.map((w) => ({
+    pluginId: w.pluginId,
+    name: w.name,
+    defaultW: w.defaultW,
+    defaultH: w.defaultH,
+  })),
+  themes: THEME_PRESETS.map((t) => ({ id: t.id, name: t.name })),
+}));
+
+async function executeAgentActions(actions: WorkbenchAction[]): Promise<string[]> {
+  const logs: string[] = [];
+  for (const act of actions) {
+    if (act.type === 'launch_items') {
+      for (const p of act.paths) {
+        await handleLaunch(p, false);
+      }
+      logs.push(act.summary);
+    } else if (act.type === 'run_workflow') {
+      const wf = workspacesData.value?.workflows?.find((w) => w.id === act.workflowId);
+      if (wf) {
+        await handleRunWorkflow(wf);
+        logs.push(act.summary);
+      }
+    } else if (act.type === 'pin_dock') {
+      await handlePinDropPaths(act.paths);
+      logs.push(act.summary);
+    } else if (act.type === 'switch_workspace') {
+      await switchWorkspace(act.workspaceId);
+      logs.push(act.summary);
+    } else if (act.type === 'create_workspace') {
+      if (workspacesData.value) {
+        const id = `ws-${Date.now().toString(36)}`;
+        workspacesData.value.workspaces.push({
+          id,
+          name: act.name,
+          widgets: [
+            {
+              id: `box-${Date.now().toString(36)}`,
+              pluginId: 'com.stellar.icon-box',
+              title: `${act.name}收纳盒`,
+              col: 1,
+              row: 1,
+              w: 4,
+              h: 4,
+              itemPaths: [],
+            },
+          ],
+        });
+        workspacesData.value.activeWorkspaceId = id;
+        await persistWorkspaces();
+        logs.push(act.summary);
+      }
+    } else if (act.type === 'create_box') {
+      if (activeWorkspace.value) {
+        pushUndo(`新建分类盒「${act.title}」`);
+        const slot = findNextOpenSlot(activeWorkspace.value.widgets, 4, 4);
+        activeWorkspace.value.widgets.push({
+          id: `box-${Date.now().toString(36)}`,
+          pluginId: 'com.stellar.icon-box',
+          title: act.title,
+          col: slot.col,
+          row: slot.row,
+          w: 4,
+          h: 4,
+          itemPaths: [],
+        });
+        await persistWorkspaces();
+        logs.push(act.summary);
+      }
+    } else if (act.type === 'add_widget') {
+      await handleAddWidget({ pluginId: act.pluginId, title: act.title, w: act.w, h: act.h });
+      logs.push(act.summary);
+    } else if (act.type === 'set_theme') {
+      if (config.value) {
+        config.value.themeId = act.themeId;
+        applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
+        await tauriBridge.saveConfig(config.value);
+        logs.push(act.summary);
+      }
+    } else if (act.type === 'toggle_native_icons') {
+      await tauriBridge.toggleNativeDesktopIcons();
+      logs.push(act.summary);
+    } else if (act.type === 'hide_workbench') {
+      await handleOneClickHide();
+      logs.push(act.summary);
+    } else if (act.type === 'move_items') {
+      await handleMoveItems(act.paths, act.targetBoxId);
+      logs.push(act.summary);
+    } else if (act.type === 'smart_organize') {
+      await handleSmartOrganize();
+      logs.push(act.summary);
+    }
+  }
+  return logs;
+}
+
 async function handleApplyAiCategorize(plan: AiCategorizeSuggestion[]): Promise<void> {
   if (!workspacesData.value) return;
   let moved = 0;
@@ -1056,9 +1149,6 @@ function onGlobalKeydown(e: KeyboardEvent): void {
     e.code === 'Space' &&
     !isTyping &&
     !paletteOpen.value &&
-    !devToolboxOpen.value &&
-    !lanDropOpen.value &&
-    !screenPinOpen.value &&
     !quickLookPath.value &&
     selectedPaths.value.size === 1
   ) {
@@ -1110,16 +1200,6 @@ onMounted(async () => {
     });
     unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
       aiOpen.value = true;
-    });
-    unlistenOpenScreenPin = await tauriBridge.onOpenScreenPin(() => {
-      screenPinOpen.value = true;
-    });
-    unlistenOpenDevToolbox = await tauriBridge.onOpenDevToolbox(() => {
-      devToolboxOpen.value = true;
-    });
-    unlistenLanFile = await tauriBridge.onLanFileReceived((filePath) => {
-      lanReceivedFiles.value = [filePath, ...lanReceivedFiles.value.slice(0, 19)];
-      showToast(`局域网快传收到文件：${filePath}`);
     });
     unlistenExternalDrop = await tauriBridge.onExternalDragDrop(async (ev) => {
       if (ev.type === 'enter' || ev.type === 'over') {
@@ -1177,9 +1257,6 @@ onUnmounted(() => {
   if (unlistenDesktopChanged) unlistenDesktopChanged();
   if (unlistenElevationChanged) unlistenElevationChanged();
   if (unlistenOpenAi) unlistenOpenAi();
-  if (unlistenOpenScreenPin) unlistenOpenScreenPin();
-  if (unlistenOpenDevToolbox) unlistenOpenDevToolbox();
-  if (unlistenLanFile) unlistenLanFile();
   if (unlistenExternalDrop) unlistenExternalDrop();
   if (toastTimer) clearTimeout(toastTimer);
 });
@@ -1420,7 +1497,6 @@ onUnmounted(() => {
       @hide-item="(p) => handleHideItems([p])"
       @request-recycle="(item) => (recycleConfirmModal = item)"
       @remove-external="handleRemoveExternal"
-      @launch-tool="handleLaunchMiniTool"
       @move-widget="handleMoveWidget"
       @resize-widget="handleResizeWidget"
       @dblclick-empty="onEmptyDoubleClick"
@@ -1432,7 +1508,6 @@ onUnmounted(() => {
       @create-box="createCategoryBox"
       @open-external="openExternalModal"
       @add-widget="handleAddWidget"
-      @launch-tool="handleLaunchMiniTool"
     />
 
     <CommandPalette
@@ -1446,9 +1521,6 @@ onUnmounted(() => {
       @icons-loaded="mergeIconCache"
       @run-workflow="handleRunWorkflow"
       @ask-ai="handleAskAiFromPalette"
-      @open-screen-pin="screenPinOpen = true"
-      @open-dev-toolbox="devToolboxOpen = true"
-      @open-lan-drop="lanDropOpen = true"
     />
 
     <QuickLookModal
@@ -1456,27 +1528,13 @@ onUnmounted(() => {
       @close="quickLookPath = null"
     />
 
-    <DevToolboxModal
-      :visible="devToolboxOpen"
-      @close="devToolboxOpen = false"
-    />
-
-    <LanDropModal
-      :visible="lanDropOpen"
-      :received-files="lanReceivedFiles"
-      @close="lanDropOpen = false"
-    />
-
-    <ScreenCropOverlay
-      :visible="screenPinOpen"
-      @close="screenPinOpen = false"
-    />
-
     <AiAssistantDrawer
       :open="aiOpen"
       :initial-prompt="aiInitialPrompt"
       :inbox-items="itemsByWidget['box-inbox'] ?? []"
       :all-boxes="allCategoryBoxes"
+      :agent-context="aiAgentContext"
+      :execute-actions="executeAgentActions"
       @close="aiOpen = false; aiInitialPrompt = ''"
       @apply-categorize="handleApplyAiCategorize"
     />

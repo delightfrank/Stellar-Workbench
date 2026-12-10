@@ -23,7 +23,6 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         'floating-ball': resolve(__dirname, 'floating-ball.html'),
-        'pin-image': resolve(__dirname, 'pin-image.html'),
       },
     },
   },

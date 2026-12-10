@@ -8,6 +8,13 @@ import {
   type AiChatMessage,
   type AiConfig,
 } from '@/core/ai/aiClient';
+import {
+  buildAgentSystemPrompt,
+  parseAgentResponse,
+  parseLocalWorkbenchCommand,
+  type WorkbenchAction,
+  type WorkbenchAgentContext,
+} from '@/core/ai/workbenchAgent';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem } from '@/core/plugin-host/types';
 
@@ -16,6 +23,8 @@ const props = defineProps<{
   initialPrompt?: string;
   inboxItems: DesktopItem[];
   allBoxes: Array<{ id: string; label: string }>;
+  agentContext: WorkbenchAgentContext;
+  executeActions: (actions: WorkbenchAction[]) => Promise<string[]>;
 }>();
 
 const emit = defineEmits<{
@@ -25,10 +34,11 @@ const emit = defineEmits<{
 
 const aiConfig = ref<AiConfig>({ ...DEFAULT_AI_CONFIG });
 const showConfig = ref(false);
-const messages = ref<AiChatMessage[]>([]);
+const messages = ref<Array<AiChatMessage & { executedSummaries?: string[] }>>([]);
 const inputDraft = ref('');
 const loading = ref(false);
 const pendingPlan = ref<AiCategorizeSuggestion[] | null>(null);
+const pendingConfirmActions = ref<WorkbenchAction[]>([]);
 const listRef = ref<HTMLElement | null>(null);
 
 async function saveAiConfig(): Promise<void> {
@@ -43,17 +53,58 @@ async function scrollBottom(): Promise<void> {
   }
 }
 
+async function dispatchAgentActions(
+  replyText: string,
+  actions: WorkbenchAction[],
+): Promise<void> {
+  const safeActions = actions.filter((a) => a.risk === 'safe');
+  const confirmActions = actions.filter((a) => a.risk === 'confirm');
+  let executedSummaries: string[] = [];
+  if (safeActions.length > 0) {
+    executedSummaries = await props.executeActions(safeActions);
+  }
+  if (confirmActions.length > 0) {
+    pendingConfirmActions.value = confirmActions;
+  }
+  messages.value.push({
+    role: 'assistant',
+    content: replyText || (executedSummaries.length > 0 ? '已为你执行以下操作：' : '已完成。'),
+    executedSummaries,
+  });
+}
+
+async function confirmPendingActions(): Promise<void> {
+  if (pendingConfirmActions.value.length === 0) return;
+  const actions = [...pendingConfirmActions.value];
+  pendingConfirmActions.value = [];
+  const logs = await props.executeActions(actions);
+  messages.value.push({
+    role: 'assistant',
+    content: '已确认并执行批量操作（支持 Ctrl+Z 撤销）：',
+    executedSummaries: logs,
+  });
+  await scrollBottom();
+}
+
 async function sendPrompt(text?: string): Promise<void> {
   const q = (text ?? inputDraft.value).trim();
   if (!q || loading.value) return;
   if (!text) inputDraft.value = '';
 
+  const localMatched = parseLocalWorkbenchCommand(q, props.agentContext);
   if (!aiConfig.value.apiKey.trim()) {
-    showConfig.value = true;
-    messages.value.push({
-      role: 'assistant',
-      content: '请先在上方填入你的 API Key（支持 DeepSeek、OpenAI 兼容接口或 Gemini，密钥仅保存在本地）。',
-    });
+    messages.value.push({ role: 'user', content: q });
+    if (localMatched) {
+      await dispatchAgentActions(localMatched.reply, localMatched.actions);
+    } else {
+      showConfig.value = true;
+      messages.value.push({
+        role: 'assistant',
+        content:
+          '未识别到离线快捷指令。你可以直接说：\n• 「打开 微信」「启动 办公模式」\n• 「新建星域 摸鱼」「新建分类盒 常用工具」\n• 「添加 番茄钟 / 多窗口分屏」「切换 极光青 主题」\n• 「一键整理桌面」「隐藏原生桌面图标」\n如需自由对话与复杂编排，请在上方填入 API Key。',
+      });
+    }
+    await scrollBottom();
     return;
   }
 
@@ -65,16 +116,21 @@ async function sendPrompt(text?: string): Promise<void> {
     const reply = await sendAiChat(aiConfig.value, [
       {
         role: 'system',
-        content: '你是星空工作台（Stellar Workbench）内置的轻量 AI 副驾助手，回答简洁高效。',
+        content: buildAgentSystemPrompt(props.agentContext),
       },
-      ...messages.value.slice(-10),
+      ...messages.value.slice(-10).map((m) => ({ role: m.role, content: m.content })),
     ]);
-    messages.value.push({ role: 'assistant', content: reply });
+    const parsed = parseAgentResponse(reply, props.agentContext);
+    await dispatchAgentActions(parsed.text, parsed.actions);
   } catch (err) {
-    messages.value.push({
-      role: 'assistant',
-      content: `请求失败：${err instanceof Error ? err.message : String(err)}`,
-    });
+    if (localMatched) {
+      await dispatchAgentActions(localMatched.reply, localMatched.actions);
+    } else {
+      messages.value.push({
+        role: 'assistant',
+        content: `请求失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   } finally {
     loading.value = false;
     await scrollBottom();
@@ -186,14 +242,23 @@ onMounted(async () => {
 
     <div class="ai-skills">
       <button type="button" class="skill-chip" @click="runSmartCategorize">
-        🗂 智能整理收件箱 ({{ inboxItems.length }})
+        🗂 智能整理 ({{ inboxItems.length }})
+      </button>
+      <button type="button" class="skill-chip" @click="sendPrompt('添加多窗口分屏')">
+        🪟 加分屏组件
+      </button>
+      <button type="button" class="skill-chip" @click="sendPrompt('切换极光青主题')">
+        🎨 极光主题
+      </button>
+      <button type="button" class="skill-chip" @click="sendPrompt('切换原生桌面图标')">
+        👁 桌面图标
       </button>
     </div>
 
     <div ref="listRef" class="ai-messages">
       <div v-if="messages.length === 0" class="ai-welcome">
-        支持自带 API Key（BYOK），不填 Key 零后台开销。<br />
-        你可以让我帮你整理收件箱图标，或随时问答。
+        支持<strong>离线指令操控</strong>与<strong>在线 AI 副驾</strong>：<br />
+        试试「打开 微信」「新建分类盒 常用」「把文档移到 办公」「添加 番茄钟」「一键整理桌面」。
       </div>
       <div
         v-for="(m, idx) in messages"
@@ -201,7 +266,26 @@ onMounted(async () => {
         class="msg-bubble"
         :class="m.role"
       >
-        {{ m.content }}
+        <div>{{ m.content }}</div>
+        <div v-if="m.executedSummaries?.length" class="exec-badges">
+          <span v-for="(s, sIdx) in m.executedSummaries" :key="sIdx" class="exec-badge">
+            ✓ {{ s }}
+          </span>
+        </div>
+      </div>
+      <div v-if="pendingConfirmActions.length > 0" class="confirm-card">
+        <div class="confirm-title">以下操作将修改桌面布局，请确认：</div>
+        <ul class="confirm-list">
+          <li v-for="(act, aIdx) in pendingConfirmActions" :key="aIdx">{{ act.summary }}</li>
+        </ul>
+        <div class="confirm-actions">
+          <button type="button" class="apply-plan-btn" @click="confirmPendingActions">
+            ✓ 确认执行（支持 Ctrl+Z 撤销）
+          </button>
+          <button type="button" class="cancel-plan-btn" @click="pendingConfirmActions = []">
+            取消
+          </button>
+        </div>
       </div>
       <button
         v-if="pendingPlan"
@@ -396,5 +480,55 @@ onMounted(async () => {
   border: 1px solid var(--sw-accent);
   background: var(--sw-accent-soft);
   cursor: pointer;
+}
+
+.exec-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.exec-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(65, 195, 125, 0.18);
+  border: 1px solid rgba(65, 195, 125, 0.4);
+  color: #a8f5c9;
+}
+
+.confirm-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(246, 173, 85, 0.12);
+  border: 1px solid rgba(246, 173, 85, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.confirm-title {
+  font-weight: 600;
+}
+
+.confirm-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cancel-plan-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-border);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  font-size: 12px;
 }
 </style>

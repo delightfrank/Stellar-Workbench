@@ -81,16 +81,6 @@ export const BUILTIN_WIDGET_CATALOG: BuiltinWidgetDescriptor[] = [
     badge: '离线',
   },
   {
-    pluginId: 'com.stellar.toolbox-launcher',
-    name: '效率工具箱',
-    description: '收纳屏幕贴图、工程师百宝箱、局域网快传等功能小程序，一键即开即用',
-    category: 'productivity',
-    offlineCapable: true,
-    defaultW: 3,
-    defaultH: 2,
-    badge: '小程序',
-  },
-  {
     pluginId: 'com.stellar.window-ctrl',
     name: '多窗口分屏与置顶',
     description: '一键置顶任意外部软件窗口、左右半屏分屏或最小化无关窗口专注当前工作。',
