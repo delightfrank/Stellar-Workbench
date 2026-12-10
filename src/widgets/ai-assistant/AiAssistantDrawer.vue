@@ -18,13 +18,19 @@ import {
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem } from '@/core/plugin-host/types';
 
+export interface AgentExecutionResult {
+  text: string;
+  suggestPinPluginId?: string;
+  suggestPinTitle?: string;
+}
+
 const props = defineProps<{
   open: boolean;
   initialPrompt?: string;
   inboxItems: DesktopItem[];
   allBoxes: Array<{ id: string; label: string }>;
   agentContext: WorkbenchAgentContext;
-  executeActions: (actions: WorkbenchAction[]) => Promise<string[]>;
+  executeActions: (actions: WorkbenchAction[]) => Promise<AgentExecutionResult[]>;
 }>();
 
 const emit = defineEmits<{
@@ -34,7 +40,14 @@ const emit = defineEmits<{
 
 const aiConfig = ref<AiConfig>({ ...DEFAULT_AI_CONFIG });
 const showConfig = ref(false);
-const messages = ref<Array<AiChatMessage & { executedSummaries?: string[] }>>([]);
+const messages = ref<
+  Array<
+    AiChatMessage & {
+      executedSummaries?: string[];
+      suggestPins?: Array<{ pluginId: string; title: string }>;
+    }
+  >
+>([]);
 const inputDraft = ref('');
 const loading = ref(false);
 const pendingPlan = ref<AiCategorizeSuggestion[] | null>(null);
@@ -60,8 +73,19 @@ async function dispatchAgentActions(
   const safeActions = actions.filter((a) => a.risk === 'safe');
   const confirmActions = actions.filter((a) => a.risk === 'confirm');
   let executedSummaries: string[] = [];
+  const suggestPins: Array<{ pluginId: string; title: string }> = [];
   if (safeActions.length > 0) {
-    executedSummaries = await props.executeActions(safeActions);
+    const results = await props.executeActions(safeActions);
+    executedSummaries = results.map((r) => r.text);
+    for (const r of results) {
+      if (
+        r.suggestPinPluginId &&
+        r.suggestPinTitle &&
+        !suggestPins.some((p) => p.pluginId === r.suggestPinPluginId)
+      ) {
+        suggestPins.push({ pluginId: r.suggestPinPluginId, title: r.suggestPinTitle });
+      }
+    }
   }
   if (confirmActions.length > 0) {
     pendingConfirmActions.value = confirmActions;
@@ -70,6 +94,7 @@ async function dispatchAgentActions(
     role: 'assistant',
     content: replyText || (executedSummaries.length > 0 ? '已为你执行以下操作：' : '已完成。'),
     executedSummaries,
+    suggestPins,
   });
 }
 
@@ -77,13 +102,28 @@ async function confirmPendingActions(): Promise<void> {
   if (pendingConfirmActions.value.length === 0) return;
   const actions = [...pendingConfirmActions.value];
   pendingConfirmActions.value = [];
-  const logs = await props.executeActions(actions);
+  const results = await props.executeActions(actions);
   messages.value.push({
     role: 'assistant',
-    content: '已确认并执行批量操作（支持 Ctrl+Z 撤销）：',
-    executedSummaries: logs,
+    content: '已确认并执行操作：',
+    executedSummaries: results.map((r) => r.text),
   });
   await scrollBottom();
+}
+
+async function pinSuggestedWidget(pluginId: string, title: string): Promise<void> {
+  const widget = props.agentContext.widgets.find((w) => w.pluginId === pluginId);
+  await props.executeActions([
+    {
+      type: 'add_widget',
+      risk: 'safe',
+      summary: `固定组件「${title}」到桌面`,
+      pluginId,
+      title,
+      w: widget?.defaultW ?? 4,
+      h: widget?.defaultH ?? 4,
+    },
+  ]);
 }
 
 async function sendPrompt(text?: string): Promise<void> {
@@ -271,6 +311,17 @@ onMounted(async () => {
           <span v-for="(s, sIdx) in m.executedSummaries" :key="sIdx" class="exec-badge">
             ✓ {{ s }}
           </span>
+        </div>
+        <div v-if="m.suggestPins?.length" class="exec-badges">
+          <button
+            v-for="pin in m.suggestPins"
+            :key="pin.pluginId"
+            type="button"
+            class="skill-chip"
+            @click="pinSuggestedWidget(pin.pluginId, pin.title)"
+          >
+            ＋ 将「{{ pin.title }}」固定到桌面
+          </button>
         </div>
       </div>
       <div v-if="pendingConfirmActions.length > 0" class="confirm-card">

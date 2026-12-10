@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
+import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { GridWidgetPlacement } from '@/core/plugin-host/types';
 
@@ -81,9 +82,24 @@ function countdownLabel(dateStr: string): string {
   return diff > 0 ? `${diff}天后` : `${Math.abs(diff)}天前`;
 }
 
-onMounted(async () => {
+let unsubBus: (() => void) | null = null;
+
+async function loadEvents(): Promise<void> {
   const saved = await tauriBridge.pluginStorageGet<CalendarEvent[]>('com.stellar.calendar', 'events');
   if (saved) events.value = saved;
+}
+
+onMounted(async () => {
+  await loadEvents();
+  unsubBus = pluginActionBus.onPluginDataChanged((pluginId) => {
+    if (pluginId === 'com.stellar.calendar') {
+      void loadEvents();
+    }
+  });
+});
+
+onUnmounted(() => {
+  if (unsubBus) unsubBus();
 });
 </script>
 

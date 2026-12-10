@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
+import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { createStellarSDK } from '@/core/plugin-host/sdk';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { GridWidgetPlacement } from '@/core/plugin-host/types';
@@ -34,7 +35,10 @@ onMounted(async () => {
       if (typeof mod.mount !== 'function') {
         throw new Error('插件入口未导出 mount(container, sdk) 函数');
       }
-      const sdk = createStellarSDK(meta.id, meta.permissions);
+      const sdk = createStellarSDK(meta.id, meta.permissions, {
+        pluginName: meta.name,
+        agentTools: meta.agentTools,
+      });
       if (containerRef.value) {
         await mod.mount(containerRef.value, sdk);
       }
@@ -44,6 +48,10 @@ onMounted(async () => {
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : String(err);
   }
+});
+
+onUnmounted(() => {
+  pluginActionBus.unregisterByPlugin(props.widget.pluginId);
 });
 </script>
 

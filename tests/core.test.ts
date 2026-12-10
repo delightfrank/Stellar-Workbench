@@ -512,3 +512,72 @@ test('parseAgentResponse extracts stellar-actions JSON and enforces risk levels'
   assert.equal(parsed.actions[0].risk, 'safe');
   assert.equal(parsed.actions[1].risk, 'confirm');
 });
+
+
+import { pluginActionBus } from '../src/core/plugin-host/actionBus.ts';
+
+test('pluginActionBus registers, invokes, and unregisters plugin tools', async () => {
+  const unsub = pluginActionBus.register({
+    toolId: 'com.test.demo.ping',
+    pluginId: 'com.test.demo',
+    pluginName: 'Demo Plugin',
+    description: 'Ping test',
+    risk: 'safe',
+    execute: async (args) => `pong:${String(args.msg ?? '')}`,
+  });
+
+  assert.ok(pluginActionBus.getTool('com.test.demo.ping'));
+  const res = await pluginActionBus.invoke('com.test.demo.ping', { msg: 'hello' });
+  assert.equal(res, 'pong:hello');
+
+  unsub();
+  assert.equal(pluginActionBus.getTool('com.test.demo.ping'), undefined);
+});
+
+test('parseLocalWorkbenchCommand and parseAgentResponse support 5 built-in plugins & external risk', () => {
+  const ctx = makeAgentCtx();
+  ctx.pluginTools = [
+    {
+      toolId: 'notes.add_todo',
+      pluginId: 'com.stellar.sticky-notes',
+      pluginName: '便签与待办',
+      description: '添加待办',
+      risk: 'safe',
+    },
+    {
+      toolId: 'port.kill',
+      pluginId: 'com.stellar.port-process',
+      pluginName: '端口与串口透视',
+      description: '结束端口进程',
+      risk: 'confirm',
+    },
+  ];
+
+  const todoRes = parseLocalWorkbenchCommand('记一条待办：明天交周报', ctx);
+  assert.ok(todoRes);
+  assert.equal(todoRes.actions[0].type, 'invoke_plugin_tool');
+  assert.equal(todoRes.actions[0].risk, 'safe');
+
+  const calRes = parseLocalWorkbenchCommand('明天加一个日程：项目评审', ctx);
+  assert.ok(calRes);
+  assert.equal(calRes.actions[0].type, 'invoke_plugin_tool');
+
+  const pomoRes = parseLocalWorkbenchCommand('开启25分钟番茄钟', ctx);
+  assert.ok(pomoRes);
+  assert.equal(pomoRes.actions[0].type, 'invoke_plugin_tool');
+
+  const winRes = parseLocalWorkbenchCommand('把微信置顶', ctx);
+  assert.ok(winRes);
+  assert.equal(winRes.actions[0].type, 'invoke_plugin_tool');
+
+  const portKillRes = parseLocalWorkbenchCommand('杀掉占用3000端口的进程', ctx);
+  assert.ok(portKillRes);
+  assert.equal(portKillRes.actions[0].risk, 'confirm');
+
+  const extParsed = parseAgentResponse(
+    '执行外部插件：\n```stellar-actions\n[{"type":"invoke_plugin_tool","toolId":"com.ext.unknown.do","args":{}}]\n```',
+    ctx,
+  );
+  assert.equal(extParsed.actions.length, 1);
+  assert.equal(extParsed.actions[0].risk, 'confirm');
+});

@@ -1,4 +1,10 @@
-import type { DesktopItem, PluginPermission, StellarSDK } from './types.ts';
+import type {
+  DesktopItem,
+  PluginAgentToolSpec,
+  PluginPermission,
+  StellarSDK,
+} from './types.ts';
+import { pluginActionBus } from './actionBus.ts';
 import { tauriBridge } from '../tauri-bridge.ts';
 
 function assertPermission(permissions: PluginPermission[], required: PluginPermission, pluginId: string): void {
@@ -16,6 +22,8 @@ export function createStellarSDK(
     revealInExplorer?: (path: string) => Promise<void>;
     storageGet?: <T = unknown>(pluginId: string, key: string) => Promise<T | null>;
     storageSet?: <T = unknown>(pluginId: string, key: string, value: T) => Promise<void>;
+    pluginName?: string;
+    agentTools?: PluginAgentToolSpec[];
   },
 ): StellarSDK {
   const getItemsFn = deps?.getDesktopItems ?? (() => tauriBridge.scanDesktopItems());
@@ -51,6 +59,18 @@ export function createStellarSDK(
         assertPermission(permissions, 'storage:local', pluginId);
         return storageSetFn<T>(pluginId, key, value);
       },
+    },
+    registerAgentTool(name, handler) {
+      const spec = deps?.agentTools?.find((t) => t.name === name);
+      pluginActionBus.register({
+        toolId: `${pluginId}.${name}`,
+        pluginId,
+        pluginName: deps?.pluginName || pluginId,
+        description: spec?.description || `外部插件能力 ${name}`,
+        risk: spec?.risk === 'safe' ? 'safe' : 'confirm',
+        paramsHint: spec?.paramsHint,
+        execute: async (args) => String(await handler(args)),
+      });
     },
   };
 }

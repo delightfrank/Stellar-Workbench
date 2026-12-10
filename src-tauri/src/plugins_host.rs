@@ -13,6 +13,18 @@ pub struct ExternalPluginDefaultSize {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PluginAgentToolSpec {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_confirm")]
+    pub risk: String,
+    #[serde(default)]
+    pub params_hint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExternalPluginMeta {
     pub id: String,
     pub name: String,
@@ -28,6 +40,12 @@ pub struct ExternalPluginMeta {
     pub default_size: ExternalPluginDefaultSize,
     #[serde(default)]
     pub permissions: Vec<String>,
+    #[serde(default)]
+    pub agent_tools: Vec<PluginAgentToolSpec>,
+}
+
+fn default_confirm() -> String {
+    "confirm".to_string()
 }
 
 fn default_true() -> bool {

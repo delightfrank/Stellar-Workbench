@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
+import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { GridWidgetPlacement } from '@/core/plugin-host/types';
 
@@ -67,6 +68,8 @@ function toggleRun(): void {
   }, 1000);
 }
 
+let unsubBus: (() => void) | null = null;
+
 onMounted(async () => {
   const saved = await tauriBridge.pluginStorageGet<{ date: string; count: number }>(
     'com.stellar.pomodoro',
@@ -76,10 +79,23 @@ onMounted(async () => {
   if (saved && saved.date === today) {
     todayCount.value = saved.count;
   }
+  unsubBus = pluginActionBus.onPluginDataChanged((pluginId, payload) => {
+    if (pluginId !== 'com.stellar.pomodoro' || !payload || typeof payload !== 'object') return;
+    const cmd = payload as { action?: string; minutes?: number };
+    if (cmd.action === 'start') {
+      selectPreset(cmd.minutes ?? 25);
+      toggleRun();
+    } else if (cmd.action === 'pause') {
+      stopTimer();
+    } else if (cmd.action === 'reset') {
+      selectPreset(presetMinutes.value);
+    }
+  });
 });
 
 onUnmounted(() => {
   stopTimer();
+  if (unsubBus) unsubBus();
 });
 </script>
 

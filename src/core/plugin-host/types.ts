@@ -128,6 +128,13 @@ export interface SystemMetrics {
   disks: DiskMetric[];
 }
 
+export interface PluginAgentToolSpec {
+  name: string;
+  description: string;
+  risk: 'safe' | 'confirm';
+  paramsHint?: string;
+}
+
 export interface ExternalPluginMeta {
   id: string;
   name: string;
@@ -138,6 +145,7 @@ export interface ExternalPluginMeta {
   description: string;
   defaultSize: { w: number; h: number };
   permissions: PluginPermission[];
+  agentTools?: PluginAgentToolSpec[];
 }
 
 export interface ExternalWindowInfo {
@@ -220,4 +228,8 @@ export interface StellarSDK {
     get<T = unknown>(key: string): Promise<T | null>;
     set<T = unknown>(key: string, value: T): Promise<void>;
   };
+  registerAgentTool?: (
+    name: string,
+    handler: (args: Record<string, unknown>) => Promise<string> | string,
+  ) => void;
 }

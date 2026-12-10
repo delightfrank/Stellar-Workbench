@@ -25,16 +25,19 @@ import CommandPalette from '@/widgets/command-palette/CommandPalette.vue';
 import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
 import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
 import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
-import AiAssistantDrawer from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
+import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
+import { pluginActionBus } from '@/core/plugin-host/actionBus';
+import { registerBuiltinPluginTools } from '@/core/plugin-host/builtinTools';
 import type { AiCategorizeSuggestion } from '@/core/ai/aiClient';
 import type { WorkbenchAction, WorkbenchAgentContext } from '@/core/ai/workbenchAgent';
 import type {
   AutoRouteRule,
   DataPathsInfo,
   DesktopItem,
+  ExternalPluginMeta,
   IndexStats,
   WorkbenchConfig,
   WorkflowScene,
@@ -769,46 +772,76 @@ function handleAskAiFromPalette(prompt: string): void {
   aiOpen.value = true;
 }
 
-const aiAgentContext = computed<WorkbenchAgentContext>(() => ({
-  activeWorkspaceId: activeWorkspace.value?.id ?? '',
-  workspaces: (workspacesData.value?.workspaces ?? []).map((w) => ({ id: w.id, name: w.name })),
-  boxes: allCategoryBoxes.value.map((b) => ({ id: b.id, title: b.label })),
-  items: mergedItems.value.map((i) => ({
-    path: i.path,
-    name: i.alias || i.name,
-    alias: i.alias,
-    category: i.isDir ? 'folder' : (i.extension === 'lnk' || i.extension === 'exe' ? 'app' : 'doc'),
-  })),
-  workflows: (workspacesData.value?.workflows ?? []).map((w) => ({ id: w.id, name: w.name })),
-  widgets: BUILTIN_WIDGET_CATALOG.map((w) => ({
-    pluginId: w.pluginId,
-    name: w.name,
-    defaultW: w.defaultW,
-    defaultH: w.defaultH,
-  })),
-  themes: THEME_PRESETS.map((t) => ({ id: t.id, name: t.name })),
-}));
+const externalPluginsMeta = ref<ExternalPluginMeta[]>([]);
 
-async function executeAgentActions(actions: WorkbenchAction[]): Promise<string[]> {
-  const logs: string[] = [];
+const aiAgentContext = computed<WorkbenchAgentContext>(() => {
+  const busTools = pluginActionBus.listTools().map((t) => ({
+    toolId: t.toolId,
+    pluginId: t.pluginId,
+    pluginName: t.pluginName,
+    description: t.description,
+    risk: t.risk,
+    paramsHint: t.paramsHint,
+  }));
+  const busIds = new Set(busTools.map((t) => t.toolId));
+  for (const ext of externalPluginsMeta.value) {
+    for (const spec of ext.agentTools ?? []) {
+      const toolId = `${ext.id}.${spec.name}`;
+      if (!busIds.has(toolId)) {
+        busTools.push({
+          toolId,
+          pluginId: ext.id,
+          pluginName: ext.name,
+          description: spec.description,
+          risk: spec.risk === 'safe' ? 'safe' : 'confirm',
+          paramsHint: spec.paramsHint,
+        });
+      }
+    }
+  }
+  return {
+    activeWorkspaceId: activeWorkspace.value?.id ?? '',
+    workspaces: (workspacesData.value?.workspaces ?? []).map((w) => ({ id: w.id, name: w.name })),
+    boxes: allCategoryBoxes.value.map((b) => ({ id: b.id, title: b.label })),
+    items: mergedItems.value.map((i) => ({
+      path: i.path,
+      name: i.alias || i.name,
+      alias: i.alias,
+      category: i.isDir ? 'folder' : (i.extension === 'lnk' || i.extension === 'exe' ? 'app' : 'doc'),
+    })),
+    workflows: (workspacesData.value?.workflows ?? []).map((w) => ({ id: w.id, name: w.name })),
+    widgets: BUILTIN_WIDGET_CATALOG.map((w) => ({
+      pluginId: w.pluginId,
+      name: w.name,
+      defaultW: w.defaultW,
+      defaultH: w.defaultH,
+    })),
+    themes: THEME_PRESETS.map((t) => ({ id: t.id, name: t.name })),
+    activePluginIds: (activeWorkspace.value?.widgets ?? []).map((w) => w.pluginId),
+    pluginTools: busTools,
+  };
+});
+
+async function executeAgentActions(actions: WorkbenchAction[]): Promise<AgentExecutionResult[]> {
+  const logs: AgentExecutionResult[] = [];
   for (const act of actions) {
     if (act.type === 'launch_items') {
       for (const p of act.paths) {
         await handleLaunch(p, false);
       }
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'run_workflow') {
       const wf = workspacesData.value?.workflows?.find((w) => w.id === act.workflowId);
       if (wf) {
         await handleRunWorkflow(wf);
-        logs.push(act.summary);
+        logs.push({ text: act.summary });
       }
     } else if (act.type === 'pin_dock') {
       await handlePinDropPaths(act.paths);
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'switch_workspace') {
       await switchWorkspace(act.workspaceId);
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'create_workspace') {
       if (workspacesData.value) {
         const id = `ws-${Date.now().toString(36)}`;
@@ -830,7 +863,7 @@ async function executeAgentActions(actions: WorkbenchAction[]): Promise<string[]
         });
         workspacesData.value.activeWorkspaceId = id;
         await persistWorkspaces();
-        logs.push(act.summary);
+        logs.push({ text: act.summary });
       }
     } else if (act.type === 'create_box') {
       if (activeWorkspace.value) {
@@ -847,30 +880,46 @@ async function executeAgentActions(actions: WorkbenchAction[]): Promise<string[]
           itemPaths: [],
         });
         await persistWorkspaces();
-        logs.push(act.summary);
+        logs.push({ text: act.summary });
       }
     } else if (act.type === 'add_widget') {
       await handleAddWidget({ pluginId: act.pluginId, title: act.title, w: act.w, h: act.h });
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'set_theme') {
       if (config.value) {
         config.value.themeId = act.themeId;
         applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
         await tauriBridge.saveConfig(config.value);
-        logs.push(act.summary);
+        logs.push({ text: act.summary });
       }
     } else if (act.type === 'toggle_native_icons') {
       await tauriBridge.toggleNativeDesktopIcons();
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'hide_workbench') {
       await handleOneClickHide();
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'move_items') {
       await handleMoveItems(act.paths, act.targetBoxId);
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
     } else if (act.type === 'smart_organize') {
       await handleSmartOrganize();
-      logs.push(act.summary);
+      logs.push({ text: act.summary });
+    } else if (act.type === 'invoke_plugin_tool') {
+      try {
+        const resultText = await pluginActionBus.invoke(act.toolId, act.args);
+        const isMounted = (activeWorkspace.value?.widgets ?? []).some(
+          (w) => w.pluginId === act.pluginId,
+        );
+        logs.push({
+          text: resultText,
+          suggestPinPluginId: isMounted ? undefined : act.pluginId,
+          suggestPinTitle: isMounted ? undefined : act.pluginName,
+        });
+      } catch (err) {
+        logs.push({
+          text: `插件执行失败：${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     }
   }
   return logs;
@@ -1180,6 +1229,12 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
+  registerBuiltinPluginTools(
+    (pluginId) => activeWorkspace.value?.widgets.find((w) => w.pluginId === pluginId)?.id ?? null,
+  );
+  void tauriBridge.listExternalPlugins().then((list) => {
+    externalPluginsMeta.value = list;
+  });
   try {
     const [loadedConfig, loadedWs, paths, actualAutostart, stats] = await Promise.all([
       tauriBridge.loadConfig(),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
+import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { GridWidgetPlacement } from '@/core/plugin-host/types';
 
@@ -54,17 +55,38 @@ function clearDone(): void {
   void saveState();
 }
 
-onMounted(async () => {
-  const saved = await tauriBridge.pluginStorageGet<{
-    mode?: 'note' | 'todo';
-    noteText?: string;
-    todos?: TodoItem[];
-  }>(storageId(), 'state');
+let unsubBus: (() => void) | null = null;
+
+async function loadState(): Promise<void> {
+  const saved =
+    (await tauriBridge.pluginStorageGet<{
+      mode?: 'note' | 'todo';
+      noteText?: string;
+      todos?: TodoItem[];
+    }>(storageId(), 'state')) ??
+    (await tauriBridge.pluginStorageGet<{
+      mode?: 'note' | 'todo';
+      noteText?: string;
+      todos?: TodoItem[];
+    }>('notes_default', 'state'));
   if (saved) {
     mode.value = saved.mode ?? 'todo';
     noteText.value = saved.noteText ?? '';
     todos.value = saved.todos ?? [];
   }
+}
+
+onMounted(async () => {
+  await loadState();
+  unsubBus = pluginActionBus.onPluginDataChanged((pluginId) => {
+    if (pluginId === 'com.stellar.sticky-notes') {
+      void loadState();
+    }
+  });
+});
+
+onUnmounted(() => {
+  if (unsubBus) unsubBus();
 });
 </script>
 

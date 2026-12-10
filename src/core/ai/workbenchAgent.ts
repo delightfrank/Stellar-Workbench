@@ -8,6 +8,15 @@ export interface WorkbenchAgentContext {
   workflows: Array<{ id: string; name: string }>;
   widgets: Array<{ pluginId: string; name: string; defaultW: number; defaultH: number }>;
   themes: Array<{ id: ThemeId; name: string }>;
+  activePluginIds?: string[];
+  pluginTools?: Array<{
+    toolId: string;
+    pluginId: string;
+    pluginName: string;
+    description: string;
+    risk: 'safe' | 'confirm';
+    paramsHint?: string;
+  }>;
 }
 
 export type WorkbenchAction =
@@ -30,7 +39,16 @@ export type WorkbenchAction =
       targetBoxId: string;
       targetBoxTitle: string;
     }
-  | { type: 'smart_organize'; risk: 'confirm'; summary: string };
+  | { type: 'smart_organize'; risk: 'confirm'; summary: string }
+  | {
+      type: 'invoke_plugin_tool';
+      risk: 'safe' | 'confirm';
+      summary: string;
+      toolId: string;
+      pluginId: string;
+      pluginName: string;
+      args: Record<string, unknown>;
+    };
 
 function normalize(s: string): string {
   return s.trim().toLowerCase();
@@ -76,6 +94,205 @@ export function parseLocalWorkbenchCommand(
   const raw = input.trim();
   if (!raw) return null;
   const q = normalize(raw);
+
+  // 0. 插件能力本地直达（便签 / 月历 / 番茄钟 / 分屏置顶 / 端口透视）
+  const addTodoMatch = raw.match(/^(?:记一条待办|加待办|添加待办|提醒我)[：:\s]*(.+)$/);
+  if (addTodoMatch?.[1]) {
+    const text = addTodoMatch[1].trim();
+    return {
+      reply: `正在记录待办：「${text}」。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: `添加待办「${text}」`,
+          toolId: 'notes.add_todo',
+          pluginId: 'com.stellar.sticky-notes',
+          pluginName: '便签与待办',
+          args: { text },
+        },
+      ],
+    };
+  }
+
+  const doneTodoMatch = raw.match(/^(?:完成待办|勾掉待办|标记完成)[：:\s]*(.+)$/);
+  if (doneTodoMatch?.[1]) {
+    const keyword = doneTodoMatch[1].trim();
+    return {
+      reply: `正在将包含「${keyword}」的待办标记为完成。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: `完成待办「${keyword}」`,
+          toolId: 'notes.complete_todo',
+          pluginId: 'com.stellar.sticky-notes',
+          pluginName: '便签与待办',
+          args: { keyword },
+        },
+      ],
+    };
+  }
+
+  if (/^(?:清空|清理)已完成待办$/.test(q)) {
+    return {
+      reply: '已准备好清理所有已完成待办，请确认是否执行。',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'confirm',
+          summary: '清空所有已完成待办',
+          toolId: 'notes.clear_done',
+          pluginId: 'com.stellar.sticky-notes',
+          pluginName: '便签与待办',
+          args: {},
+        },
+      ],
+    };
+  }
+
+  const calAddMatch = raw.match(
+    /^(今天|明天|后天|\d{4}-\d{2}-\d{2})?(?:加|添加|新建)(?:一个)?(?:日程|倒数日)[：:\s]*(.+)$/,
+  );
+  if (calAddMatch?.[2]) {
+    const date = calAddMatch[1] || '今天';
+    const title = calAddMatch[2].trim();
+    return {
+      reply: `正在添加 ${date} 日程：「${title}」。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: `添加 ${date} 日程「${title}」`,
+          toolId: 'calendar.add_event',
+          pluginId: 'com.stellar.calendar',
+          pluginName: '月历日程 & 倒数日',
+          args: { date, title },
+        },
+      ],
+    };
+  }
+
+  if (/^(?:查看日程|有什么日程|近期日程)$/.test(q)) {
+    return {
+      reply: '正在查询月历日程：',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: '查询月历日程',
+          toolId: 'calendar.list_events',
+          pluginId: 'com.stellar.calendar',
+          pluginName: '月历日程 & 倒数日',
+          args: {},
+        },
+      ],
+    };
+  }
+
+  const pomoStartMatch = raw.match(/^(?:开启|开始|启动)(?:(\d+)分钟?)?番茄钟$/);
+  if (pomoStartMatch) {
+    const minutes = pomoStartMatch[1] ? Number(pomoStartMatch[1]) : 25;
+    return {
+      reply: `正在开启 ${minutes} 分钟番茄专注钟。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: `开启 ${minutes} 分钟番茄钟`,
+          toolId: 'pomodoro.start',
+          pluginId: 'com.stellar.pomodoro',
+          pluginName: '番茄专注钟',
+          args: { minutes },
+        },
+      ],
+    };
+  }
+
+  if (/^(?:暂停|停止)番茄钟$/.test(q)) {
+    return {
+      reply: '正在暂停番茄专注钟。',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: '暂停番茄钟',
+          toolId: 'pomodoro.pause',
+          pluginId: 'com.stellar.pomodoro',
+          pluginName: '番茄专注钟',
+          args: {},
+        },
+      ],
+    };
+  }
+
+  const winCtrlMatch = raw.match(
+    /^把(.+?)(置顶|取消置顶|分屏到左|左半屏|分屏到右|右半屏|最大化)$/,
+  );
+  if (winCtrlMatch?.[1] && winCtrlMatch?.[2]) {
+    const keyword = winCtrlMatch[1].trim();
+    const actWord = winCtrlMatch[2];
+    const action =
+      actWord.includes('置顶')
+        ? 'toggle_topmost'
+        : actWord.includes('左')
+          ? 'snap_left'
+          : actWord.includes('右')
+            ? 'snap_right'
+            : 'maximize';
+    return {
+      reply: `正在对「${keyword}」执行${actWord}。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: `窗口${actWord}：${keyword}`,
+          toolId: 'window.control',
+          pluginId: 'com.stellar.window-ctrl',
+          pluginName: '多窗口分屏与置顶',
+          args: { keyword, action },
+        },
+      ],
+    };
+  }
+
+  const portQueryMatch = raw.match(/^(?:查(?:一下)?(\d+)端口|查看端口占用)$/);
+  if (portQueryMatch) {
+    const port = portQueryMatch[1] ? Number(portQueryMatch[1]) : undefined;
+    return {
+      reply: port ? `正在查询 ${port} 端口占用：` : '正在查询当前监听端口：',
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'safe',
+          summary: port ? `查询 ${port} 端口` : '查询监听端口',
+          toolId: 'port.query',
+          pluginId: 'com.stellar.port-process',
+          pluginName: '端口与串口透视',
+          args: port ? { port } : {},
+        },
+      ],
+    };
+  }
+
+  const portKillMatch = raw.match(/^(?:杀掉|结束|关闭)占用?(\d+)端口(?:的进程)?$/);
+  if (portKillMatch?.[1]) {
+    const port = Number(portKillMatch[1]);
+    return {
+      reply: `已准备好结束占用 ${port} 端口的进程，请确认是否执行。`,
+      actions: [
+        {
+          type: 'invoke_plugin_tool',
+          risk: 'confirm',
+          summary: `结束占用 ${port} 端口的进程`,
+          toolId: 'port.kill',
+          pluginId: 'com.stellar.port-process',
+          pluginName: '端口与串口透视',
+          args: { port },
+        },
+      ],
+    };
+  }
 
   // 1. 一键智能整理
   if (/(一键|智能|自动)?整理(桌面|图标|收件箱)?$/.test(q) || q === '整理桌面' || q === '智能整理') {
@@ -311,15 +528,21 @@ export function buildAgentSystemPrompt(ctx: WorkbenchAgentContext): string {
     .map((i) => `${i.alias || i.name}[${i.category}](${i.path})`)
     .join('; ');
 
+  const pluginToolsList =
+    (ctx.pluginTools ?? [])
+      .map((t) => `- ${t.toolId} (${t.pluginName}, risk:${t.risk}): ${t.description} 参数:${t.paramsHint || '{}'}`)
+      .join('\n') || '无';
+
   return [
-    '你是星空工作台（Stellar Workbench）的智能操控副驾。除了回答问题，你还可以直接操作工作台。',
+    '你是星空工作台（Stellar Workbench）的智能操控副驾。除了回答问题，你还可以直接操作工作台与内置/外部插件。',
     `当前星域列表：${wsList}`,
     `当前分类盒：${boxList}`,
     `可用组件：${widgetList}`,
     `可用工作流：${wfList}`,
     `可用主题：${themeList}`,
     `桌面项目（部分）：${itemSample}`,
-    '当用户要求执行工作台操作时，先用简短中文回复，并在回复末尾附加一个 ```stellar-actions JSON 数组块，支持的 action type：',
+    `已注册插件能力：\n${pluginToolsList}`,
+    '当用户要求执行工作台或插件操作时，先用简短中文回复，并在回复末尾附加一个 ```stellar-actions JSON 数组块，支持的 action type：',
     '- {"type":"launch_items","paths":["..."]}',
     '- {"type":"run_workflow","workflowId":"..."}',
     '- {"type":"pin_dock","paths":["..."]}',
@@ -332,6 +555,7 @@ export function buildAgentSystemPrompt(ctx: WorkbenchAgentContext): string {
     '- {"type":"hide_workbench"}',
     '- {"type":"move_items","paths":["..."],"targetBoxId":"..."}',
     '- {"type":"smart_organize"}',
+    '- {"type":"invoke_plugin_tool","toolId":"...","args":{...}}',
     '如果只是普通聊天问答，不需要输出 stellar-actions 代码块。',
   ].join('\n');
 }
@@ -443,6 +667,22 @@ export function parseAgentResponse(
             targetBoxTitle: box.title,
           });
         }
+      } else if (type === 'invoke_plugin_tool' && typeof item.toolId === 'string') {
+        const toolId = item.toolId.trim();
+        const spec = (ctx.pluginTools ?? []).find((t) => t.toolId === toolId);
+        const args =
+          item.args && typeof item.args === 'object' && !Array.isArray(item.args)
+            ? (item.args as Record<string, unknown>)
+            : {};
+        actions.push({
+          type: 'invoke_plugin_tool',
+          risk: spec?.risk === 'safe' ? 'safe' : 'confirm',
+          summary: spec?.description || `调用插件能力 ${toolId}`,
+          toolId,
+          pluginId: spec?.pluginId || toolId.split('.').slice(0, -1).join('.'),
+          pluginName: spec?.pluginName || '插件组件',
+          args,
+        });
       }
     }
   } catch {
