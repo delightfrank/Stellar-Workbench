@@ -104,6 +104,8 @@ pub struct WorkbenchConfig {
     pub orb_style: String,
     #[serde(default = "default_true")]
     pub ai_enabled: bool,
+    #[serde(default)]
+    pub privacy_pin: Option<String>,
 }
 
 impl Default for WorkbenchConfig {
@@ -131,6 +133,7 @@ impl Default for WorkbenchConfig {
             font_scale: default_font_scale(),
             orb_style: default_orb_style(),
             ai_enabled: true,
+            privacy_pin: None,
         }
     }
 }
@@ -251,6 +254,8 @@ pub struct GridWidgetPlacement {
     pub is_inbox: Option<bool>,
     #[serde(default)]
     pub accent_color: Option<String>,
+    #[serde(default)]
+    pub locked: Option<bool>,
     pub item_paths: Vec<String>,
 }
 
@@ -317,6 +322,7 @@ fn make_box(
         view_mode: Some("grid".to_string()),
         is_inbox: Some(is_inbox),
         accent_color: None,
+        locked: Some(false),
         item_paths: vec![],
     }
 }

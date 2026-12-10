@@ -266,6 +266,63 @@ pub fn scan_desktop_items() -> Vec<DesktopItem> {
     items
 }
 
+#[tauri::command]
+pub fn inspect_external_paths(paths: Vec<String>) -> Vec<DesktopItem> {
+    #[cfg(windows)]
+    let _com = ComGuard::init();
+
+    let mut out = Vec::new();
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(trimmed);
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let mut is_dir = meta.is_dir();
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| trimmed.to_string());
+        let extension = if is_dir {
+            String::new()
+        } else {
+            path.extension()
+                .map(|e| e.to_string_lossy().to_string())
+                .unwrap_or_default()
+        };
+        if !is_dir && extension.eq_ignore_ascii_case("lnk") && is_lnk_pointing_to_dir(&path) {
+            is_dir = true;
+        }
+        let display_name = if extension.eq_ignore_ascii_case("lnk")
+            || extension.eq_ignore_ascii_case("url")
+            || extension.eq_ignore_ascii_case("exe")
+        {
+            clean_display_name(&file_name)
+        } else {
+            file_name
+        };
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+
+        out.push(DesktopItem {
+            path: path.to_string_lossy().to_string(),
+            name: display_name,
+            extension,
+            source: "external_ref".to_string(),
+            is_dir,
+            modified_ms,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean_display_name;

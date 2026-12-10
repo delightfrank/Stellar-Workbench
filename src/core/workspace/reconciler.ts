@@ -455,3 +455,40 @@ export function deleteWorkspaceSafely(
   }
   return next;
 }
+
+export type BoxSortMode = 'name' | 'freq' | 'recent';
+
+/**
+ * Sorts itemPaths inside a regular category box by name, launch frequency, or modifiedMs.
+ */
+export function sortItemsInBox(
+  data: WorkspacesData,
+  widgetId: string,
+  mode: BoxSortMode,
+  itemLookup: Map<string, DesktopItem>,
+  launchCounts: Record<string, number> = {},
+): WorkspacesData {
+  const next: WorkspacesData = clonePlain(data);
+  for (const ws of next.workspaces) {
+    const widget = ws.widgets.find((w) => w.id === widgetId && !w.isInbox);
+    if (!widget) continue;
+
+    widget.itemPaths.sort((pa, pb) => {
+      const a = itemLookup.get(pa);
+      const b = itemLookup.get(pb);
+      const nameA = (a?.alias || a?.name || pa).toLowerCase();
+      const nameB = (b?.alias || b?.name || pb).toLowerCase();
+
+      if (mode === 'freq') {
+        const diff = (launchCounts[pb] ?? 0) - (launchCounts[pa] ?? 0);
+        if (diff !== 0) return diff;
+      } else if (mode === 'recent') {
+        const diff = (b?.modifiedMs ?? 0) - (a?.modifiedMs ?? 0);
+        if (diff !== 0) return diff;
+      }
+      return nameA.localeCompare(nameB, 'zh-CN');
+    });
+    return next;
+  }
+  return next;
+}

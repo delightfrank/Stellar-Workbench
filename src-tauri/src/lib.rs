@@ -87,6 +87,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_scanner::scan_desktop_items,
+            desktop_scanner::inspect_external_paths,
             icon_extractor::get_item_icons,
             launcher::launch_item,
             launcher::reveal_in_explorer,

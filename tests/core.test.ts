@@ -15,8 +15,10 @@ import {
   reconcileWorkspaceState,
   renameWorkspacePage,
   reorderItemInBox,
+  sortItemsInBox,
   unhideItemInWorkbench,
 } from '../src/core/workspace/reconciler.ts';
+import { UndoStack } from '../src/core/workspace/undoHistory.ts';
 import { cleanDisplayName } from '../src/core/workspace/nameCleaner.ts';
 import {
   clampWidgetBounds,
@@ -415,4 +417,24 @@ test('superCommand evaluates math/radix safely, parses web search, and parses AI
   const plan = parseAiCategorizePlan('```json\n[{"boxId":"box-coding","itemPaths":["a.lnk"]}]\n```');
   assert.equal(plan.length, 1);
   assert.equal(plan[0].boxId, 'box-coding');
+});
+
+test('UndoStack and sortItemsInBox work reliably', () => {
+  const ws = makeWorkspaces();
+  const stack = new UndoStack(5);
+  stack.push('移动图标', ws);
+  assert.equal(stack.canUndo(), true);
+
+  const items = [
+    makeItem({ path: 'a.lnk', name: 'Alpha', modifiedMs: 100 }),
+    makeItem({ path: 'b.lnk', name: 'Beta', modifiedMs: 300 }),
+  ];
+  const lookup = new Map(items.map((i) => [i.path, i]));
+  const withItems = moveItemsToBox(ws, ['a.lnk', 'b.lnk'], 'box-apps');
+  const sortedByFreq = sortItemsInBox(withItems, 'box-apps', 'freq', lookup, { 'b.lnk': 9, 'a.lnk': 1 });
+  assert.deepEqual(sortedByFreq.workspaces[0].widgets[1].itemPaths, ['b.lnk', 'a.lnk']);
+
+  const undone = stack.pop();
+  assert.equal(undone?.label, '移动图标');
+  assert.equal(undone?.snapshot.workspaces[0].widgets[1].itemPaths.length, 0);
 });

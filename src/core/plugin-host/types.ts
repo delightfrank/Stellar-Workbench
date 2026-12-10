@@ -57,6 +57,7 @@ export interface WorkbenchConfig {
   fontScale?: FontScalePreset;
   orbStyle?: OrbStylePreset;
   aiEnabled?: boolean;
+  privacyPin?: string;
 }
 
 export interface GridWidgetPlacement {
@@ -72,6 +73,7 @@ export interface GridWidgetPlacement {
   viewMode?: 'grid' | 'list';
   isInbox?: boolean;
   accentColor?: string;
+  locked?: boolean;
   itemPaths: string[];
 }
 

@@ -16,8 +16,11 @@ import {
   reconcileWorkspaceState,
   renameWorkspacePage,
   reorderItemInBox,
+  sortItemsInBox,
   unhideItemInWorkbench,
+  type BoxSortMode,
 } from '@/core/workspace/reconciler';
+import { UndoStack } from '@/core/workspace/undoHistory';
 import CommandPalette from '@/widgets/command-palette/CommandPalette.vue';
 import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
 import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
@@ -46,6 +49,10 @@ const addMenuOpen = ref(false);
 const isElevated = ref(false);
 const selectedPaths = ref<Set<string>>(new Set());
 const statusToast = ref<string | null>(null);
+const toastUndoAvailable = ref(false);
+const undoStack = new UndoStack(15);
+const externalHoverBoxId = ref<string | null>(null);
+const pinModal = ref<{ widgetId: string; draft: string; error: string } | null>(null);
 
 const scannedItems = ref<DesktopItem[]>([]);
 const iconCache = ref<Record<string, string>>({});
@@ -98,14 +105,31 @@ const newRuleDraft = ref<{
 let unlistenDesktopChanged: (() => void) | null = null;
 let unlistenElevationChanged: (() => void) | null = null;
 let unlistenOpenAi: (() => void) | null = null;
+let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-function showToast(msg: string): void {
+function showToast(msg: string, withUndo = false): void {
   statusToast.value = msg;
+  toastUndoAvailable.value = withUndo && undoStack.canUndo();
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     statusToast.value = null;
-  }, 2600);
+    toastUndoAvailable.value = false;
+  }, withUndo ? 4500 : 2600);
+}
+
+function pushUndo(label: string): void {
+  if (workspacesData.value) {
+    undoStack.push(label, workspacesData.value);
+  }
+}
+
+async function performUndo(): Promise<void> {
+  const entry = undoStack.pop();
+  if (!entry) return;
+  workspacesData.value = entry.snapshot;
+  await persistWorkspaces();
+  showToast(`已撤销：${entry.label}`);
 }
 
 const activeWorkspace = computed(() => {
@@ -297,12 +321,11 @@ async function handleReveal(path: string): Promise<void> {
 
 async function handleMoveItems(itemPaths: string[], targetWidgetId: string): Promise<void> {
   if (!workspacesData.value) return;
+  pushUndo('移动图标');
   workspacesData.value = moveItemsToBox(workspacesData.value, itemPaths, targetWidgetId);
   selectedPaths.value = new Set();
   await persistWorkspaces();
-  if (itemPaths.length > 1) {
-    showToast(`已批量移动 ${itemPaths.length} 个图标`);
-  }
+  showToast(itemPaths.length > 1 ? `已批量移动 ${itemPaths.length} 个图标` : '已移动图标', true);
 }
 
 async function handleReorderItem(
@@ -354,10 +377,11 @@ async function handleReturnToInbox(itemPath: string): Promise<void> {
 
 async function handleHideItems(paths: string[]): Promise<void> {
   if (!workspacesData.value || paths.length === 0) return;
+  pushUndo('隐藏图标');
   workspacesData.value = hideItemsInWorkbench(workspacesData.value, paths);
   selectedPaths.value = new Set();
   await persistWorkspaces();
-  showToast(`已从工作台隐藏 ${paths.length} 项（原文件未删，可在设置恢复）`);
+  showToast(`已从工作台隐藏 ${paths.length} 项（原文件未删）`, true);
 }
 
 async function handleUnhideItem(path: string): Promise<void> {
@@ -427,13 +451,63 @@ async function handleResizeWidget(widgetId: string, w: number, h: number): Promi
 
 async function handleDeleteBox(widgetId: string): Promise<void> {
   if (!workspacesData.value || !activeWorkspace.value) return;
+  pushUndo('移除分类盒');
   workspacesData.value = deleteWidgetSafely(
     workspacesData.value,
     activeWorkspace.value.id,
     widgetId,
   );
   await persistWorkspaces();
-  showToast('已移除卡片，图标已自动回流至星尘收件箱');
+  showToast('已移除卡片，图标已自动回流至星尘收件箱', true);
+}
+
+async function handleSortBox(widgetId: string, mode: BoxSortMode): Promise<void> {
+  if (!workspacesData.value) return;
+  pushUndo('盒内排序');
+  const lookup = new Map(mergedItems.value.map((i) => [i.path, i]));
+  workspacesData.value = sortItemsInBox(
+    workspacesData.value,
+    widgetId,
+    mode,
+    lookup,
+    workspacesData.value.launchCounts ?? {},
+  );
+  await persistWorkspaces();
+  const label = mode === 'name' ? '名称' : mode === 'freq' ? '使用频率' : '最近修改';
+  showToast(`已按${label}排序`, true);
+}
+
+async function handleToggleLock(widgetId: string): Promise<void> {
+  const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
+  if (!widget || widget.isInbox) return;
+  if (!widget.locked) {
+    widget.locked = true;
+    await persistWorkspaces();
+    showToast(`已为「${widget.title}」开启隐私保护`);
+    return;
+  }
+  const pin = config.value?.privacyPin?.trim();
+  if (pin) {
+    pinModal.value = { widgetId, draft: '', error: '' };
+  } else {
+    widget.locked = false;
+    await persistWorkspaces();
+  }
+}
+
+async function confirmPinUnlock(): Promise<void> {
+  if (!pinModal.value) return;
+  const expected = config.value?.privacyPin?.trim() ?? '';
+  if (pinModal.value.draft.trim() !== expected) {
+    pinModal.value.error = 'PIN 码不正确';
+    return;
+  }
+  const widget = activeWorkspace.value?.widgets.find((w) => w.id === pinModal.value?.widgetId);
+  if (widget) {
+    widget.locked = false;
+    await persistWorkspaces();
+  }
+  pinModal.value = null;
 }
 
 async function handleSetBoxColor(widgetId: string, color: string): Promise<void> {
@@ -939,6 +1013,9 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping)) {
     e.preventDefault();
     paletteOpen.value = true;
+  } else if (e.ctrlKey && e.key.toLowerCase() === 'z' && !isTyping) {
+    e.preventDefault();
+    void performUndo();
   } else if (e.ctrlKey && /^[1-9]$/.test(e.key) && !isTyping) {
     const idx = Number.parseInt(e.key, 10) - 1;
     const targetWs = workspacesData.value?.workspaces[idx];
@@ -1003,6 +1080,42 @@ onMounted(async () => {
     unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
       aiOpen.value = true;
     });
+    unlistenExternalDrop = await tauriBridge.onExternalDragDrop(async (ev) => {
+      if (ev.type === 'enter' || ev.type === 'over') {
+        const dpr = window.devicePixelRatio || 1;
+        const els = document.elementsFromPoint((ev.x ?? 0) / dpr, (ev.y ?? 0) / dpr);
+        const boxEl = els.find((el) => (el as HTMLElement).dataset?.dropBox) as HTMLElement | undefined;
+        externalHoverBoxId.value = boxEl?.dataset?.dropBox ?? null;
+      } else if (ev.type === 'leave') {
+        externalHoverBoxId.value = null;
+      } else if (ev.type === 'drop') {
+        const targetBoxId = externalHoverBoxId.value || 'box-inbox';
+        externalHoverBoxId.value = null;
+        const paths = ev.paths ?? [];
+        if (paths.length === 0 || !workspacesData.value) return;
+        const entries = await tauriBridge.inspectExternalPaths(paths);
+        if (entries.length === 0) return;
+
+        pushUndo('拖入外部文件');
+        const existingDesktop = new Set(scannedItems.value.map((i) => i.path));
+        const existingExt = workspacesData.value.externalEntries ?? [];
+        const newExt = [...existingExt];
+        for (const entry of entries) {
+          if (!existingDesktop.has(entry.path) && !newExt.some((e) => e.path === entry.path)) {
+            newExt.push(entry);
+          }
+        }
+        workspacesData.value.externalEntries = newExt;
+        workspacesData.value = moveItemsToBox(
+          workspacesData.value,
+          entries.map((e) => e.path),
+          targetBoxId,
+        );
+        await persistWorkspaces();
+        void hydrateIcons(entries);
+        showToast(`已收录 ${entries.length} 个外部项目`, true);
+      }
+    });
     unlistenElevationChanged = await tauriBridge.onElevationChanged(({ elevated, openPalette }) => {
       isElevated.value = elevated;
       if (elevated) {
@@ -1023,6 +1136,7 @@ onUnmounted(() => {
   if (unlistenDesktopChanged) unlistenDesktopChanged();
   if (unlistenElevationChanged) unlistenElevationChanged();
   if (unlistenOpenAi) unlistenOpenAi();
+  if (unlistenExternalDrop) unlistenExternalDrop();
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>
@@ -1213,7 +1327,12 @@ onUnmounted(() => {
       </div>
     </Teleport>
 
-    <div v-if="statusToast" class="toast-banner">{{ statusToast }}</div>
+    <div v-if="statusToast" class="toast-banner">
+      <span>{{ statusToast }}</span>
+      <button v-if="toastUndoAvailable" type="button" class="undo-btn" @click="performUndo">
+        ↩ 撤销
+      </button>
+    </div>
 
     <StarlightDock
       v-if="isHomeWorkspace && config"
@@ -1234,12 +1353,15 @@ onUnmounted(() => {
       :pinned-paths="pinnedPaths"
       :all-boxes="allCategoryBoxes"
       :search-active="false"
+      :external-hover-box-id="externalHoverBoxId"
       @select-item="handleSelectItem"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-collapse="handleToggleCollapse"
       @toggle-auto-rollup="handleToggleAutoRollup"
       @toggle-view-mode="handleToggleViewMode"
+      @toggle-lock="handleToggleLock"
+      @sort-box="handleSortBox"
       @move-items="handleMoveItems"
       @reorder-item="handleReorderItem"
       @pin-dock="handlePinDropPaths"
@@ -1364,6 +1486,15 @@ onUnmounted(() => {
             <span>退出时恢复原生桌面图标</span>
             <input v-model="config.restoreNativeIconsOnExit" type="checkbox" @change="updateConfig" />
           </label>
+          <div class="hotkey-row">
+            <input
+              v-model="config.privacyPin"
+              type="password"
+              maxlength="8"
+              placeholder="隐私锁 PIN 码（留空则单击解锁）"
+            />
+            <button class="mini-pill" type="button" @click="updateConfig">保存 PIN</button>
+          </div>
 
           <section class="backup-section">
             <div class="rules-header">
@@ -1670,6 +1801,28 @@ onUnmounted(() => {
           <button class="pill-btn danger-btn" type="button" @click="confirmRecycleBin">
             移入回收站
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Privacy PIN Unlock Modal -->
+    <div v-if="pinModal" class="modal-mask" @click.self="pinModal = null">
+      <div class="modal-card">
+        <h3>输入隐私锁 PIN 码</h3>
+        <input
+          v-model="pinModal.draft"
+          class="modal-input"
+          type="password"
+          autofocus
+          placeholder="请输入 PIN 码"
+          @keydown.enter="confirmPinUnlock"
+        />
+        <p v-if="pinModal.error" class="modal-hint" style="color: var(--sw-danger)">
+          {{ pinModal.error }}
+        </p>
+        <div class="modal-actions">
+          <button class="pill-btn" type="button" @click="pinModal = null">取消</button>
+          <button class="pill-btn primary" type="button" @click="confirmPinUnlock">解锁</button>
         </div>
       </div>
     </div>
@@ -2012,12 +2165,25 @@ onUnmounted(() => {
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   padding: 7px 16px;
   border-radius: 999px;
   background: var(--sw-surface-elevated);
   border: 1px solid var(--sw-border-strong);
   box-shadow: var(--sw-shadow);
   font-size: 12px;
+}
+
+.undo-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-accent);
+  background: var(--sw-accent-soft);
+  color: var(--sw-starlight);
+  cursor: pointer;
 }
 
 .settings-drawer {

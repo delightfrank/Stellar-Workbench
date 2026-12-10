@@ -169,18 +169,53 @@ fn is_main_obscured_by_other_window(_app: &AppHandle, _main_win: &WebviewWindow)
     false
 }
 
-pub fn fit_main_to_work_area(win: &WebviewWindow) {
-    let monitor = win
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| win.primary_monitor().ok().flatten());
+#[cfg(windows)]
+fn find_monitor_at_cursor(win: &WebviewWindow) -> Option<tauri::Monitor> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return None;
+    }
+    let monitors = win.available_monitors().ok()?;
+    for m in monitors {
+        let pos = m.position();
+        let size = m.size();
+        if pt.x >= pos.x
+            && pt.x < pos.x + size.width as i32
+            && pt.y >= pos.y
+            && pt.y < pos.y + size.height as i32
+        {
+            return Some(m);
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn find_monitor_at_cursor(_win: &WebviewWindow) -> Option<tauri::Monitor> {
+    None
+}
+
+pub fn fit_main_to_work_area_with_cursor(win: &WebviewWindow, follow_cursor: bool) {
+    let monitor = if follow_cursor {
+        find_monitor_at_cursor(win)
+    } else {
+        None
+    }
+    .or_else(|| win.current_monitor().ok().flatten())
+    .or_else(|| win.primary_monitor().ok().flatten());
 
     if let Some(m) = monitor {
         let area = m.work_area();
         let _ = win.set_position(PhysicalPosition::new(area.position.x, area.position.y));
         let _ = win.set_size(PhysicalSize::new(area.size.width, area.size.height));
     }
+}
+
+pub fn fit_main_to_work_area(win: &WebviewWindow) {
+    fit_main_to_work_area_with_cursor(win, false);
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -279,7 +314,7 @@ fn hotkey_summon_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Result
         *elevated = true;
     }
 
-    fit_main_to_work_area(&win);
+    fit_main_to_work_area_with_cursor(&win, true);
     clear_desktop_owner(&win);
     let _ = win.show();
     let _ = win.set_always_on_top(true);
@@ -359,7 +394,7 @@ pub fn toggle_workbench(
     let obscured = is_main_obscured_by_other_window(&app, &win);
 
     if !is_visible {
-        fit_main_to_work_area(&win);
+        fit_main_to_work_area_with_cursor(&win, obscured);
         if let Ok(mut hidden) = state.hidden_by_user.lock() {
             *hidden = false;
         }

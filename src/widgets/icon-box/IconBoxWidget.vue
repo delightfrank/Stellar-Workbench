@@ -20,6 +20,7 @@ const props = defineProps<{
   selectedPaths?: Set<string>;
   pinnedPaths?: string[];
   allBoxes?: BoxTargetOption[];
+  externalHoverBoxId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -29,6 +30,8 @@ const emit = defineEmits<{
   toggleCollapse: [widgetId: string];
   toggleAutoRollup: [widgetId: string];
   toggleViewMode: [widgetId: string];
+  toggleLock: [widgetId: string];
+  sortBox: [widgetId: string, mode: 'name' | 'freq' | 'recent'];
   moveItems: [itemPaths: string[], targetWidgetId: string];
   reorderItem: [widgetId: string, draggedPath: string, targetPath: string];
   pinDock: [itemPaths: string[]];
@@ -51,6 +54,7 @@ const isHovered = ref(false);
 const editingTitle = ref(false);
 const titleDraft = ref('');
 const colorPickerOpen = ref(false);
+const sortMenuOpen = ref(false);
 const moveSubmenuOpen = ref(false);
 const contextItem = ref<{
   item: DesktopItem;
@@ -62,7 +66,9 @@ const contextItem = ref<{
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
 const isDragOver = computed(
-  () => pointerDragState.active && pointerDragState.hoveredBoxId === props.widget.id,
+  () =>
+    (pointerDragState.active && pointerDragState.hoveredBoxId === props.widget.id) ||
+    props.externalHoverBoxId === props.widget.id,
 );
 const isRolledUp = computed(
   () => Boolean(props.widget.autoRollup) && !isHovered.value && !contextItem.value && !isDragOver.value,
@@ -250,6 +256,30 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           一键整理
         </button>
         <button
+          v-if="!widget.isInbox"
+          class="icon-btn"
+          type="button"
+          title="盒内排序"
+          @click.stop="sortMenuOpen = !sortMenuOpen"
+        >
+          ⇅
+        </button>
+        <div v-if="sortMenuOpen" class="sort-popover" @click.stop>
+          <button type="button" @click="emit('sortBox', widget.id, 'name'); sortMenuOpen = false">按名称</button>
+          <button type="button" @click="emit('sortBox', widget.id, 'freq'); sortMenuOpen = false">按频率</button>
+          <button type="button" @click="emit('sortBox', widget.id, 'recent'); sortMenuOpen = false">按最近</button>
+        </div>
+        <button
+          v-if="!widget.isInbox"
+          class="icon-btn"
+          :class="{ active: widget.locked }"
+          type="button"
+          :title="widget.locked ? '解锁分类盒' : '开启隐私遮罩锁'"
+          @click.stop="emit('toggleLock', widget.id)"
+        >
+          {{ widget.locked ? '🔒' : '🔓' }}
+        </button>
+        <button
           class="icon-btn"
           :class="{ active: widget.autoRollup }"
           type="button"
@@ -286,7 +316,12 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       </div>
     </header>
 
-    <div v-if="bodyVisible" class="box-body" :class="viewMode">
+    <div v-if="bodyVisible && widget.locked" class="privacy-mask" @click.stop="emit('toggleLock', widget.id)">
+      <span class="privacy-icon">🔒</span>
+      <span class="privacy-text">已开启隐私保护 · 点击解锁 ({{ items.length }} 项)</span>
+    </div>
+
+    <div v-else-if="bodyVisible" class="box-body" :class="viewMode">
       <div v-if="items.length === 0" class="empty-hint">
         {{ widget.isInbox ? '拖入此处移回星尘收件箱' : '拖拽图标到此处进行收纳' }}
       </div>
@@ -583,6 +618,55 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .icon-btn.danger:hover {
   color: var(--sw-danger);
+}
+
+.sort-popover {
+  position: absolute;
+  top: 38px;
+  right: 48px;
+  z-index: 65;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border-strong);
+  box-shadow: var(--sw-shadow);
+}
+
+.sort-popover button {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sort-popover button:hover {
+  background: var(--sw-accent-soft);
+}
+
+.privacy-mask {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  cursor: pointer;
+  color: var(--sw-text-muted);
+  background: rgba(8, 12, 24, 0.25);
+}
+
+.privacy-icon {
+  font-size: 24px;
+}
+
+.privacy-text {
+  font-size: 12px;
 }
 
 .box-body {

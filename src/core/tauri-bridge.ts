@@ -211,6 +211,32 @@ export const tauriBridge = {
     return MOCK_ITEMS;
   },
 
+  async inspectExternalPaths(paths: string[]): Promise<DesktopItem[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<DesktopItem[]>('inspect_external_paths', { paths });
+    }
+    return [];
+  },
+
+  async onExternalDragDrop(
+    cb: (ev: { type: 'enter' | 'over' | 'drop' | 'leave'; paths?: string[]; x?: number; y?: number }) => void,
+  ): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      return getCurrentWindow().onDragDropEvent((event) => {
+        const p = event.payload;
+        if (p.type === 'enter' || p.type === 'over') {
+          cb({ type: p.type, x: p.position.x, y: p.position.y, paths: 'paths' in p ? p.paths : undefined });
+        } else if (p.type === 'drop') {
+          cb({ type: 'drop', x: p.position.x, y: p.position.y, paths: p.paths });
+        } else {
+          cb({ type: 'leave' });
+        }
+      });
+    }
+    return () => {};
+  },
+
   async getItemIcons(
     items: Array<{ path: string; modifiedMs: number }>,
   ): Promise<Record<string, string>> {

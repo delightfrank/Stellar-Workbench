@@ -22,6 +22,7 @@ const props = defineProps<{
   pinnedPaths?: string[];
   allBoxes?: BoxTargetOption[];
   searchActive?: boolean;
+  externalHoverBoxId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   toggleCollapse: [widgetId: string];
   toggleAutoRollup: [widgetId: string];
   toggleViewMode: [widgetId: string];
+  toggleLock: [widgetId: string];
+  sortBox: [widgetId: string, mode: 'name' | 'freq' | 'recent'];
   moveItems: [itemPaths: string[], targetWidgetId: string];
   reorderItem: [widgetId: string, draggedPath: string, targetPath: string];
   pinDock: [itemPaths: string[]];
@@ -207,12 +210,15 @@ onUnmounted(() => {
           :selected-paths="selectedPaths"
           :pinned-paths="pinnedPaths"
           :all-boxes="allBoxes"
+          :external-hover-box-id="externalHoverBoxId"
           @launch="(p, admin) => emit('launch', p, admin)"
           @reveal="(p) => emit('reveal', p)"
           @select-item="(p, multi) => emit('selectItem', p, multi)"
           @toggle-collapse="(id) => emit('toggleCollapse', id)"
           @toggle-auto-rollup="(id) => emit('toggleAutoRollup', id)"
           @toggle-view-mode="(id) => emit('toggleViewMode', id)"
+          @toggle-lock="(id) => emit('toggleLock', id)"
+          @sort-box="(id, mode) => emit('sortBox', id, mode)"
           @move-items="(paths, targetId) => emit('moveItems', paths, targetId)"
           @reorder-item="(wId, dragged, target) => emit('reorderItem', wId, dragged, target)"
           @pin-dock="(paths) => emit('pinDock', paths)"
