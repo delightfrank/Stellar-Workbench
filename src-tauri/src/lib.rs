@@ -5,6 +5,7 @@ mod desktop_watcher;
 mod file_indexer;
 mod icon_extractor;
 mod launcher;
+mod single_instance;
 mod storage;
 mod tray;
 mod window_manager;
@@ -25,18 +26,27 @@ fn quit_app(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let Some(instance_guard) = single_instance::acquire_or_notify_existing() else {
+        return;
+    };
+
     let initial_cfg = storage::load_config().unwrap_or_default();
     let runtime_state = WorkbenchRuntimeState::default();
     let file_index_state = FileIndexState::default();
     let initial_search_dirs = initial_cfg.search_dirs.clone();
 
     tauri::Builder::default()
+        .manage(instance_guard)
         .manage(runtime_state)
         .manage(file_index_state.clone())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             tray::setup_tray(app.handle())?;
             tray::bind_orb_menu_events(app.handle());
+            single_instance::spawn_ipc_listener(
+                app.handle().clone(),
+                app.state::<single_instance::SingleInstanceGuard>().inner(),
+            );
             window_manager::apply_initial_window_state(
                 app.handle(),
                 initial_cfg.floating_ball_enabled,

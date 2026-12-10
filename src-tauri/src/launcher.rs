@@ -1,3 +1,24 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+static LAST_LAUNCH: OnceLock<Mutex<HashMap<(String, bool), Instant>>> = OnceLock::new();
+
+fn should_skip_duplicate_launch(path: &str, as_admin: bool) -> bool {
+    let map = LAST_LAUNCH.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (path.trim().to_lowercase(), as_admin);
+    let now = Instant::now();
+    if let Ok(mut guard) = map.lock() {
+        if let Some(prev) = guard.get(&key) {
+            if now.duration_since(*prev) < Duration::from_millis(800) {
+                return true;
+            }
+        }
+        guard.insert(key, now);
+    }
+    false
+}
+
 #[cfg(windows)]
 fn to_wide_null(s: &str) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -9,13 +30,18 @@ fn to_wide_null(s: &str) -> Vec<u16> {
 
 #[tauri::command]
 pub fn launch_item(path: String, as_admin: Option<bool>) -> Result<(), String> {
+    let admin = as_admin.unwrap_or(false);
+    if should_skip_duplicate_launch(&path, admin) {
+        return Ok(());
+    }
+
     #[cfg(windows)]
     {
         use windows::core::PCWSTR;
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-        let verb = if as_admin.unwrap_or(false) {
+        let verb = if admin {
             to_wide_null("runas")
         } else {
             to_wide_null("open")

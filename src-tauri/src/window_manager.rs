@@ -335,6 +335,40 @@ pub fn drop_workbench(
     drop_workbench_inner(&app, &state)
 }
 
+pub fn summon_existing_workbench(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    let state = app.state::<WorkbenchRuntimeState>();
+    let obscured = is_main_obscured_by_foreground(app, &win);
+
+    fit_main_to_work_area(&win);
+    let _ = win.show();
+    if let Ok(mut hidden) = state.hidden_by_user.lock() {
+        *hidden = false;
+    }
+    if let Ok(mut restore) = state.restore_hide_after_elevate.lock() {
+        *restore = false;
+    }
+
+    if obscured {
+        if let Ok(mut elevated) = state.elevated.lock() {
+            *elevated = true;
+        }
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+        emit_elevation(app, true, false);
+    } else {
+        if let Ok(mut elevated) = state.elevated.lock() {
+            *elevated = false;
+        }
+        let _ = win.set_always_on_top(false);
+        send_window_to_bottom(&win);
+        let _ = win.set_focus();
+        emit_elevation(app, false, false);
+    }
+}
+
 #[tauri::command]
 pub fn set_floating_ball_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     if let Some(orb) = app.get_webview_window("floating-ball") {

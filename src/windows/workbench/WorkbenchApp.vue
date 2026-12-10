@@ -251,7 +251,17 @@ function handleSelectItem(path: string | null, multi: boolean): void {
   }
 }
 
+const recentLaunchMap = new Map<string, number>();
+
 async function handleLaunch(path: string, asAdmin: boolean): Promise<void> {
+  const key = `${path}::${asAdmin ? '1' : '0'}`;
+  const now = Date.now();
+  const prev = recentLaunchMap.get(key) ?? 0;
+  if (now - prev < 800) {
+    return;
+  }
+  recentLaunchMap.set(key, now);
+
   if (newPaths.value.has(path)) {
     const next = new Set(newPaths.value);
     next.delete(path);
