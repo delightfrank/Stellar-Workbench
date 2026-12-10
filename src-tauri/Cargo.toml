@@ -1,6 +1,6 @@
 [package]
 name = "stellar-workbench"
-version = "0.1.0"
+version = "1.0.0"
 description = "星空工作台 · Stellar Workbench"
 authors = ["Stellar Workbench"]
 edition = "2021"
