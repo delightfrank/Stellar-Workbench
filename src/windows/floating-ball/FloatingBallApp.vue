@@ -57,7 +57,7 @@ function scheduleIdle(): void {
     if (!isHovered.value && !menuOpen.value) {
       isIdle.value = true;
     }
-  }, 3000);
+  }, 2200);
 }
 
 function onStageEnter(): void {
@@ -73,6 +73,7 @@ function onStageLeave(): void {
 
 function onPointerDown(e: MouseEvent): void {
   if (e.button !== 0) return;
+  if ((e.target as HTMLElement | null)?.closest('.orb-menu')) return;
   isIdle.value = false;
   clearIdleTimer();
 
@@ -96,6 +97,7 @@ function onPointerDown(e: MouseEvent): void {
         await getCurrentWindow().startDragging();
         dockedSide.value = await tauriBridge.snapFloatingBallToEdge();
       }
+      isHovered.value = false;
       scheduleIdle();
     }
   };
@@ -138,19 +140,28 @@ onMounted(async () => {
   const cfg = await tauriBridge.loadConfig();
   if (cfg.orbSide === 'left' || cfg.orbSide === 'right') {
     dockedSide.value = cfg.orbSide;
+  } else if (typeof cfg.orbX === 'number') {
+    dockedSide.value = cfg.orbX < window.screen.availWidth / 2 ? 'left' : 'right';
   }
   if (cfg.orbStyle) {
     orbStyle.value = cfg.orbStyle;
   }
   unlistenConfig = await tauriBridge.onConfigUpdated((next) => {
     if (next.orbStyle) orbStyle.value = next.orbStyle;
+    if (next.orbSide === 'left' || next.orbSide === 'right') {
+      dockedSide.value = next.orbSide;
+    }
   });
+  document.addEventListener('pointerleave', onStageLeave);
+  window.addEventListener('blur', onStageLeave);
   scheduleIdle();
 });
 
 onUnmounted(() => {
   clearIdleTimer();
   stopCpuPolling();
+  document.removeEventListener('pointerleave', onStageLeave);
+  window.removeEventListener('blur', onStageLeave);
   if (unlistenConfig) unlistenConfig();
 });
 </script>
@@ -158,8 +169,10 @@ onUnmounted(() => {
 <template>
   <div
     class="orb-stage"
+    :class="`dock-${dockedSide}`"
     @mouseenter="onStageEnter"
     @mouseleave="onStageLeave"
+    @mousedown="onPointerDown"
     @contextmenu="onContextMenu"
   >
     <button
@@ -171,7 +184,6 @@ onUnmounted(() => {
         { 'is-idle': isIdle && !isHovered && !menuOpen },
       ]"
       title="左键显示/隐藏工作台 · 按住自由拖动并贴边 · 右键快捷菜单"
-      @mousedown="onPointerDown"
     >
       <template v-if="orbStyle === 'cpu-ring'">
         <svg viewBox="0 0 48 48" class="cpu-svg">
@@ -216,10 +228,21 @@ onUnmounted(() => {
   width: 68px;
   height: 68px;
   display: grid;
-  place-items: center;
+  align-items: center;
+  justify-items: center;
   background: rgba(10, 14, 30, 0.012);
   overflow: hidden;
   cursor: pointer;
+}
+
+.orb-stage.dock-right {
+  justify-items: end;
+  padding-right: 4px;
+}
+
+.orb-stage.dock-left {
+  justify-items: start;
+  padding-left: 4px;
 }
 
 .stellar-orb {
@@ -288,18 +311,19 @@ onUnmounted(() => {
 }
 
 .stellar-orb.is-idle.dock-right {
-  transform: translateX(14px);
-  opacity: 0.52;
+  transform: translateX(16px) scale(0.92);
+  opacity: 0.38;
 }
 
 .stellar-orb.is-idle.dock-left {
-  transform: translateX(-14px);
-  opacity: 0.52;
+  transform: translateX(-16px) scale(0.92);
+  opacity: 0.38;
 }
 
+.orb-stage:hover .stellar-orb,
 .stellar-orb:hover {
   opacity: 1;
-  transform: translateX(0) scale(1.06);
+  transform: translateX(0) scale(1);
   border-color: rgba(210, 228, 255, 0.85);
 }
 
