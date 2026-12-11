@@ -167,24 +167,25 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    class="orb-stage"
-    :class="`dock-${dockedSide}`"
-    @mouseenter="onStageEnter"
-    @mouseleave="onStageLeave"
-    @mousedown="onPointerDown"
-    @contextmenu="onContextMenu"
-  >
-    <button
-      class="stellar-orb"
-      type="button"
-      :class="[
-        `dock-${dockedSide}`,
-        `style-${orbStyle}`,
-        { 'is-idle': isIdle && !isHovered && !menuOpen },
-      ]"
-      title="左键显示/隐藏工作台 · 按住自由拖动并贴边 · 右键快捷菜单"
+  <div class="orb-stage" :class="`dock-${dockedSide}`">
+    <div
+      class="orb-hitbox"
+      :class="`dock-${dockedSide}`"
+      @mouseenter="onStageEnter"
+      @mouseleave="onStageLeave"
+      @mousedown="onPointerDown"
+      @contextmenu="onContextMenu"
     >
+      <button
+        class="stellar-orb"
+        type="button"
+        :class="[
+          `dock-${dockedSide}`,
+          `style-${orbStyle}`,
+          { 'is-idle': isIdle && !isHovered && !menuOpen },
+        ]"
+        title="左键显示/隐藏工作台 · 按住自由拖动并贴边 · 右键快捷菜单"
+      >
       <template v-if="orbStyle === 'cpu-ring'">
         <svg viewBox="0 0 48 48" class="cpu-svg">
           <circle cx="24" cy="24" r="20" class="cpu-bg" />
@@ -209,39 +210,56 @@ onUnmounted(() => {
           fill="#eef6ff"
         />
       </svg>
-    </button>
+      </button>
 
-    <div v-if="menuOpen" class="orb-menu">
-      <button type="button" @click="tauriBridge.toggleWorkbench(); menuOpen = false">
-        显示/隐藏
-      </button>
-      <button type="button" @click="tauriBridge.toggleNativeDesktopIcons(); menuOpen = false">
-        原生图标
-      </button>
-      <button type="button" @click="tauriBridge.quitApp()">退出</button>
+      <div v-if="menuOpen" class="orb-menu">
+        <button type="button" @click="tauriBridge.toggleWorkbench(); menuOpen = false">
+          显示/隐藏
+        </button>
+        <button type="button" @click="tauriBridge.toggleNativeDesktopIcons(); menuOpen = false">
+          原生图标
+        </button>
+        <button type="button" @click="tauriBridge.quitApp()">退出</button>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 .orb-stage {
-  width: 68px;
-  height: 68px;
-  display: grid;
+  width: 100%;
+  height: 100%;
+  display: flex;
   align-items: center;
-  justify-items: center;
-  background: rgba(10, 14, 30, 0.012);
+  background: transparent;
   overflow: hidden;
-  cursor: pointer;
 }
 
 .orb-stage.dock-right {
-  justify-items: end;
-  padding-right: 4px;
+  justify-content: flex-end;
 }
 
 .orb-stage.dock-left {
-  justify-items: start;
+  justify-content: flex-start;
+}
+
+.orb-hitbox {
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  background: rgba(10, 14, 30, 0.012);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.orb-hitbox.dock-right {
+  justify-content: flex-end;
+  padding-right: 4px;
+}
+
+.orb-hitbox.dock-left {
+  justify-content: flex-start;
   padding-left: 4px;
 }
 
@@ -310,21 +328,29 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.stellar-orb.is-idle.dock-right {
-  transform: translateX(16px) scale(0.92);
-  opacity: 0.38;
+.orb-hitbox.dock-right .stellar-orb.is-idle {
+  transform: translateX(26px);
+  opacity: 0.5;
 }
 
-.stellar-orb.is-idle.dock-left {
-  transform: translateX(-16px) scale(0.92);
-  opacity: 0.38;
+.orb-hitbox.dock-left .stellar-orb.is-idle {
+  transform: translateX(-26px);
+  opacity: 0.5;
 }
 
-.orb-stage:hover .stellar-orb,
+.orb-hitbox.dock-right .stellar-orb.style-pill.is-idle {
+  transform: translateX(8px);
+}
+
+.orb-hitbox.dock-left .stellar-orb.style-pill.is-idle {
+  transform: translateX(-8px);
+}
+
+.orb-hitbox:hover .stellar-orb,
 .stellar-orb:hover {
   opacity: 1;
   transform: translateX(0) scale(1);
-  border-color: rgba(210, 228, 255, 0.85);
+  border-color: rgba(210, 228, 255, 0.9);
 }
 
 .stellar-orb:active {

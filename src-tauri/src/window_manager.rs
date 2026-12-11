@@ -83,6 +83,26 @@ fn clear_desktop_owner(win: &WebviewWindow) {
 fn clear_desktop_owner(_win: &WebviewWindow) {}
 
 #[cfg(windows)]
+fn configure_orb_tool_window(win: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    if let Ok(raw_hwnd) = win.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let next = (ex | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0;
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn configure_orb_tool_window(_win: &WebviewWindow) {}
+
+#[cfg(windows)]
 fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -> bool {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -250,6 +270,7 @@ pub fn apply_initial_window_state(
     }
 
     if let Some(orb_win) = app.get_webview_window("floating-ball") {
+        configure_orb_tool_window(&orb_win);
         let _ = orb_win.set_always_on_top(true);
         if let Some(m) = orb_win.primary_monitor().ok().flatten() {
             let area = m.work_area();
