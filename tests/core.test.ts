@@ -678,3 +678,25 @@ test('buildPresetState categorizes Chinese & international apps across all 4 ide
   assert.ok(gamesBox?.itemPaths.includes('C:\\Desktop\\Steam.lnk'));
   assert.ok(gamesBox?.itemPaths.includes('C:\\Desktop\\原神.lnk'));
 });
+
+
+import { moveWidgetToWorkspace } from '../src/core/workspace/reconciler.ts';
+
+test('moveWidgetToWorkspace migrates regular box with all items and refuses inbox or same-ws', () => {
+  const data = makeWorkspaces();
+  data.workspaces.push({ id: 'ws-second', name: '第二星域', widgets: [] });
+  data.workspaces[0].widgets[1].itemPaths = ['C:\\Desktop\\A.lnk', 'C:\\Desktop\\B.lnk'];
+
+  const sameRes = moveWidgetToWorkspace(data, 'ws-main', 'box-apps', 'ws-main');
+  assert.equal(sameRes.moved, false);
+
+  const inboxRes = moveWidgetToWorkspace(data, 'ws-main', 'box-inbox', 'ws-second');
+  assert.equal(inboxRes.moved, false);
+
+  const okRes = moveWidgetToWorkspace(data, 'ws-main', 'box-apps', 'ws-second');
+  assert.equal(okRes.moved, true);
+  assert.equal(okRes.data.workspaces[0].widgets.some((w) => w.id === 'box-apps'), false);
+  const movedBox = okRes.data.workspaces[1].widgets.find((w) => w.id === 'box-apps');
+  assert.ok(movedBox);
+  assert.deepEqual(movedBox.itemPaths, ['C:\\Desktop\\A.lnk', 'C:\\Desktop\\B.lnk']);
+});

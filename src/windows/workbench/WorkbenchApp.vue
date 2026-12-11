@@ -12,6 +12,7 @@ import {
   hideItemsInWorkbench,
   mergeDesktopAndExternal,
   moveItemsToBox,
+  moveWidgetToWorkspace,
   moveWorkspacePage,
   reconcileWorkspaceState,
   renameWorkspacePage,
@@ -696,6 +697,57 @@ function handlePreviewOnboardingTheme(themeId: ThemeId): void {
   if (!config.value) return;
   config.value.themeId = themeId;
   applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
+}
+
+const otherWorkspaces = computed(() =>
+  (workspacesData.value?.workspaces ?? [])
+    .filter((w) => w.id !== activeWorkspace.value?.id)
+    .map((w) => ({ id: w.id, name: w.name })),
+);
+
+async function handleMoveBoxToWorkspace(widgetId: string, targetWorkspaceId: string): Promise<void> {
+  if (!workspacesData.value || !activeWorkspace.value) return;
+  const srcBox = activeWorkspace.value.widgets.find((w) => w.id === widgetId);
+  const dstWs = workspacesData.value.workspaces.find((w) => w.id === targetWorkspaceId);
+  if (!srcBox || !dstWs) return;
+  pushUndo(`迁移「${srcBox.title}」到「${dstWs.name}」`);
+  const res = moveWidgetToWorkspace(
+    workspacesData.value,
+    activeWorkspace.value.id,
+    widgetId,
+    targetWorkspaceId,
+  );
+  if (res.moved) {
+    workspacesData.value = res.data;
+    await persistWorkspaces();
+    showToast(`已将「${srcBox.title}」连同全部图标迁移至「${dstWs.name}」`, true);
+  }
+}
+
+async function handleMoveBoxToNewWorkspace(widgetId: string): Promise<void> {
+  if (!workspacesData.value || !activeWorkspace.value) return;
+  const srcBox = activeWorkspace.value.widgets.find((w) => w.id === widgetId);
+  if (!srcBox) return;
+  pushUndo(`新建星域并移入「${srcBox.title}」`);
+  const newId = `ws-${Date.now().toString(36)}`;
+  const newName = `新星域 ${workspacesData.value.workspaces.length + 1}`;
+  workspacesData.value.workspaces.push({
+    id: newId,
+    name: newName,
+    widgets: [],
+  });
+  const res = moveWidgetToWorkspace(
+    workspacesData.value,
+    activeWorkspace.value.id,
+    widgetId,
+    newId,
+  );
+  if (res.moved) {
+    workspacesData.value = res.data;
+    workspacesData.value.activeWorkspaceId = newId;
+    await persistWorkspaces();
+    showToast(`已新建「${newName}」并移入「${srcBox.title}」`, true);
+  }
 }
 
 async function handleApplyLayoutPreset(preset: LayoutPresetId): Promise<void> {
@@ -1692,6 +1744,7 @@ onUnmounted(() => {
       :selected-paths="selectedPaths"
       :pinned-paths="pinnedPaths"
       :all-boxes="allCategoryBoxes"
+      :other-workspaces="otherWorkspaces"
       :search-active="false"
       :external-hover-box-id="externalHoverBoxId"
       @select-item="handleSelectItem"
@@ -1708,6 +1761,8 @@ onUnmounted(() => {
       @switch-workspace="switchWorkspace"
       @rename-box="handleRenameBox"
       @delete-box="handleDeleteBox"
+      @move-box-to-workspace="handleMoveBoxToWorkspace"
+      @move-box-to-new-workspace="handleMoveBoxToNewWorkspace"
       @smart-organize="handleSmartOrganize"
       @set-box-color="handleSetBoxColor"
       @edit-alias="openAliasModal"

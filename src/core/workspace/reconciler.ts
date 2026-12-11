@@ -4,6 +4,7 @@ import type {
   WorkbenchConfig,
   WorkspacesData,
 } from '../plugin-host/types.ts';
+import { findNextOpenSlot } from '../canvas/layoutMath.ts';
 
 function clonePlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -491,4 +492,41 @@ export function sortItemsInBox(
     return next;
   }
   return next;
+}
+
+
+/**
+ * Moves an entire regular category box (preserving all its items, colors, locks, and ID)
+ * to another workspace page, placing it in the next non-overlapping open slot.
+ */
+export function moveWidgetToWorkspace(
+  data: WorkspacesData,
+  sourceWorkspaceId: string,
+  widgetId: string,
+  targetWorkspaceId: string,
+): { data: WorkspacesData; moved: boolean } {
+  if (!sourceWorkspaceId || !targetWorkspaceId || sourceWorkspaceId === targetWorkspaceId) {
+    return { data, moved: false };
+  }
+  const next: WorkspacesData = clonePlain(data);
+  const srcWs = next.workspaces.find((w) => w.id === sourceWorkspaceId);
+  const dstWs = next.workspaces.find((w) => w.id === targetWorkspaceId);
+  if (!srcWs || !dstWs) {
+    return { data, moved: false };
+  }
+  const idx = srcWs.widgets.findIndex((w) => w.id === widgetId);
+  if (idx < 0) {
+    return { data, moved: false };
+  }
+  const widget = srcWs.widgets[idx];
+  if (widget.isInbox) {
+    return { data, moved: false };
+  }
+
+  srcWs.widgets.splice(idx, 1);
+  const slot = findNextOpenSlot(dstWs.widgets, widget.w, widget.h);
+  widget.col = slot.col;
+  widget.row = slot.row;
+  dstWs.widgets.push(widget);
+  return { data: next, moved: true };
 }

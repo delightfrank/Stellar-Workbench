@@ -25,6 +25,7 @@ const props = defineProps<{
   selectedPaths?: Set<string>;
   pinnedPaths?: string[];
   allBoxes?: BoxTargetOption[];
+  otherWorkspaces?: Array<{ id: string; name: string }>;
   searchActive?: boolean;
   externalHoverBoxId?: string | null;
 }>();
@@ -44,6 +45,8 @@ const emit = defineEmits<{
   switchWorkspace: [workspaceId: string];
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
+  moveBoxToWorkspace: [widgetId: string, targetWorkspaceId: string];
+  moveBoxToNewWorkspace: [widgetId: string];
   smartOrganize: [];
   setBoxColor: [widgetId: string, color: string];
   editAlias: [item: DesktopItem];
@@ -214,6 +217,7 @@ onUnmounted(() => {
           :selected-paths="selectedPaths"
           :pinned-paths="pinnedPaths"
           :all-boxes="allBoxes"
+          :other-workspaces="otherWorkspaces"
           :external-hover-box-id="externalHoverBoxId"
           @launch="(p: string, admin: boolean) => emit('launch', p, admin)"
           @reveal="(p: string) => emit('reveal', p)"
@@ -229,6 +233,8 @@ onUnmounted(() => {
           @switch-workspace="(wsId) => emit('switchWorkspace', wsId)"
           @rename-box="(id, title) => emit('renameBox', id, title)"
           @delete-box="(id) => emit('deleteBox', id)"
+          @move-box-to-workspace="(id, wsId) => emit('moveBoxToWorkspace', id, wsId)"
+          @move-box-to-new-workspace="(id) => emit('moveBoxToNewWorkspace', id)"
           @smart-organize="emit('smartOrganize')"
           @set-box-color="(id, color) => emit('setBoxColor', id, color)"
           @edit-alias="(item) => emit('editAlias', item)"

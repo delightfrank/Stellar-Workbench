@@ -20,6 +20,7 @@ const props = defineProps<{
   selectedPaths?: Set<string>;
   pinnedPaths?: string[];
   allBoxes?: BoxTargetOption[];
+  otherWorkspaces?: Array<{ id: string; name: string }>;
   externalHoverBoxId?: string | null;
 }>();
 
@@ -38,6 +39,8 @@ const emit = defineEmits<{
   switchWorkspace: [workspaceId: string];
   renameBox: [widgetId: string, title: string];
   deleteBox: [widgetId: string];
+  moveBoxToWorkspace: [widgetId: string, targetWorkspaceId: string];
+  moveBoxToNewWorkspace: [widgetId: string];
   smartOrganize: [];
   setBoxColor: [widgetId: string, color: string];
   editAlias: [item: DesktopItem];
@@ -55,6 +58,7 @@ const editingTitle = ref(false);
 const titleDraft = ref('');
 const colorPickerOpen = ref(false);
 const sortMenuOpen = ref(false);
+const wsMoveMenuOpen = ref(false);
 const moveSubmenuOpen = ref(false);
 const moveSubmenuPinned = ref(false);
 let submenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -236,8 +240,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   >
     <header
       class="box-header"
-      title="按住标题栏可拖动位置"
+      :title="widget.isInbox ? '按住标题栏可拖动位置' : '按住标题栏可拖动 · 右键可整盒迁移'"
       @mousedown="onHeaderMouseDown"
+      @contextmenu.prevent.stop="!widget.isInbox && (wsMoveMenuOpen = !wsMoveMenuOpen)"
     >
       <div class="box-title-group">
         <span
@@ -292,8 +297,33 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           v-if="!widget.isInbox"
           class="icon-btn"
           type="button"
+          title="整盒迁移到其他星域"
+          @click.stop="wsMoveMenuOpen = !wsMoveMenuOpen; sortMenuOpen = false"
+        >
+          ↗
+        </button>
+        <div v-if="wsMoveMenuOpen && !widget.isInbox" class="sort-popover" @click.stop>
+          <button
+            v-for="ws in otherWorkspaces ?? []"
+            :key="ws.id"
+            type="button"
+            @click="emit('moveBoxToWorkspace', widget.id, ws.id); wsMoveMenuOpen = false"
+          >
+            移至「{{ ws.name }}」
+          </button>
+          <button
+            type="button"
+            @click="emit('moveBoxToNewWorkspace', widget.id); wsMoveMenuOpen = false"
+          >
+            ＋ 新建星域并移入
+          </button>
+        </div>
+        <button
+          v-if="!widget.isInbox"
+          class="icon-btn"
+          type="button"
           title="盒内排序"
-          @click.stop="sortMenuOpen = !sortMenuOpen"
+          @click.stop="sortMenuOpen = !sortMenuOpen; wsMoveMenuOpen = false"
         >
           ⇅
         </button>
