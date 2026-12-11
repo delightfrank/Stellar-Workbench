@@ -108,6 +108,8 @@ pub struct WorkbenchConfig {
     pub privacy_pin: Option<String>,
     #[serde(default)]
     pub preferred_monitor_index: Option<usize>,
+    #[serde(default)]
+    pub onboarding_completed: bool,
 }
 
 impl Default for WorkbenchConfig {
@@ -137,6 +139,7 @@ impl Default for WorkbenchConfig {
             ai_enabled: true,
             privacy_pin: None,
             preferred_monitor_index: None,
+            onboarding_completed: false,
         }
     }
 }

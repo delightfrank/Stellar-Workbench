@@ -638,3 +638,36 @@ test('applyLayoutPreset arranges widgets cleanly for hero-left, three-col, and c
   assert.equal(compact[0].w, 3);
   assert.equal(compact[1].col, 4);
 });
+
+
+import { buildPresetState, IDENTITY_PRESETS } from '../src/core/workspace/presets.ts';
+
+test('buildPresetState categorizes Chinese & international apps across all 4 identity presets', () => {
+  assert.equal(IDENTITY_PRESETS.length, 4);
+  const items = [
+    makeItem({ path: 'C:\\Desktop\\微信.lnk', name: '微信', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\WPS Office.lnk', name: 'WPS Office', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\VS Code.lnk', name: 'VS Code', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\Photoshop.lnk', name: 'Photoshop', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\剪映专业版.lnk', name: '剪映专业版', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\Steam.lnk', name: 'Steam', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\原神.lnk', name: '原神', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\项目资料', name: '项目资料', extension: '', isDir: true }),
+  ];
+
+  const office = buildPresetState('office', items, makeWorkspaces(), makeConfig(true));
+  assert.ok(office.organizedCount >= 3);
+  assert.ok(office.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-comm')?.itemPaths.includes('C:\\Desktop\\微信.lnk'));
+
+  const dev = buildPresetState('developer', items, makeWorkspaces(), makeConfig(true));
+  assert.ok(dev.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-coding')?.itemPaths.includes('C:\\Desktop\\VS Code.lnk'));
+
+  const creator = buildPresetState('creator', items, makeWorkspaces(), makeConfig(true));
+  assert.ok(creator.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-design')?.itemPaths.includes('C:\\Desktop\\Photoshop.lnk'));
+  assert.ok(creator.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-video')?.itemPaths.includes('C:\\Desktop\\剪映专业版.lnk'));
+
+  const gamer = buildPresetState('gamer', items, makeWorkspaces(), makeConfig(true));
+  const gamesBox = gamer.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-games');
+  assert.ok(gamesBox?.itemPaths.includes('C:\\Desktop\\Steam.lnk'));
+  assert.ok(gamesBox?.itemPaths.includes('C:\\Desktop\\原神.lnk'));
+});

@@ -65,6 +65,7 @@ export interface WorkbenchConfig {
   aiEnabled?: boolean;
   privacyPin?: string;
   preferredMonitorIndex?: number | null;
+  onboardingCompleted?: boolean;
 }
 
 export interface GridWidgetPlacement {

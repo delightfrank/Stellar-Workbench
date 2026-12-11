@@ -27,6 +27,8 @@ import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
 import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
+import OnboardingModal from '@/widgets/onboarding/OnboardingModal.vue';
+import { buildPresetState, type IdentityPresetId } from '@/core/workspace/presets';
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS, WORKSPACE_GRADIENTS } from '@/core/theme/themes';
@@ -43,6 +45,7 @@ import type {
   ExternalPluginMeta,
   IndexStats,
   MonitorInfo,
+  ThemeId,
   WorkbenchConfig,
   WorkflowScene,
   WorkspacesData,
@@ -123,6 +126,7 @@ const monitors = ref<MonitorInfo[]>([]);
 const fetchingWebMeta = ref(false);
 const fetchedWebIcon = ref<string | null>(null);
 const workspaceBgImageUrl = ref<string | null>(null);
+const onboardingOpen = ref(false);
 let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -648,6 +652,46 @@ async function handleFetchWebMeta(): Promise<void> {
   } finally {
     fetchingWebMeta.value = false;
   }
+}
+
+async function handleCompleteOnboarding(payload: {
+  presetId: IdentityPresetId;
+  themeId: ThemeId;
+  hideNativeIcons: boolean;
+}): Promise<void> {
+  if (!config.value || !workspacesData.value) return;
+  const result = buildPresetState(
+    payload.presetId,
+    mergedItems.value,
+    workspacesData.value,
+    config.value,
+  );
+  result.config.themeId = payload.themeId;
+  result.config.onboardingCompleted = true;
+  result.config.restoreNativeIconsOnExit = true;
+  config.value = result.config;
+  workspacesData.value = result.workspacesData;
+  applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
+  await Promise.all([tauriBridge.saveConfig(config.value), persistWorkspaces()]);
+  if (payload.hideNativeIcons) {
+    await tauriBridge.toggleNativeDesktopIcons();
+  }
+  onboardingOpen.value = false;
+  showToast(`✦ 星空工作台已就绪！已为您自动归类 ${result.organizedCount} 个桌面项目`);
+}
+
+async function handleSkipOnboarding(): Promise<void> {
+  if (config.value) {
+    config.value.onboardingCompleted = true;
+    await tauriBridge.saveConfig(config.value);
+  }
+  onboardingOpen.value = false;
+}
+
+function handlePreviewOnboardingTheme(themeId: ThemeId): void {
+  if (!config.value) return;
+  config.value.themeId = themeId;
+  applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
 }
 
 async function handleApplyLayoutPreset(preset: LayoutPresetId): Promise<void> {
@@ -1697,6 +1741,15 @@ onUnmounted(() => {
       @close="quickLookPath = null"
     />
 
+    <OnboardingModal
+      :open="onboardingOpen"
+      :desktop-count="mergedItems.length"
+      :current-theme-id="config?.themeId ?? 'starlight-mist'"
+      @preview-theme="handlePreviewOnboardingTheme"
+      @complete="handleCompleteOnboarding"
+      @close="handleSkipOnboarding"
+    />
+
     <AiAssistantDrawer
       :open="aiOpen"
       :initial-prompt="aiInitialPrompt"
@@ -1795,6 +1848,13 @@ onUnmounted(() => {
                     </button>
                     <button class="pill-btn" type="button" @click="handleResetAndReorganize">
                       按规则重整全部图标
+                    </button>
+                    <button
+                      class="pill-btn"
+                      type="button"
+                      @click="settingsOpen = false; onboardingOpen = true"
+                    >
+                      ✨ 重新运行开箱引导
                     </button>
                   </div>
                 </div>
