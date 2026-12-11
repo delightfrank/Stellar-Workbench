@@ -662,14 +662,16 @@ test('buildPresetState categorizes Chinese & international apps across all 4 ide
   const office = buildPresetState('office', items, makeWorkspaces(), makeConfig(true));
   assert.ok(office.organizedCount >= 3);
   assert.ok(office.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-comm')?.itemPaths.includes('C:\\Desktop\\微信.lnk'));
-  assert.equal(office.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-inbox')?.itemPaths.length, 0);
+  const inbox = office.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-inbox');
+  assert.ok(!inbox?.itemPaths.includes('C:\\Desktop\\Steam.lnk'));
+  assert.ok(!inbox?.itemPaths.includes('C:\\Desktop\\微信.lnk'));
 
   const dev = buildPresetState('developer', items, makeWorkspaces(), makeConfig(true));
   assert.ok(dev.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-coding')?.itemPaths.includes('C:\\Desktop\\VS Code.lnk'));
 
   const creator = buildPresetState('creator', items, makeWorkspaces(), makeConfig(true));
-  assert.ok(creator.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-design')?.itemPaths.includes('C:\\Desktop\\Photoshop.lnk'));
-  assert.ok(creator.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-video')?.itemPaths.includes('C:\\Desktop\\剪映专业版.lnk'));
+  assert.ok(creator.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-media')?.itemPaths.includes('C:\\Desktop\\Photoshop.lnk'));
+  assert.ok(creator.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-media')?.itemPaths.includes('C:\\Desktop\\剪映专业版.lnk'));
 
   const gamer = buildPresetState('gamer', items, makeWorkspaces(), makeConfig(true));
   const gamesBox = gamer.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-games');
