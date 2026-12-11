@@ -1,6 +1,9 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+static ORB_ANIM_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub struct WorkbenchRuntimeState {
     pub hidden_by_user: Mutex<bool>,
@@ -101,6 +104,36 @@ fn configure_orb_tool_window(win: &WebviewWindow) {
 
 #[cfg(not(windows))]
 fn configure_orb_tool_window(_win: &WebviewWindow) {}
+
+#[cfg(windows)]
+fn enforce_orb_exact_size(win: &WebviewWindow) -> (i32, i32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSENDCHANGING,
+    };
+
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let px = (56.0 * scale).round().max(40.0) as i32;
+    if let Ok(raw_hwnd) = win.hwnd() {
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(raw_hwnd.0),
+                HWND_TOPMOST,
+                0,
+                0,
+                px,
+                px,
+                SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOSENDCHANGING,
+            );
+        }
+    }
+    (px, px)
+}
+
+#[cfg(not(windows))]
+fn enforce_orb_exact_size(_win: &WebviewWindow) -> (i32, i32) {
+    (56, 56)
+}
 
 #[cfg(windows)]
 fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -> bool {
@@ -271,18 +304,17 @@ pub fn apply_initial_window_state(
 
     if let Some(orb_win) = app.get_webview_window("floating-ball") {
         configure_orb_tool_window(&orb_win);
+        let (ball_w, ball_h) = enforce_orb_exact_size(&orb_win);
         let _ = orb_win.set_always_on_top(true);
         if let Some(m) = orb_win.primary_monitor().ok().flatten() {
             let area = m.work_area();
-            let ball_w = orb_win.outer_size().map(|s| s.width as i32).unwrap_or(68);
-            let ball_h = orb_win.outer_size().map(|s| s.height as i32).unwrap_or(68);
-            let default_x = area.position.x + area.size.width as i32 - ball_w;
-            let default_y = area.position.y + (area.size.height as i32) / 2 - 34;
+            let default_x = area.position.x + area.size.width as i32 - ball_w - 6;
+            let default_y = area.position.y + (area.size.height as i32) / 2 - ball_h / 2;
 
-            let min_x = area.position.x;
-            let max_x = area.position.x + area.size.width as i32 - ball_w;
-            let min_y = area.position.y;
-            let max_y = (area.position.y + area.size.height as i32 - ball_h).max(min_y);
+            let min_x = area.position.x - ball_w;
+            let max_x = area.position.x + area.size.width as i32 - ball_w - 6;
+            let min_y = area.position.y + 8;
+            let max_y = (area.position.y + area.size.height as i32 - ball_h - 8).max(min_y);
 
             let x = orb_x.unwrap_or(default_x).clamp(min_x, max_x);
             let y = orb_y.unwrap_or(default_y).clamp(min_y, max_y);
@@ -590,6 +622,198 @@ pub fn snap_floating_ball_to_edge(app: AppHandle) -> Result<String, String> {
     }
 
     Ok(side)
+}
+
+#[tauri::command]
+pub fn get_orb_drag_anchor(app: AppHandle) -> Result<(i32, i32, i32, i32), String> {
+    let orb = app
+        .get_webview_window("floating-ball")
+        .ok_or_else(|| "Floating ball window not found".to_string())?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+        let raw_hwnd = orb.hwnd().map_err(|e| e.to_string())?;
+        let mut pt = POINT::default();
+        let mut rect = RECT::default();
+        unsafe {
+            GetCursorPos(&mut pt).map_err(|e| e.to_string())?;
+            GetWindowRect(HWND(raw_hwnd.0), &mut rect).map_err(|e| e.to_string())?;
+        }
+        return Ok((pt.x, pt.y, rect.left, rect.top));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = orb;
+        Ok((0, 0, 0, 0))
+    }
+}
+
+#[tauri::command]
+pub fn move_orb_to_cursor(app: AppHandle, offset_x: i32, offset_y: i32) -> Result<(), String> {
+    let orb = app
+        .get_webview_window("floating-ball")
+        .ok_or_else(|| "Floating ball window not found".to_string())?;
+    ORB_ANIM_GEN.fetch_add(1, Ordering::Relaxed);
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, POINT};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetCursorPos, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSENDCHANGING,
+        };
+        let (px, _) = enforce_orb_exact_size(&orb);
+        let raw_hwnd = orb.hwnd().map_err(|e| e.to_string())?;
+        let mut pt = POINT::default();
+        unsafe {
+            GetCursorPos(&mut pt).map_err(|e| e.to_string())?;
+            let _ = SetWindowPos(
+                HWND(raw_hwnd.0),
+                HWND_TOPMOST,
+                pt.x - offset_x,
+                pt.y - offset_y,
+                px,
+                px,
+                SWP_NOACTIVATE | SWP_NOSENDCHANGING,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (orb, offset_x, offset_y);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_orb_dock_state(
+    app: AppHandle,
+    tucked: bool,
+    save_pos: bool,
+) -> Result<String, String> {
+    let orb = app
+        .get_webview_window("floating-ball")
+        .ok_or_else(|| "Floating ball window not found".to_string())?;
+    let (bw, bh) = enforce_orb_exact_size(&orb);
+    let pos = orb.outer_position().map_err(|e| e.to_string())?;
+    let monitor = orb
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| orb.primary_monitor().ok().flatten())
+        .ok_or_else(|| "No monitor found".to_string())?;
+
+    let area = monitor.work_area();
+    let area_left = area.position.x;
+    let area_right = area.position.x + area.size.width as i32;
+    let mid_x = area_left + (area.size.width as i32) / 2;
+    let side = if pos.x + bw / 2 <= mid_x {
+        "left".to_string()
+    } else {
+        "right".to_string()
+    };
+
+    let expanded_x = if side == "left" {
+        area_left + 6
+    } else {
+        area_right - bw - 6
+    };
+    let target_x = if tucked {
+        if side == "left" {
+            area_left - (bw * 56 / 100)
+        } else {
+            area_right - (bw * 44 / 100)
+        }
+    } else {
+        expanded_x
+    };
+
+    let min_y = area.position.y + 8;
+    let max_y = (area.position.y + area.size.height as i32 - bh - 8).max(min_y);
+    let target_y = pos.y.clamp(min_y, max_y);
+
+    if save_pos {
+        if let Ok(mut cfg) = crate::storage::load_config() {
+            cfg.orb_x = Some(expanded_x);
+            cfg.orb_y = Some(target_y);
+            cfg.orb_side = Some(side.clone());
+            let _ = crate::storage::save_config_to_disk(&cfg);
+        }
+    }
+
+    let gen = ORB_ANIM_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    let start_x = pos.x;
+    let start_y = pos.y;
+
+    #[cfg(windows)]
+    {
+        if let Ok(raw_hwnd) = orb.hwnd() {
+            let hwnd_val = raw_hwnd.0 as isize;
+            std::thread::spawn(move || {
+                use windows::Win32::Foundation::HWND;
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSENDCHANGING, SWP_NOSIZE,
+                };
+                let steps = 10;
+                for i in 1..=steps {
+                    if ORB_ANIM_GEN.load(Ordering::Relaxed) != gen {
+                        return;
+                    }
+                    let t = i as f32 / steps as f32;
+                    let ease = 1.0 - (1.0 - t).powi(3);
+                    let cur_x = start_x + ((target_x - start_x) as f32 * ease).round() as i32;
+                    let cur_y = start_y + ((target_y - start_y) as f32 * ease).round() as i32;
+                    unsafe {
+                        let _ = SetWindowPos(
+                            HWND(hwnd_val as *mut core::ffi::c_void),
+                            HWND_TOPMOST,
+                            cur_x,
+                            cur_y,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING,
+                        );
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(14));
+                }
+            });
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (gen, start_x, start_y, target_x, target_y);
+    }
+
+    Ok(side)
+}
+
+#[tauri::command]
+pub fn is_cursor_over_orb(app: AppHandle) -> Result<bool, String> {
+    let orb = app
+        .get_webview_window("floating-ball")
+        .ok_or_else(|| "Floating ball window not found".to_string())?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+        let raw_hwnd = orb.hwnd().map_err(|e| e.to_string())?;
+        let mut pt = POINT::default();
+        let mut rect = RECT::default();
+        unsafe {
+            if GetCursorPos(&mut pt).is_err() || GetWindowRect(HWND(raw_hwnd.0), &mut rect).is_err() {
+                return Ok(false);
+            }
+        }
+        let pad = 8;
+        return Ok(pt.x >= rect.left - pad
+            && pt.x <= rect.right + pad
+            && pt.y >= rect.top - pad
+            && pt.y <= rect.bottom + pad);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = orb;
+        Ok(false)
+    }
 }
 
 #[tauri::command]

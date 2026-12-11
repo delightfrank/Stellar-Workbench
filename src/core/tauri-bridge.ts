@@ -566,6 +566,34 @@ export const tauriBridge = {
     return 'left';
   },
 
+  async getOrbDragAnchor(): Promise<[number, number, number, number]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<[number, number, number, number]>('get_orb_drag_anchor');
+    }
+    return [0, 0, 0, 0];
+  },
+
+  async moveOrbToCursor(offsetX: number, offsetY: number): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('move_orb_to_cursor', { offsetX, offsetY });
+    }
+  },
+
+  async setOrbDockState(tucked: boolean, savePos = false): Promise<'left' | 'right'> {
+    if (isTauriRuntime()) {
+      const side = await invokeTauri<string>('set_orb_dock_state', { tucked, savePos });
+      return side === 'right' ? 'right' : 'left';
+    }
+    return 'right';
+  },
+
+  async isCursorOverOrb(): Promise<boolean> {
+    if (isTauriRuntime()) {
+      return invokeTauri<boolean>('is_cursor_over_orb');
+    }
+    return false;
+  },
+
   async updateGlobalHotkey(enabled: boolean, hotkey: string): Promise<void> {
     if (isTauriRuntime()) {
       await invokeTauri<void>('update_global_hotkey', { enabled, hotkey });
