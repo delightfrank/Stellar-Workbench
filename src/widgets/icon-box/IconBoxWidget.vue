@@ -471,6 +471,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border-radius: var(--sw-radius);
   box-shadow: var(--sw-shadow), var(--sw-highlight);
   overflow: hidden;
+  isolation: isolate;
+  contain: paint;
+  backface-visibility: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 

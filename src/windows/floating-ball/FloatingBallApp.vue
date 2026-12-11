@@ -268,10 +268,10 @@ onUnmounted(() => {
 .orb-stage {
   width: 100%;
   height: 100%;
-  padding: 3px;
+  padding: 4px;
   display: grid;
   place-items: center;
-  background: rgba(10, 14, 30, 0.012);
+  background: transparent;
   cursor: pointer;
   touch-action: none;
 }
@@ -289,7 +289,7 @@ onUnmounted(() => {
   );
   box-shadow:
     inset 0 1px 2px rgba(255, 255, 255, 0.35),
-    0 4px 14px rgba(10, 18, 42, 0.55);
+    0 1px 3px rgba(0, 0, 0, 0.25);
   color: #f3f7ff;
   cursor: pointer;
   display: grid;
