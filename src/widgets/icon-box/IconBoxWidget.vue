@@ -56,6 +56,34 @@ const titleDraft = ref('');
 const colorPickerOpen = ref(false);
 const sortMenuOpen = ref(false);
 const moveSubmenuOpen = ref(false);
+const moveSubmenuPinned = ref(false);
+let submenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+function openMoveSubmenu(): void {
+  if (submenuCloseTimer) {
+    clearTimeout(submenuCloseTimer);
+    submenuCloseTimer = null;
+  }
+  moveSubmenuOpen.value = true;
+}
+
+function scheduleCloseMoveSubmenu(): void {
+  if (moveSubmenuPinned.value) return;
+  if (submenuCloseTimer) clearTimeout(submenuCloseTimer);
+  submenuCloseTimer = setTimeout(() => {
+    moveSubmenuOpen.value = false;
+    submenuCloseTimer = null;
+  }, 240);
+}
+
+function togglePinMoveSubmenu(): void {
+  if (submenuCloseTimer) {
+    clearTimeout(submenuCloseTimer);
+    submenuCloseTimer = null;
+  }
+  moveSubmenuPinned.value = !moveSubmenuPinned.value;
+  moveSubmenuOpen.value = moveSubmenuPinned.value;
+}
 const contextItem = ref<{
   item: DesktopItem;
   x: number;
@@ -167,8 +195,13 @@ function openContextMenu(e: MouseEvent, item: DesktopItem): void {
 }
 
 function closeContextMenu(): void {
+  if (submenuCloseTimer) {
+    clearTimeout(submenuCloseTimer);
+    submenuCloseTimer = null;
+  }
   contextItem.value = null;
   moveSubmenuOpen.value = false;
+  moveSubmenuPinned.value = false;
   window.removeEventListener('mousedown', onWindowMouseDown);
 }
 
@@ -390,16 +423,18 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
         </button>
         <div
           class="submenu-wrap"
-          @mouseenter="moveSubmenuOpen = true"
-          @mouseleave="moveSubmenuOpen = false"
+          @mouseenter="openMoveSubmenu"
+          @mouseleave="scheduleCloseMoveSubmenu"
         >
-          <button type="button" @click="moveSubmenuOpen = !moveSubmenuOpen">
+          <button type="button" @click.stop="togglePinMoveSubmenu">
             移动到分类盒 ▸
           </button>
           <div
             v-if="moveSubmenuOpen && allBoxes"
             class="submenu-list"
             :class="{ 'flip-left': contextItem.flipLeft, 'flip-up': contextItem.flipUp }"
+            @mouseenter="openMoveSubmenu"
+            @mouseleave="scheduleCloseMoveSubmenu"
           >
             <button
               v-for="b in allBoxes.filter((x) => x.id !== widget.id)"
@@ -841,7 +876,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .submenu-list {
   position: absolute;
-  left: calc(100% + 4px);
+  left: 100%;
   top: -4px;
   min-width: 176px;
   max-height: 220px;
@@ -856,9 +891,23 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
 }
 
+.submenu-list::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -10px;
+  width: 10px;
+}
+
 .submenu-list.flip-left {
   left: auto;
-  right: calc(100% + 4px);
+  right: 100%;
+}
+
+.submenu-list.flip-left::before {
+  left: auto;
+  right: -10px;
 }
 
 .submenu-list.flip-up {
