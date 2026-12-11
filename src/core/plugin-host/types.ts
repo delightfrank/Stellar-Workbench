@@ -64,6 +64,7 @@ export interface WorkbenchConfig {
   orbStyle?: OrbStylePreset;
   aiEnabled?: boolean;
   privacyPin?: string;
+  preferredMonitorIndex?: number | null;
 }
 
 export interface GridWidgetPlacement {
@@ -83,10 +84,18 @@ export interface GridWidgetPlacement {
   itemPaths: string[];
 }
 
+export interface WorkspaceBackground {
+  mode: 'system' | 'gradient' | 'image';
+  gradientId?: string;
+  imagePath?: string;
+  dim?: number;
+}
+
 export interface WorkspacePage {
   id: string;
   name: string;
   accentColor?: string;
+  background?: WorkspaceBackground;
   widgets: GridWidgetPlacement[];
 }
 
@@ -192,6 +201,19 @@ export interface PortEntry {
 export interface ComPortEntry {
   portName: string;
   deviceName: string;
+}
+
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+}
+
+export interface WebEntryMeta {
+  title: string;
+  iconDataUrl?: string | null;
 }
 
 export interface DataPathsInfo {

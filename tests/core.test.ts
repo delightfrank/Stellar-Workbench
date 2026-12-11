@@ -615,3 +615,26 @@ test('parseLocalWorkbenchCommand supports clipboard, script, recent files, focus
   assert.equal(chainRes.actions[1].type, 'invoke_plugin_tool');
   assert.equal(chainRes.actions[2].type, 'toggle_native_icons');
 });
+
+
+import { applyLayoutPreset } from '../src/core/canvas/layoutMath.ts';
+import { WORKSPACE_GRADIENTS } from '../src/core/theme/themes.ts';
+
+test('applyLayoutPreset arranges widgets cleanly for hero-left, three-col, and compact-grid', () => {
+  const ws = makeWorkspaces().workspaces[0].widgets;
+  assert.equal(WORKSPACE_GRADIENTS.length, 6);
+
+  const hero = applyLayoutPreset(ws, 'hero-left');
+  assert.equal(hero[0].col, 1);
+  assert.equal(hero[0].w, 6);
+  assert.equal(hero[1].col, 7);
+
+  const three = applyLayoutPreset(ws, 'three-col');
+  assert.equal(three[0].col, 1);
+  assert.equal(three[1].col, 5);
+  assert.equal(three[2].col, 9);
+
+  const compact = applyLayoutPreset(ws, 'compact-grid');
+  assert.equal(compact[0].w, 3);
+  assert.equal(compact[1].col, 4);
+});

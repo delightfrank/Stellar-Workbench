@@ -293,9 +293,23 @@ pub fn apply_initial_window_state(
     floating_ball_enabled: bool,
     orb_x: Option<i32>,
     orb_y: Option<i32>,
+    preferred_monitor_index: Option<usize>,
 ) {
     if let Some(main_win) = app.get_webview_window("main") {
-        fit_main_to_work_area(&main_win);
+        let mut positioned = false;
+        if let Some(idx) = preferred_monitor_index {
+            if let Ok(monitors) = main_win.available_monitors() {
+                if let Some(m) = monitors.get(idx) {
+                    let area = m.work_area();
+                    let _ = main_win.set_position(area.position);
+                    let _ = main_win.set_size(area.size);
+                    positioned = true;
+                }
+            }
+        }
+        if !positioned {
+            fit_main_to_work_area(&main_win);
+        }
         let _ = main_win.set_always_on_top(false);
         shield_from_show_desktop(&main_win);
         let _ = main_win.show();
@@ -814,6 +828,74 @@ pub fn is_cursor_over_orb(app: AppHandle) -> Result<bool, String> {
         let _ = orb;
         Ok(false)
     }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorInfo {
+    pub index: usize,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub is_primary: bool,
+}
+
+#[tauri::command]
+pub fn list_monitors(app: AppHandle) -> Result<Vec<MonitorInfo>, String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+    let primary_name = win
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .and_then(|m| m.name().map(|s| s.to_string()));
+    let monitors = win.available_monitors().map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(monitors.len());
+    for (idx, m) in monitors.into_iter().enumerate() {
+        let name = m
+            .name()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| format!("显示器 {}", idx + 1));
+        let size = m.size();
+        let is_primary = primary_name.as_deref() == Some(name.as_str()) || idx == 0;
+        out.push(MonitorInfo {
+            index: idx,
+            name,
+            width: size.width,
+            height: size.height,
+            is_primary,
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn move_workbench_to_monitor(
+    app: AppHandle,
+    monitor_index: Option<usize>,
+) -> Result<(), String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+    let target = if let Some(idx) = monitor_index {
+        win.available_monitors()
+            .ok()
+            .and_then(|list| list.into_iter().nth(idx))
+            .or_else(|| win.primary_monitor().ok().flatten())
+    } else {
+        win.primary_monitor().ok().flatten()
+    };
+    if let Some(m) = target {
+        let area = m.work_area();
+        let _ = win.set_position(area.position);
+        let _ = win.set_size(area.size);
+    }
+    if let Ok(mut cfg) = crate::storage::load_config() {
+        cfg.preferred_monitor_index = monitor_index;
+        let _ = crate::storage::save_config_to_disk(&cfg);
+    }
+    Ok(())
 }
 
 #[tauri::command]

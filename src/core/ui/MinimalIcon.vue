@@ -8,7 +8,9 @@ export type MinimalIconName =
   | 'search'
   | 'chevron-up'
   | 'chevron-down'
-  | 'close';
+  | 'close'
+  | 'zen'
+  | 'layout';
 
 withDefaults(
   defineProps<{
@@ -58,6 +60,13 @@ withDefaults(
     <path v-else-if="name === 'chevron-up'" d="m18 15-6-6-6 6" />
     <path v-else-if="name === 'chevron-down'" d="m6 9 6 6 6-6" />
     <path v-else-if="name === 'close'" d="M18 6 6 18M6 6l12 12" />
+    <path v-else-if="name === 'zen'" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    <template v-else-if="name === 'layout'">
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </template>
   </svg>
 </template>
 

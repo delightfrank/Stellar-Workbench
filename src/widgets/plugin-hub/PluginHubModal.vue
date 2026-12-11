@@ -11,6 +11,7 @@ const emit = defineEmits<{
   createBox: [];
   openExternal: [];
   addWidget: [payload: { pluginId: string; title: string; w: number; h: number }];
+  applyLayout: [preset: 'hero-left' | 'three-col' | 'compact-grid'];
 }>();
 
 const externalPlugins = ref<ExternalPluginMeta[]>([]);
@@ -92,6 +93,15 @@ onMounted(() => {
         </button>
         <button class="quick-btn" type="button" @click="tauriBridge.openPluginsFolder()">
           📂 打开 plugins/ 目录
+        </button>
+        <button class="quick-btn" type="button" @click="emit('applyLayout', 'hero-left'); emit('close')">
+          ◧ 排版：左主右辅
+        </button>
+        <button class="quick-btn" type="button" @click="emit('applyLayout', 'three-col'); emit('close')">
+          ▥ 排版：均衡三栏
+        </button>
+        <button class="quick-btn" type="button" @click="emit('applyLayout', 'compact-grid'); emit('close')">
+          ⊞ 排版：紧凑网格
         </button>
       </div>
 

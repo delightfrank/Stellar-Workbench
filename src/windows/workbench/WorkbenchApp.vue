@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
 import { findNextOpenSlot, moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
@@ -29,7 +29,8 @@ import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assis
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
-import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
+import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS, WORKSPACE_GRADIENTS } from '@/core/theme/themes';
+import { applyLayoutPreset, type LayoutPresetId } from '@/core/canvas/layoutMath';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { registerBuiltinPluginTools } from '@/core/plugin-host/builtinTools';
@@ -41,6 +42,7 @@ import type {
   DesktopItem,
   ExternalPluginMeta,
   IndexStats,
+  MonitorInfo,
   WorkbenchConfig,
   WorkflowScene,
   WorkspacesData,
@@ -116,6 +118,11 @@ let unlistenOpenAi: (() => void) | null = null;
 
 const quickLookPath = ref<string | null>(null);
 const peekDesktop = ref(false);
+const zenMode = ref(false);
+const monitors = ref<MonitorInfo[]>([]);
+const fetchingWebMeta = ref(false);
+const fetchedWebIcon = ref<string | null>(null);
+const workspaceBgImageUrl = ref<string | null>(null);
 let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -623,6 +630,80 @@ function openExternalModal(): void {
   };
 }
 
+const isExternalUrl = computed(() => {
+  const p = externalModal.value.path.trim();
+  return p.startsWith('http://') || p.startsWith('https://');
+});
+
+async function handleFetchWebMeta(): Promise<void> {
+  const url = externalModal.value.path.trim();
+  if (!isExternalUrl.value || fetchingWebMeta.value) return;
+  fetchingWebMeta.value = true;
+  try {
+    const meta = await tauriBridge.fetchWebEntryMeta(url);
+    if (!externalModal.value.name.trim() && meta.title) {
+      externalModal.value.name = meta.title;
+    }
+    fetchedWebIcon.value = meta.iconDataUrl ?? null;
+  } finally {
+    fetchingWebMeta.value = false;
+  }
+}
+
+async function handleApplyLayoutPreset(preset: LayoutPresetId): Promise<void> {
+  if (!activeWorkspace.value) return;
+  pushUndo('一键美学排版');
+  activeWorkspace.value.widgets = applyLayoutPreset(activeWorkspace.value.widgets, preset);
+  await persistWorkspaces();
+  const label = preset === 'hero-left' ? '左主右辅' : preset === 'three-col' ? '均衡三栏' : '紧凑网格';
+  showToast(`已应用排版：${label}`);
+}
+
+async function setWorkspaceBackground(bg: { mode: 'system' | 'gradient' | 'image'; gradientId?: string; imagePath?: string; dim?: number }): Promise<void> {
+  if (!activeWorkspace.value) return;
+  activeWorkspace.value.background = bg;
+  await persistWorkspaces();
+}
+
+async function pickWorkspaceBgImage(): Promise<void> {
+  const picked = await tauriBridge.pickPathDialog(false);
+  if (!picked) return;
+  await setWorkspaceBackground({ mode: 'image', imagePath: picked, dim: activeWorkspace.value?.background?.dim ?? 25 });
+}
+
+const workspaceBgStyle = computed(() => {
+  const bg = activeWorkspace.value?.background;
+  if (!bg || bg.mode === 'system') return {};
+  if (bg.mode === 'gradient') {
+    const g = WORKSPACE_GRADIENTS.find((x) => x.id === bg.gradientId) ?? WORKSPACE_GRADIENTS[0];
+    return { background: g.css };
+  }
+  if (bg.mode === 'image' && workspaceBgImageUrl.value) {
+    return {
+      backgroundImage: `url("${workspaceBgImageUrl.value}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    };
+  }
+  return {};
+});
+
+watch(
+  () => activeWorkspace.value?.background,
+  async (bg) => {
+    if (bg?.mode === 'image' && bg.imagePath) {
+      try {
+        workspaceBgImageUrl.value = await tauriBridge.readLocalImageDataUrl(bg.imagePath);
+      } catch {
+        workspaceBgImageUrl.value = null;
+      }
+    } else {
+      workspaceBgImageUrl.value = null;
+    }
+  },
+  { immediate: true, deep: true },
+);
+
 async function saveExternalModal(): Promise<void> {
   if (!workspacesData.value) return;
   const rawPath = externalModal.value.path.trim();
@@ -642,6 +723,7 @@ async function saveExternalModal(): Promise<void> {
     extension: extMatch === rawPath ? '' : extMatch,
     source: 'external_ref',
     isDir: externalModal.value.isDir && !isUrl,
+    iconDataUrl: fetchedWebIcon.value ?? undefined,
     modifiedMs: Date.now(),
   };
 
@@ -660,6 +742,10 @@ async function saveExternalModal(): Promise<void> {
   }
 
   externalModal.value.open = false;
+  if (fetchedWebIcon.value) {
+    mergeIconCache({ [entry.path]: fetchedWebIcon.value });
+  }
+  fetchedWebIcon.value = null;
   await persistWorkspaces();
   void hydrateIcons([entry]);
   showToast(`已添加外部入口：${entry.name}`);
@@ -1238,6 +1324,9 @@ onMounted(async () => {
   void tauriBridge.listExternalPlugins().then((list) => {
     externalPluginsMeta.value = list;
   });
+  void tauriBridge.listMonitors().then((list) => {
+    monitors.value = list;
+  });
   try {
     const [loadedConfig, loadedWs, paths, actualAutostart, stats] = await Promise.all([
       tauriBridge.loadConfig(),
@@ -1327,6 +1416,7 @@ onUnmounted(() => {
     @click="onShellClick"
     @dblclick.self="onEmptyDoubleClick"
   >
+    <div v-if="activeWorkspace?.background && activeWorkspace.background.mode !== 'system'" class="workspace-bg-layer" :style="workspaceBgStyle" />
     <!-- Topbar (always visible) -->
     <div class="top-dock-area">
       <header class="topbar is-visible" @click.stop>
@@ -1419,6 +1509,15 @@ onUnmounted(() => {
 
           <button
             class="icon-pill-btn"
+            :class="{ active: zenMode }"
+            type="button"
+            title="禅模式 (只留时钟、今日聚焦与 Dock)"
+            @click.stop="zenMode = !zenMode"
+          >
+            <MinimalIcon name="zen" :size="14" />
+          </button>
+          <button
+            class="icon-pill-btn"
             type="button"
             title="一键隐藏工作台（双击空白处也可隐藏，点悬浮球或 Alt+Space 恢复）"
             @click="handleOneClickHide"
@@ -1474,6 +1573,15 @@ onUnmounted(() => {
             ↺
           </button>
         </div>
+        <button type="button" @click="handleApplyLayoutPreset('hero-left'); wsContextMenu = null">
+          排版：左主右辅
+        </button>
+        <button type="button" @click="handleApplyLayoutPreset('three-col'); wsContextMenu = null">
+          排版：均衡三栏
+        </button>
+        <button type="button" @click="handleApplyLayoutPreset('compact-grid'); wsContextMenu = null">
+          排版：紧凑网格
+        </button>
         <button
           v-if="wsContextMenu.id !== 'ws-home'"
           class="danger-item"
@@ -1514,17 +1622,19 @@ onUnmounted(() => {
     </div>
 
     <StarlightDock
-      v-if="isHomeWorkspace && config"
+      v-if="(isHomeWorkspace || zenMode) && config"
       :items="dockItems"
       :pinned-paths="pinnedPaths"
       :show-clock="config.showClock !== false"
+      :zen-mode="zenMode"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-pin="handleTogglePin"
+      @exit-zen="zenMode = false"
     />
 
     <GridCanvas
-      v-if="activeWorkspace"
+      v-if="activeWorkspace && !zenMode"
       :widgets="activeWorkspace.widgets"
       :items-by-widget="itemsByWidget"
       :new-paths="newPaths"
@@ -1566,6 +1676,7 @@ onUnmounted(() => {
       @create-box="createCategoryBox"
       @open-external="openExternalModal"
       @add-widget="handleAddWidget"
+      @apply-layout="handleApplyLayoutPreset"
     />
 
     <CommandPalette
@@ -1713,6 +1824,19 @@ onUnmounted(() => {
                     <span>退出时恢复原生桌面图标</span>
                     <ToggleSwitch v-model="config.restoreNativeIconsOnExit" @change="updateConfig" />
                   </div>
+                  <div v-if="monitors.length > 0" class="setting-row">
+                    <span>显示所在屏幕</span>
+                    <select
+                      :value="config.preferredMonitorIndex ?? ''"
+                      style="padding: 4px 8px; border-radius: 8px; border: 1px solid var(--sw-border); background: rgba(8, 12, 24, 0.45); font-size: 12px;"
+                      @change="tauriBridge.moveWorkbenchToMonitor(($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value))"
+                    >
+                      <option value="">默认主显示器</option>
+                      <option v-for="m in monitors" :key="m.index" :value="m.index">
+                        {{ m.name }} ({{ m.width }}×{{ m.height }})
+                      </option>
+                    </select>
+                  </div>
                 </div>
 
                 <div class="settings-group">
@@ -1743,6 +1867,37 @@ onUnmounted(() => {
               </template>
 
               <template v-else-if="settingsTab === 'appearance'">
+                <div class="settings-group">
+                  <div class="rules-header">
+                    <span>当前星域背景</span>
+                    <button
+                      class="mini-pill"
+                      type="button"
+                      @click="setWorkspaceBackground({ mode: 'system' })"
+                    >
+                      透出系统壁纸
+                    </button>
+                  </div>
+                  <div class="theme-grid">
+                    <button
+                      v-for="g in WORKSPACE_GRADIENTS"
+                      :key="g.id"
+                      type="button"
+                      class="theme-chip"
+                      :class="{ active: activeWorkspace?.background?.mode === 'gradient' && activeWorkspace?.background?.gradientId === g.id }"
+                      @click="setWorkspaceBackground({ mode: 'gradient', gradientId: g.id })"
+                    >
+                      <span class="theme-dot" :style="{ background: g.preview }" />
+                      <span>{{ g.name }}</span>
+                    </button>
+                  </div>
+                  <div class="backup-actions">
+                    <button class="mini-pill" type="button" @click="pickWorkspaceBgImage">
+                      选择本地壁纸图片…
+                    </button>
+                  </div>
+                </div>
+
                 <div class="settings-group">
                   <div class="rules-header">
                     <span>毛玻璃主题皮肤</span>
@@ -1990,6 +2145,21 @@ onUnmounted(() => {
         <div class="browse-row">
           <button class="mini-pill" type="button" @click="pickExternalPath(false)">浏览文件…</button>
           <button class="mini-pill" type="button" @click="pickExternalPath(true)">浏览文件夹…</button>
+          <button
+            v-if="isExternalUrl"
+            class="mini-pill"
+            type="button"
+            :disabled="fetchingWebMeta"
+            @click="handleFetchWebMeta"
+          >
+            {{ fetchingWebMeta ? '抓取中…' : '✨ 自动获取标题与图标' }}
+          </button>
+          <img
+            v-if="fetchedWebIcon"
+            :src="fetchedWebIcon"
+            alt="favicon"
+            style="width: 20px; height: 20px; border-radius: 4px; object-fit: contain;"
+          />
         </div>
         <input
           v-model="externalModal.name"
@@ -2078,6 +2248,14 @@ onUnmounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+.workspace-bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transition: background 240ms ease;
 }
 
 .top-dock-area {

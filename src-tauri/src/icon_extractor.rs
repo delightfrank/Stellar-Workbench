@@ -337,3 +337,124 @@ mod tests {
         }
     }
 }
+
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebEntryMeta {
+    pub title: String,
+    pub icon_data_url: Option<String>,
+}
+
+#[tauri::command]
+pub fn fetch_web_entry_meta(url: String) -> Result<WebEntryMeta, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err("仅支持 http:// 或 https:// 网址".to_string());
+    }
+    let host = trimmed
+        .split("://")
+        .nth(1)
+        .unwrap_or(trimmed)
+        .split('/')
+        .next()
+        .unwrap_or("web")
+        .split(':')
+        .next()
+        .unwrap_or("web")
+        .to_string();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let safe_url = trimmed.replace('\'', "''");
+        let safe_host = host.replace('\'', "''");
+        let ps = format!(
+            r#"
+$ErrorActionPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$title = '{safe_host}'
+$icon = ''
+try {{
+  $resp = Invoke-WebRequest -Uri '{safe_url}' -TimeoutSec 4 -UseBasicParsing -Headers @{{'User-Agent'='Mozilla/5.0'}}
+  if ($resp.Content -match '<title[^>]*>([\s\S]*?)</title>') {{
+    $t = [System.Net.WebUtility]::HtmlDecode($matches[1]).Trim() -replace '\s+',' '
+    if ($t) {{ $title = $t }}
+  }}
+}} catch {{}}
+$favUrls = @('https://{safe_host}/favicon.ico', 'https://www.google.com/s2/favicons?sz=64&domain={safe_host}')
+foreach ($fu in $favUrls) {{
+  try {{
+    $wc = New-Object System.Net.WebClient
+    $wc.Headers.Add('User-Agent', 'Mozilla/5.0')
+    $bytes = $wc.DownloadData($fu)
+    if ($bytes -and $bytes.Length -gt 64 -and $bytes.Length -lt 524288) {{
+      $b64 = [Convert]::ToBase64String($bytes)
+      $icon = 'data:image/png;base64,' + $b64
+      break
+    }}
+  }} catch {{}}
+}}
+@{{ title = $title; iconDataUrl = $(if ($icon) {{ $icon }} else {{ $null }}) }} | ConvertTo-Json -Compress
+"#
+        );
+        if let Ok(out) = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout);
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(s.trim()) {
+                    let title = v
+                        .get("title")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or(&host)
+                        .to_string();
+                    let icon_data_url = v
+                        .get("iconDataUrl")
+                        .and_then(|x| x.as_str())
+                        .map(|x| x.to_string());
+                    return Ok(WebEntryMeta {
+                        title,
+                        icon_data_url,
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(WebEntryMeta {
+        title: host,
+        icon_data_url: None,
+    })
+}
+
+#[tauri::command]
+pub fn read_local_image_data_url(path: String) -> Result<String, String> {
+    let p = std::path::PathBuf::from(path.trim());
+    if !p.exists() || !p.is_file() {
+        return Err("图片文件不存在".to_string());
+    }
+    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    if meta.len() > 15 * 1024 * 1024 {
+        return Err("图片文件过大（最大支持 15 MB）".to_string());
+    }
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => "image/png",
+    };
+    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{b64}"))
+}

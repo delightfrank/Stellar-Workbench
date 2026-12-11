@@ -121,6 +121,52 @@ export const BOX_ACCENT_COLORS = [
   { id: 'emerald', label: '翡翠绿', color: '#4ade80' },
 ];
 
+export interface WorkspaceGradientPreset {
+  id: string;
+  name: string;
+  preview: string;
+  css: string;
+}
+
+export const WORKSPACE_GRADIENTS: WorkspaceGradientPreset[] = [
+  {
+    id: 'star-night',
+    name: '深空星夜',
+    preview: 'linear-gradient(135deg, #0b132b, #1c2541)',
+    css: 'radial-gradient(circle at 20% 20%, rgba(72, 118, 220, 0.28), transparent 55%), linear-gradient(145deg, #090f20 0%, #131c36 55%, #0c1224 100%)',
+  },
+  {
+    id: 'aurora-mist',
+    name: '极光微雾',
+    preview: 'linear-gradient(135deg, #0f2930, #1a474f)',
+    css: 'radial-gradient(circle at 75% 22%, rgba(79, 209, 197, 0.26), transparent 50%), linear-gradient(145deg, #09181e 0%, #102a33 55%, #0a1b22 100%)',
+  },
+  {
+    id: 'dusk-amber',
+    name: '暮色暖金',
+    preview: 'linear-gradient(135deg, #2b1b14, #4a2d1d)',
+    css: 'radial-gradient(circle at 30% 25%, rgba(246, 173, 85, 0.24), transparent 55%), linear-gradient(145deg, #160e0a 0%, #2a1b13 55%, #18100c 100%)',
+  },
+  {
+    id: 'obsidian-calm',
+    name: '曜石静谧',
+    preview: 'linear-gradient(135deg, #0d1017, #1c2230)',
+    css: 'radial-gradient(circle at 50% 15%, rgba(155, 188, 255, 0.14), transparent 60%), linear-gradient(160deg, #080a0f 0%, #111520 60%, #090c12 100%)',
+  },
+  {
+    id: 'frosted-morning',
+    name: '晨曦柔灰',
+    preview: 'linear-gradient(135deg, #cfd9e8, #e6ecf5)',
+    css: 'radial-gradient(circle at 25% 20%, rgba(147, 197, 253, 0.35), transparent 55%), linear-gradient(145deg, #dce4f0 0%, #eef2f8 60%, #d5deec 100%)',
+  },
+  {
+    id: 'pine-forest',
+    name: '松林墨绿',
+    preview: 'linear-gradient(135deg, #0e201a, #1b382e)',
+    css: 'radial-gradient(circle at 80% 30%, rgba(74, 222, 128, 0.18), transparent 52%), linear-gradient(145deg, #091410 0%, #11261e 55%, #0a1712 100%)',
+  },
+];
+
 export function computeThemeCssVars(
   config: Pick<
     WorkbenchConfig,

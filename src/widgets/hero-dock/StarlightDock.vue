@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
+import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem } from '@/core/plugin-host/types';
 
 const props = defineProps<{
@@ -14,11 +15,21 @@ const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
   togglePin: [path: string];
+  exitZen: [];
 }>();
 
 const now = ref(new Date());
 const ctxItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
+const zenFocusText = ref('');
+const zenFocusDone = ref(false);
 let timer: ReturnType<typeof setInterval> | null = null;
+
+function saveZenFocus(): void {
+  void tauriBridge.pluginStorageSet('com.stellar.zen', 'focus', {
+    text: zenFocusText.value,
+    done: zenFocusDone.value,
+  });
+}
 
 const isDragOver = computed(() => pointerDragState.active && pointerDragState.hoveredDock);
 
@@ -58,10 +69,18 @@ function closeCtx(): void {
   window.removeEventListener('mousedown', onWindowMouseDown);
 }
 
-onMounted(() => {
+onMounted(async () => {
   timer = setInterval(() => {
     now.value = new Date();
   }, 15_000);
+  const savedZen = await tauriBridge.pluginStorageGet<{ text?: string; done?: boolean }>(
+    'com.stellar.zen',
+    'focus',
+  );
+  if (savedZen) {
+    zenFocusText.value = savedZen.text ?? '';
+    zenFocusDone.value = Boolean(savedZen.done);
+  }
 });
 
 onUnmounted(() => {
@@ -71,10 +90,32 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="hero-stage" @click="ctxItem = null">
-    <div v-if="showClock" class="clock-block">
-      <div class="clock-time">{{ timeText }}</div>
+  <section class="hero-stage" :class="{ 'is-zen': zenMode }" @click="ctxItem = null">
+    <div v-if="showClock || zenMode" class="clock-block">
+      <div class="clock-time" :class="{ 'zen-time': zenMode }">{{ timeText }}</div>
       <div class="clock-date">{{ dateText }}</div>
+    </div>
+
+    <div v-if="zenMode" class="zen-focus-card" @click.stop>
+      <button
+        type="button"
+        class="zen-check"
+        :class="{ done: zenFocusDone }"
+        @click="zenFocusDone = !zenFocusDone; saveZenFocus()"
+      >
+        {{ zenFocusDone ? '✓' : '' }}
+      </button>
+      <input
+        v-model="zenFocusText"
+        type="text"
+        class="zen-input"
+        :class="{ done: zenFocusDone }"
+        placeholder="写下今日最重要的一件事…"
+        @input="saveZenFocus"
+      />
+      <button type="button" class="zen-exit-btn" @click="emit('exitZen')">
+        退出禅模式 (Esc)
+      </button>
     </div>
 
     <div
@@ -158,6 +199,69 @@ onUnmounted(() => {
   color: var(--sw-text-muted);
   letter-spacing: 1px;
   opacity: 0.85;
+}
+
+.hero-stage.is-zen {
+  flex: 1;
+  justify-content: center;
+  gap: 18px;
+}
+
+.clock-time.zen-time {
+  font-size: 72px;
+}
+
+.zen-focus-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+  box-shadow: var(--sw-shadow);
+}
+
+.zen-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sw-accent);
+  background: transparent;
+  color: #fff;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.zen-check.done {
+  background: var(--sw-accent);
+}
+
+.zen-input {
+  width: min(320px, 55vw);
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 13px;
+  color: var(--sw-starlight);
+}
+
+.zen-input.done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.zen-exit-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sw-text-muted);
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .dock-rail {

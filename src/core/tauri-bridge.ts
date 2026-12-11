@@ -7,8 +7,10 @@ import type {
   FilePreviewData,
   IndexedFile,
   IndexStats,
+  MonitorInfo,
   PortEntry,
   ScriptRunOutput,
+  WebEntryMeta,
   SystemMetrics,
   WorkbenchConfig,
   WorkspacesData,
@@ -592,6 +594,33 @@ export const tauriBridge = {
       return invokeTauri<boolean>('is_cursor_over_orb');
     }
     return false;
+  },
+
+  async listMonitors(): Promise<MonitorInfo[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<MonitorInfo[]>('list_monitors');
+    }
+    return [{ index: 0, name: '主显示器', width: 1920, height: 1080, isPrimary: true }];
+  },
+
+  async moveWorkbenchToMonitor(monitorIndex: number | null): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('move_workbench_to_monitor', { monitorIndex });
+    }
+  },
+
+  async fetchWebEntryMeta(url: string): Promise<WebEntryMeta> {
+    if (isTauriRuntime()) {
+      return invokeTauri<WebEntryMeta>('fetch_web_entry_meta', { url });
+    }
+    return { title: url, iconDataUrl: null };
+  },
+
+  async readLocalImageDataUrl(path: string): Promise<string> {
+    if (isTauriRuntime()) {
+      return invokeTauri<string>('read_local_image_data_url', { path });
+    }
+    return '';
   },
 
   async updateGlobalHotkey(enabled: boolean, hotkey: string): Promise<void> {

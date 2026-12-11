@@ -132,3 +132,40 @@ export function resizeWidgetSpan(
   });
   return resolveCollisions(resized, widgetId, maxCols);
 }
+
+
+export type LayoutPresetId = 'hero-left' | 'three-col' | 'compact-grid';
+
+export function applyLayoutPreset(
+  widgets: GridWidgetPlacement[],
+  preset: LayoutPresetId,
+): GridWidgetPlacement[] {
+  if (widgets.length === 0) return [];
+
+  if (preset === 'hero-left') {
+    return widgets.map((w, idx) => {
+      if (idx === 0) {
+        return clampWidgetBounds({ ...w, col: 1, row: 1, w: 6, h: 8, collapsed: false });
+      }
+      const rightIdx = idx - 1;
+      const col = rightIdx % 2 === 0 ? 7 : 10;
+      const row = 1 + Math.floor(rightIdx / 2) * 4;
+      return clampWidgetBounds({ ...w, col, row, w: 3, h: 4, collapsed: false });
+    });
+  }
+
+  if (preset === 'three-col') {
+    return widgets.map((w, idx) => {
+      const col = 1 + (idx % 3) * 4;
+      const row = 1 + Math.floor(idx / 3) * 4;
+      return clampWidgetBounds({ ...w, col, row, w: 4, h: 4, collapsed: false });
+    });
+  }
+
+  // compact-grid
+  return widgets.map((w, idx) => {
+    const col = 1 + (idx % 4) * 3;
+    const row = 1 + Math.floor(idx / 4) * 4;
+    return clampWidgetBounds({ ...w, col, row, w: 3, h: 4, collapsed: false });
+  });
+}

@@ -106,6 +106,8 @@ pub struct WorkbenchConfig {
     pub ai_enabled: bool,
     #[serde(default)]
     pub privacy_pin: Option<String>,
+    #[serde(default)]
+    pub preferred_monitor_index: Option<usize>,
 }
 
 impl Default for WorkbenchConfig {
@@ -134,6 +136,7 @@ impl Default for WorkbenchConfig {
             orb_style: default_orb_style(),
             ai_enabled: true,
             privacy_pin: None,
+            preferred_monitor_index: None,
         }
     }
 }
@@ -270,11 +273,25 @@ pub struct WorkflowScene {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkspaceBackground {
+    pub mode: String,
+    #[serde(default)]
+    pub gradient_id: Option<String>,
+    #[serde(default)]
+    pub image_path: Option<String>,
+    #[serde(default)]
+    pub dim: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkspacePage {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub accent_color: Option<String>,
+    #[serde(default)]
+    pub background: Option<WorkspaceBackground>,
     pub widgets: Vec<GridWidgetPlacement>,
 }
 
@@ -344,6 +361,7 @@ impl Default for WorkspacesData {
                     id: "ws-home".to_string(),
                     name: "星穹首页".to_string(),
                     accent_color: None,
+                    background: None,
                     widgets: vec![
                         make_box("box-daily", "日常与 AI", 1, 1, 6, 4, false),
                         make_box("box-quick-files", "常用目录与文件", 7, 1, 6, 4, false),
@@ -354,6 +372,7 @@ impl Default for WorkspacesData {
                     id: "ws-engineering".to_string(),
                     name: "工程星域".to_string(),
                     accent_color: None,
+                    background: None,
                     widgets: vec![
                         make_box("box-coding", "编程与 AI 开发", 1, 1, 6, 4, false),
                         make_box("box-embedded", "嵌入式与硬件 EDA", 7, 1, 6, 4, false),
@@ -365,6 +384,7 @@ impl Default for WorkspacesData {
                     id: "ws-fun".to_string(),
                     name: "娱乐星域".to_string(),
                     accent_color: None,
+                    background: None,
                     widgets: vec![
                         make_box("box-games", "游戏与启动器", 1, 1, 7, 5, false),
                         make_box("box-media", "影音与辅助", 8, 1, 5, 5, false),
@@ -374,6 +394,7 @@ impl Default for WorkspacesData {
                     id: "ws-files".to_string(),
                     name: "资料星域".to_string(),
                     accent_color: None,
+                    background: None,
                     widgets: vec![
                         make_box("box-folders", "文件夹直达", 1, 1, 6, 5, false),
                         make_box("box-docs", "文档与工程文件", 7, 1, 6, 5, false),

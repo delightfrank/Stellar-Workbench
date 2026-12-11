@@ -76,6 +76,7 @@ pub fn run() {
                 initial_cfg.floating_ball_enabled,
                 initial_cfg.orb_x,
                 initial_cfg.orb_y,
+                initial_cfg.preferred_monitor_index,
             );
             let _ = window_manager::apply_global_hotkey(
                 app.handle(),
@@ -93,6 +94,8 @@ pub fn run() {
             desktop_scanner::scan_desktop_items,
             desktop_scanner::inspect_external_paths,
             icon_extractor::get_item_icons,
+            icon_extractor::fetch_web_entry_meta,
+            icon_extractor::read_local_image_data_url,
             launcher::launch_item,
             launcher::reveal_in_explorer,
             launcher::run_system_action,
@@ -124,6 +127,8 @@ pub fn run() {
             window_manager::move_orb_to_cursor,
             window_manager::set_orb_dock_state,
             window_manager::is_cursor_over_orb,
+            window_manager::list_monitors,
+            window_manager::move_workbench_to_monitor,
             window_manager::update_global_hotkey,
             autostart::get_autostart,
             autostart::set_autostart,
