@@ -143,18 +143,21 @@ onUnmounted(() => {
 }
 
 .clock-time {
-  font-size: 38px;
-  font-weight: 300;
+  font-size: 50px;
+  font-weight: 200;
   letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.05;
   color: var(--sw-starlight);
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
 }
 
 .clock-date {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--sw-text-muted);
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
+  opacity: 0.85;
 }
 
 .dock-rail {
@@ -190,11 +193,11 @@ onUnmounted(() => {
   border-radius: 12px;
   background: transparent;
   cursor: pointer;
-  transition: transform 120ms ease, background-color 120ms ease;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
 }
 
 .dock-item:hover {
-  transform: translateY(-3px);
+  transform: translateY(-4px) scale(1.08);
   background: var(--sw-surface-hover);
   border-color: var(--sw-border);
 }

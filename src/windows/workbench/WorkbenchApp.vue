@@ -28,6 +28,7 @@ import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
+import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS } from '@/core/theme/themes';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
@@ -114,6 +115,7 @@ let unlistenElevationChanged: (() => void) | null = null;
 let unlistenOpenAi: (() => void) | null = null;
 
 const quickLookPath = ref<string | null>(null);
+const peekDesktop = ref(false);
 let unlistenExternalDrop: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1595,326 +1597,364 @@ onUnmounted(() => {
       @apply-categorize="handleApplyAiCategorize"
     />
 
-    <Transition name="sw-drawer">
-      <aside v-if="settingsOpen && config" class="settings-drawer" @click.stop>
-      <div class="drawer-header">
-        <h2>工作台设置</h2>
-        <button class="close-btn" type="button" @click="settingsOpen = false">✕</button>
+    <Transition name="sw-modal">
+      <div
+        v-if="settingsOpen && config"
+        class="settings-backdrop"
+        :class="{ 'is-peeking': peekDesktop }"
+        @click.self="settingsOpen = false"
+      >
+        <div class="settings-modal" @click.stop>
+          <aside class="settings-sidebar">
+            <div class="settings-brand">工作台设置</div>
+            <nav class="settings-nav">
+              <button
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: settingsTab === 'general' }"
+                @click="settingsTab = 'general'"
+              >
+                常规设置
+              </button>
+              <button
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: settingsTab === 'appearance' }"
+                @click="settingsTab = 'appearance'"
+              >
+                外观与材质
+              </button>
+              <button
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: settingsTab === 'search' }"
+                @click="settingsTab = 'search'"
+              >
+                文件检索
+              </button>
+              <button
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: settingsTab === 'rules' }"
+                @click="settingsTab = 'rules'"
+              >
+                分流与隐藏
+              </button>
+            </nav>
+          </aside>
+
+          <main class="settings-main">
+            <header class="settings-main-header">
+              <h2>
+                {{
+                  settingsTab === 'general'
+                    ? '常规设置'
+                    : settingsTab === 'appearance'
+                      ? '外观与材质'
+                      : settingsTab === 'search'
+                        ? '文件检索'
+                        : '分流与隐藏'
+                }}
+              </h2>
+              <div class="settings-header-actions">
+                <button
+                  v-if="settingsTab === 'appearance'"
+                  type="button"
+                  class="mini-pill"
+                  title="按住实时透视背后桌面效果"
+                  @mousedown="peekDesktop = true"
+                  @mouseup="peekDesktop = false"
+                  @mouseleave="peekDesktop = false"
+                >
+                  按住透视桌面
+                </button>
+                <button class="close-btn" type="button" @click="settingsOpen = false">
+                  <MinimalIcon name="close" :size="14" />
+                </button>
+              </div>
+            </header>
+
+            <div class="settings-main-body">
+              <template v-if="settingsTab === 'general'">
+                <div class="settings-group">
+                  <div class="quick-tools-grid">
+                    <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面图标</button>
+                    <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
+                      原生桌面图标开关
+                    </button>
+                    <button class="pill-btn" type="button" @click="handleResetAndReorganize">
+                      按规则重整全部图标
+                    </button>
+                  </div>
+                </div>
+
+                <div class="settings-group">
+                  <div class="setting-row">
+                    <span>显示首页极简时钟</span>
+                    <ToggleSwitch v-model="config.showClock" @change="updateConfig" />
+                  </div>
+                  <div class="setting-row">
+                    <span>开机静默自启</span>
+                    <ToggleSwitch v-model="config.autoStart" @change="toggleAutoStart" />
+                  </div>
+                  <div class="setting-row">
+                    <span>全局快捷键唤出</span>
+                    <ToggleSwitch v-model="config.hotkeyEnabled" @change="syncHotkey" />
+                  </div>
+                  <div v-if="config.hotkeyEnabled" class="hotkey-row">
+                    <input v-model="config.hotkey" type="text" placeholder="如 Alt+Space" />
+                    <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
+                  </div>
+                  <div class="setting-row">
+                    <span>启用悬浮球唤出</span>
+                    <ToggleSwitch v-model="config.floatingBallEnabled" @change="toggleFloatingBall" />
+                  </div>
+                  <div class="setting-row">
+                    <span>退出时恢复原生桌面图标</span>
+                    <ToggleSwitch v-model="config.restoreNativeIconsOnExit" @change="updateConfig" />
+                  </div>
+                </div>
+
+                <div class="settings-group">
+                  <div class="hotkey-row">
+                    <input
+                      v-model="config.privacyPin"
+                      type="password"
+                      maxlength="8"
+                      placeholder="隐私锁 PIN 码（留空则单击解锁）"
+                    />
+                    <button class="mini-pill" type="button" @click="updateConfig">保存 PIN</button>
+                  </div>
+                  <div class="backup-actions">
+                    <button class="mini-pill" type="button" @click="handleExportBackup">导出配置备份</button>
+                    <label class="mini-pill import-label">
+                      导入配置恢复
+                      <input type="file" accept=".json" hidden @change="handleImportBackup" />
+                    </label>
+                  </div>
+                </div>
+
+                <div v-if="dataPaths" class="data-path-box">
+                  <div class="path-label">
+                    数据目录 ({{ dataPaths.isPortable ? '便携模式' : '标准模式' }})
+                  </div>
+                  <code>{{ dataPaths.dataDir }}</code>
+                </div>
+              </template>
+
+              <template v-else-if="settingsTab === 'appearance'">
+                <div class="settings-group">
+                  <div class="rules-header">
+                    <span>毛玻璃主题皮肤</span>
+                  </div>
+                  <div class="theme-grid">
+                    <button
+                      v-for="t in THEME_PRESETS"
+                      :key="t.id"
+                      type="button"
+                      class="theme-chip"
+                      :class="{ active: (config.themeId ?? 'starlight-mist') === t.id }"
+                      @click="config.themeId = t.id; updateConfig()"
+                    >
+                      <span class="theme-dot" :style="{ background: t.previewColor }" />
+                      <span>{{ t.name }}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="settings-group">
+                  <label class="slider-row">
+                    <div class="slider-head">
+                      <span>卡片不透明度</span>
+                      <span>{{ config.glassOpacity ?? 48 }}%</span>
+                    </div>
+                    <input
+                      v-model.number="config.glassOpacity"
+                      class="sw-range"
+                      type="range"
+                      min="25"
+                      max="90"
+                      @input="applyThemeToRoot(config)"
+                      @change="updateConfig"
+                    />
+                  </label>
+
+                  <label class="slider-row">
+                    <div class="slider-head">
+                      <span>毛玻璃模糊度</span>
+                      <span>{{ config.glassBlur ?? 18 }}px</span>
+                    </div>
+                    <input
+                      v-model.number="config.glassBlur"
+                      class="sw-range"
+                      type="range"
+                      min="4"
+                      max="32"
+                      @input="applyThemeToRoot(config)"
+                      @change="updateConfig"
+                    />
+                  </label>
+
+                  <label class="slider-row">
+                    <div class="slider-head">
+                      <span>壁纸压暗柔光遮罩</span>
+                      <span>{{ config.wallpaperDim ?? 0 }}%</span>
+                    </div>
+                    <input
+                      v-model.number="config.wallpaperDim"
+                      class="sw-range"
+                      type="range"
+                      min="0"
+                      max="65"
+                      @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
+                      @change="updateConfig"
+                    />
+                  </label>
+
+                  <label class="slider-row">
+                    <div class="slider-head">
+                      <span>卡片圆角大小</span>
+                      <span>{{ config.cardRadius ?? 18 }}px</span>
+                    </div>
+                    <input
+                      v-model.number="config.cardRadius"
+                      class="sw-range"
+                      type="range"
+                      min="8"
+                      max="28"
+                      @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
+                      @change="updateConfig"
+                    />
+                  </label>
+                </div>
+
+                <div class="settings-group">
+                  <div class="rules-header"><span>图标尺寸密度</span></div>
+                  <div class="density-row">
+                    <button
+                      v-for="opt in ([
+                        ['compact', '紧凑 36px'],
+                        ['standard', '标准 48px'],
+                        ['large', '大图标 60px'],
+                      ] as const)"
+                      :key="opt[0]"
+                      type="button"
+                      class="seg-btn"
+                      :class="{ active: (config.iconSize ?? 'standard') === opt[0] }"
+                      @click="config.iconSize = opt[0]; updateConfig()"
+                    >
+                      {{ opt[1] }}
+                    </button>
+                  </div>
+
+                  <div class="rules-header" style="margin-top: 8px"><span>界面字号缩放</span></div>
+                  <div class="density-row">
+                    <button
+                      v-for="opt in ([
+                        ['small', '小号'],
+                        ['standard', '标准'],
+                        ['large', '大号'],
+                      ] as const)"
+                      :key="opt[0]"
+                      type="button"
+                      class="seg-btn"
+                      :class="{ active: (config.fontScale ?? 'standard') === opt[0] }"
+                      @click="config.fontScale = opt[0]; updateConfig()"
+                    >
+                      {{ opt[1] }}
+                    </button>
+                  </div>
+
+                  <div class="rules-header" style="margin-top: 8px"><span>悬浮球外观形态</span></div>
+                  <div class="density-row">
+                    <button
+                      v-for="opt in ([
+                        ['orb', '星芒球'],
+                        ['pill', '极简胶囊'],
+                        ['cpu-ring', 'CPU 星环'],
+                      ] as const)"
+                      :key="opt[0]"
+                      type="button"
+                      class="seg-btn"
+                      :class="{ active: (config.orbStyle ?? 'orb') === opt[0] }"
+                      @click="config.orbStyle = opt[0]; updateConfig()"
+                    >
+                      {{ opt[1] }}
+                    </button>
+                  </div>
+                </div>
+              </template>
+
+              <template v-else-if="settingsTab === 'search'">
+                <div class="settings-group">
+                  <div class="rules-header">
+                    <span>文件检索索引目录 ({{ indexStats.totalFiles }} 文件)</span>
+                    <button class="mini-pill" type="button" @click="rebuildIndexNow">重建索引</button>
+                  </div>
+                  <div v-for="dir in config.searchDirs ?? []" :key="dir" class="rule-item">
+                    <span class="dir-text" :title="dir">{{ dir }}</span>
+                    <button class="rule-del" type="button" @click="removeSearchDir(dir)">✕</button>
+                  </div>
+                  <div class="hotkey-row">
+                    <input v-model="newSearchDirDraft" type="text" placeholder="添加目录 (如 D:\Projects)" />
+                    <button class="mini-pill" type="button" @click="pickSearchDir">浏览…</button>
+                    <button class="mini-pill" type="button" @click="addSearchDir">添加</button>
+                  </div>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="settings-group">
+                  <div class="setting-row">
+                    <span>新桌面图标自动规则分流</span>
+                    <ToggleSwitch v-model="config.autoRouteEnabled" @change="updateConfig" />
+                  </div>
+                </div>
+
+                <div v-if="hiddenPathsList.length > 0" class="settings-group">
+                  <div class="rules-header">
+                    <span>已从工作台隐藏 ({{ hiddenPathsList.length }})</span>
+                  </div>
+                  <div v-for="hp in hiddenPathsList" :key="hp" class="rule-item">
+                    <span class="dir-text" :title="hp">{{ hp.split(/[\\/]/).pop() || hp }}</span>
+                    <button class="mini-pill" type="button" @click="handleUnhideItem(hp)">恢复</button>
+                  </div>
+                </div>
+
+                <div class="settings-group">
+                  <div class="rules-header">
+                    <span>自动分流规则</span>
+                    <button class="mini-pill" type="button" @click="handleSmartOrganize">整理收件箱</button>
+                  </div>
+                  <div v-for="rule in config.autoRouteRules" :key="rule.id" class="rule-item">
+                    <label class="rule-check">
+                      <input v-model="rule.enabled" type="checkbox" @change="updateConfig" />
+                      <span>{{ rule.name }}</span>
+                    </label>
+                    <button class="rule-del" type="button" @click="deleteAutoRouteRule(rule.id)">✕</button>
+                  </div>
+
+                  <div class="rule-creator">
+                    <input v-model="newRuleDraft.name" type="text" placeholder="规则名 (如: 图片)" />
+                    <input v-model="newRuleDraft.extensions" type="text" placeholder="扩展名 (如: png,jpg)" />
+                    <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (支持 a|b)" />
+                    <div class="setting-row">
+                      <span>仅匹配文件夹</span>
+                      <ToggleSwitch v-model="newRuleDraft.onlyDir" />
+                    </div>
+                    <select v-model="newRuleDraft.targetBoxId">
+                      <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
+                        {{ box.label }}
+                      </option>
+                    </select>
+                    <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </main>
+        </div>
       </div>
-      <div class="drawer-tabs">
-        <button
-          type="button"
-          class="drawer-tab"
-          :class="{ active: settingsTab === 'general' }"
-          @click="settingsTab = 'general'"
-        >
-          常规
-        </button>
-        <button
-          type="button"
-          class="drawer-tab"
-          :class="{ active: settingsTab === 'appearance' }"
-          @click="settingsTab = 'appearance'"
-        >
-          外观
-        </button>
-        <button
-          type="button"
-          class="drawer-tab"
-          :class="{ active: settingsTab === 'search' }"
-          @click="settingsTab = 'search'"
-        >
-          文件检索
-        </button>
-        <button
-          type="button"
-          class="drawer-tab"
-          :class="{ active: settingsTab === 'rules' }"
-          @click="settingsTab = 'rules'"
-        >
-          分流规则
-        </button>
-      </div>
-      <div class="drawer-body">
-        <template v-if="settingsTab === 'general'">
-          <div class="quick-tools-grid">
-            <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面图标</button>
-            <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
-              原生桌面图标开关
-            </button>
-            <button class="pill-btn" type="button" @click="handleResetAndReorganize">
-              按规则重整全部图标
-            </button>
-          </div>
-
-          <label class="setting-row">
-            <span>显示首页极简时钟</span>
-            <input v-model="config.showClock" type="checkbox" @change="updateConfig" />
-          </label>
-          <label class="setting-row">
-            <span>开机静默自启</span>
-            <input v-model="config.autoStart" type="checkbox" @change="toggleAutoStart" />
-          </label>
-          <label class="setting-row">
-            <span>全局快捷键唤出</span>
-            <input v-model="config.hotkeyEnabled" type="checkbox" @change="syncHotkey" />
-          </label>
-          <div v-if="config.hotkeyEnabled" class="hotkey-row">
-            <input v-model="config.hotkey" type="text" placeholder="如 Alt+Space" />
-            <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
-          </div>
-          <label class="setting-row">
-            <span>启用悬浮球唤出</span>
-            <input v-model="config.floatingBallEnabled" type="checkbox" @change="toggleFloatingBall" />
-          </label>
-          <label class="setting-row">
-            <span>退出时恢复原生桌面图标</span>
-            <input v-model="config.restoreNativeIconsOnExit" type="checkbox" @change="updateConfig" />
-          </label>
-          <div class="hotkey-row">
-            <input
-              v-model="config.privacyPin"
-              type="password"
-              maxlength="8"
-              placeholder="隐私锁 PIN 码（留空则单击解锁）"
-            />
-            <button class="mini-pill" type="button" @click="updateConfig">保存 PIN</button>
-          </div>
-
-          <section class="backup-section">
-            <div class="rules-header">
-              <span>配置备份与恢复</span>
-            </div>
-            <div class="backup-actions">
-              <button class="mini-pill" type="button" @click="handleExportBackup">导出配置备份</button>
-              <label class="mini-pill import-label">
-                导入配置恢复
-                <input type="file" accept=".json" hidden @change="handleImportBackup" />
-              </label>
-            </div>
-          </section>
-
-          <div v-if="dataPaths" class="data-path-box">
-            <div class="path-label">
-              数据目录 ({{ dataPaths.isPortable ? '便携模式' : '标准模式' }})
-            </div>
-            <code>{{ dataPaths.dataDir }}</code>
-          </div>
-        </template>
-
-        <template v-else-if="settingsTab === 'appearance'">
-          <section class="rules-section" style="border-top: none; padding-top: 0">
-            <div class="rules-header">
-              <span>毛玻璃主题皮肤</span>
-            </div>
-            <div class="theme-grid">
-              <button
-                v-for="t in THEME_PRESETS"
-                :key="t.id"
-                type="button"
-                class="theme-chip"
-                :class="{ active: (config.themeId ?? 'starlight-mist') === t.id }"
-                @click="config.themeId = t.id; updateConfig()"
-              >
-                <span class="theme-dot" :style="{ background: t.previewColor }" />
-                <span>{{ t.name }}</span>
-              </button>
-            </div>
-          </section>
-
-          <label class="slider-row">
-            <div class="slider-head">
-              <span>卡片不透明度</span>
-              <span>{{ config.glassOpacity ?? 48 }}%</span>
-            </div>
-            <input
-              v-model.number="config.glassOpacity"
-              type="range"
-              min="25"
-              max="90"
-              @input="applyThemeToRoot(config)"
-              @change="updateConfig"
-            />
-          </label>
-
-          <label class="slider-row">
-            <div class="slider-head">
-              <span>毛玻璃模糊度</span>
-              <span>{{ config.glassBlur ?? 18 }}px</span>
-            </div>
-            <input
-              v-model.number="config.glassBlur"
-              type="range"
-              min="4"
-              max="32"
-              @input="applyThemeToRoot(config)"
-              @change="updateConfig"
-            />
-          </label>
-
-          <section class="rules-section">
-            <div class="rules-header">
-              <span>图标尺寸密度</span>
-            </div>
-            <div class="density-row">
-              <button
-                v-for="opt in ([
-                  ['compact', '紧凑 36px'],
-                  ['standard', '标准 48px'],
-                  ['large', '大图标 60px'],
-                ] as const)"
-                :key="opt[0]"
-                type="button"
-                class="pill-btn"
-                :class="{ primary: (config.iconSize ?? 'standard') === opt[0] }"
-                @click="config.iconSize = opt[0]; updateConfig()"
-              >
-                {{ opt[1] }}
-              </button>
-            </div>
-          </section>
-
-          <label class="slider-row">
-            <div class="slider-head">
-              <span>壁纸压暗柔光遮罩</span>
-              <span>{{ config.wallpaperDim ?? 0 }}%</span>
-            </div>
-            <input
-              v-model.number="config.wallpaperDim"
-              type="range"
-              min="0"
-              max="65"
-              @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
-              @change="updateConfig"
-            />
-          </label>
-
-          <label class="slider-row">
-            <div class="slider-head">
-              <span>卡片圆角大小</span>
-              <span>{{ config.cardRadius ?? 18 }}px</span>
-            </div>
-            <input
-              v-model.number="config.cardRadius"
-              type="range"
-              min="8"
-              max="28"
-              @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
-              @change="updateConfig"
-            />
-          </label>
-
-          <section class="rules-section">
-            <div class="rules-header">
-              <span>界面字号缩放</span>
-            </div>
-            <div class="density-row">
-              <button
-                v-for="opt in ([
-                  ['small', '小号'],
-                  ['standard', '标准'],
-                  ['large', '大号'],
-                ] as const)"
-                :key="opt[0]"
-                type="button"
-                class="pill-btn"
-                :class="{ primary: (config.fontScale ?? 'standard') === opt[0] }"
-                @click="config.fontScale = opt[0]; updateConfig()"
-              >
-                {{ opt[1] }}
-              </button>
-            </div>
-          </section>
-
-          <section class="rules-section">
-            <div class="rules-header">
-              <span>悬浮球外观形态</span>
-            </div>
-            <div class="density-row">
-              <button
-                v-for="opt in ([
-                  ['orb', '星芒球'],
-                  ['pill', '极简胶囊'],
-                  ['cpu-ring', 'CPU 星环'],
-                ] as const)"
-                :key="opt[0]"
-                type="button"
-                class="pill-btn"
-                :class="{ primary: (config.orbStyle ?? 'orb') === opt[0] }"
-                @click="config.orbStyle = opt[0]; updateConfig()"
-              >
-                {{ opt[1] }}
-              </button>
-            </div>
-          </section>
-        </template>
-
-        <template v-else-if="settingsTab === 'search'">
-          <section class="rules-section" style="border-top: none; padding-top: 0">
-            <div class="rules-header">
-              <span>文件检索索引目录 ({{ indexStats.totalFiles }} 文件)</span>
-              <button class="mini-pill" type="button" @click="rebuildIndexNow">重建索引</button>
-            </div>
-            <div v-for="dir in config.searchDirs ?? []" :key="dir" class="rule-item">
-              <span class="dir-text" :title="dir">{{ dir }}</span>
-              <button class="rule-del" type="button" @click="removeSearchDir(dir)">✕</button>
-            </div>
-            <div class="hotkey-row">
-              <input v-model="newSearchDirDraft" type="text" placeholder="添加目录 (如 D:\Projects)" />
-              <button class="mini-pill" type="button" @click="pickSearchDir">浏览…</button>
-              <button class="mini-pill" type="button" @click="addSearchDir">添加</button>
-            </div>
-          </section>
-        </template>
-
-        <template v-else>
-          <label class="setting-row">
-            <span>新桌面图标自动规则分流</span>
-            <input v-model="config.autoRouteEnabled" type="checkbox" @change="updateConfig" />
-          </label>
-
-          <section v-if="hiddenPathsList.length > 0" class="rules-section">
-            <div class="rules-header">
-              <span>已从工作台隐藏 ({{ hiddenPathsList.length }})</span>
-            </div>
-            <div v-for="hp in hiddenPathsList" :key="hp" class="rule-item">
-              <span class="dir-text" :title="hp">{{ hp.split(/[\\/]/).pop() || hp }}</span>
-              <button class="mini-pill" type="button" @click="handleUnhideItem(hp)">恢复</button>
-            </div>
-          </section>
-
-          <section class="rules-section">
-            <div class="rules-header">
-              <span>自动分流规则</span>
-              <button class="mini-pill" type="button" @click="handleSmartOrganize">整理收件箱</button>
-            </div>
-            <div v-for="rule in config.autoRouteRules" :key="rule.id" class="rule-item">
-              <label class="rule-check">
-                <input v-model="rule.enabled" type="checkbox" @change="updateConfig" />
-                <span>{{ rule.name }}</span>
-              </label>
-              <button class="rule-del" type="button" @click="deleteAutoRouteRule(rule.id)">✕</button>
-            </div>
-
-            <div class="rule-creator">
-              <input v-model="newRuleDraft.name" type="text" placeholder="规则名 (如: 图片)" />
-              <input v-model="newRuleDraft.extensions" type="text" placeholder="扩展名 (如: png,jpg)" />
-              <input v-model="newRuleDraft.keyword" type="text" placeholder="名称关键词 (支持 a|b)" />
-              <label class="rule-check">
-                <input v-model="newRuleDraft.onlyDir" type="checkbox" />
-                <span>仅匹配文件夹</span>
-              </label>
-              <select v-model="newRuleDraft.targetBoxId">
-                <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
-                  {{ box.label }}
-                </option>
-              </select>
-              <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
-            </div>
-          </section>
-        </template>
-      </div>
-    </aside>
     </Transition>
 
     <!-- Virtual Alias Modal -->
@@ -2387,20 +2427,164 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.settings-drawer {
+.settings-backdrop {
   position: fixed;
-  top: 16px;
-  right: 16px;
-  bottom: 16px;
-  width: 348px;
-  z-index: 60;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 8, 18, 0.36);
+  backdrop-filter: blur(4px);
+  transition: opacity 160ms ease, background 160ms ease;
+}
+
+.settings-backdrop.is-peeking {
+  opacity: 0.12;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.settings-modal {
+  width: min(780px, 90vw);
+  height: min(580px, 84vh);
+  display: grid;
+  grid-template-columns: 184px 1fr;
+  background: var(--sw-surface-elevated);
+  backdrop-filter: blur(24px);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(2, 5, 16, 0.55), var(--sw-highlight);
+  overflow: hidden;
+}
+
+.settings-sidebar {
   display: flex;
   flex-direction: column;
-  background: var(--sw-surface-elevated);
-  backdrop-filter: blur(20px);
-  border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-  box-shadow: var(--sw-shadow);
+  padding: 18px 12px;
+  background: rgba(0, 0, 0, 0.16);
+  border-right: 1px solid var(--sw-border);
+}
+
+.settings-brand {
+  padding: 4px 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sw-starlight);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-nav-btn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--sw-text-muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.settings-nav-btn:hover {
+  background: var(--sw-surface-hover);
+  color: var(--sw-starlight);
+}
+
+.settings-nav-btn.active {
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  font-weight: 600;
+}
+
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-main-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--sw-border);
+}
+
+.settings-main-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-main-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-group {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--sw-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sw-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(180, 206, 255, 0.22);
+  outline: none;
+}
+
+.sw-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--sw-accent);
+  box-shadow: 0 0 8px var(--sw-accent-soft);
+  cursor: pointer;
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--sw-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.seg-btn.active {
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  font-weight: 600;
 }
 
 .drawer-header {

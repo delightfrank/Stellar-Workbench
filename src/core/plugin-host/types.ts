@@ -22,7 +22,13 @@ export interface AutoRouteRule {
   targetBoxId: string;
 }
 
-export type ThemeId = 'starlight-mist' | 'aurora-cyan' | 'warm-amber' | 'frost-light';
+export type ThemeId =
+  | 'starlight-mist'
+  | 'aurora-cyan'
+  | 'warm-amber'
+  | 'frost-light'
+  | 'midnight-obsidian'
+  | 'frosted-slate';
 export type IconSizePreset = 'compact' | 'standard' | 'large';
 export type FontScalePreset = 'small' | 'standard' | 'large';
 export type OrbStylePreset = 'orb' | 'pill' | 'cpu-ring';
