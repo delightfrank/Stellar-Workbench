@@ -653,11 +653,16 @@ test('buildPresetState categorizes Chinese & international apps across all 4 ide
     makeItem({ path: 'C:\\Desktop\\Steam.lnk', name: 'Steam', extension: 'lnk' }),
     makeItem({ path: 'C:\\Desktop\\原神.lnk', name: '原神', extension: 'lnk' }),
     makeItem({ path: 'C:\\Desktop\\项目资料', name: '项目资料', extension: '', isDir: true }),
+    makeItem({ path: 'C:\\Desktop\\未知小工具.lnk', name: '未知小工具', extension: 'lnk' }),
+    makeItem({ path: 'C:\\Desktop\\某个安装包.exe', name: '某个安装包.exe', extension: 'exe' }),
+    makeItem({ path: 'C:\\Desktop\\参考图.png', name: '参考图.png', extension: 'png' }),
+    makeItem({ path: 'C:\\Desktop\\归档.zip', name: '归档.zip', extension: 'zip' }),
   ];
 
   const office = buildPresetState('office', items, makeWorkspaces(), makeConfig(true));
   assert.ok(office.organizedCount >= 3);
   assert.ok(office.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-comm')?.itemPaths.includes('C:\\Desktop\\微信.lnk'));
+  assert.equal(office.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-inbox')?.itemPaths.length, 0);
 
   const dev = buildPresetState('developer', items, makeWorkspaces(), makeConfig(true));
   assert.ok(dev.workspacesData.workspaces[0].widgets.find((w) => w.id === 'box-coding')?.itemPaths.includes('C:\\Desktop\\VS Code.lnk'));

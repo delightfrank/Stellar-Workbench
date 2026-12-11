@@ -36,7 +36,7 @@ import { applyLayoutPreset, type LayoutPresetId } from '@/core/canvas/layoutMath
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { registerBuiltinPluginTools } from '@/core/plugin-host/builtinTools';
-import type { AiCategorizeSuggestion } from '@/core/ai/aiClient';
+import type { AiCategorizeSuggestion, AiConfig } from '@/core/ai/aiClient';
 import type { WorkbenchAction, WorkbenchAgentContext } from '@/core/ai/workbenchAgent';
 import type {
   AutoRouteRule,
@@ -658,6 +658,7 @@ async function handleCompleteOnboarding(payload: {
   presetId: IdentityPresetId;
   themeId: ThemeId;
   hideNativeIcons: boolean;
+  aiConfig?: AiConfig;
 }): Promise<void> {
   if (!config.value || !workspacesData.value) return;
   const result = buildPresetState(
@@ -673,6 +674,9 @@ async function handleCompleteOnboarding(payload: {
   workspacesData.value = result.workspacesData;
   applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
   await Promise.all([tauriBridge.saveConfig(config.value), persistWorkspaces()]);
+  if (payload.aiConfig?.apiKey?.trim()) {
+    await tauriBridge.pluginStorageSet('com.stellar.ai-copilot', 'config', payload.aiConfig);
+  }
   if (payload.hideNativeIcons) {
     await tauriBridge.toggleNativeDesktopIcons();
   }
@@ -1380,6 +1384,9 @@ onMounted(async () => {
       tauriBridge.getIndexStats(),
     ]);
     loadedConfig.autoStart = actualAutostart;
+    if (!loadedConfig.onboardingCompleted) {
+      onboardingOpen.value = true;
+    }
     config.value = loadedConfig;
     workspacesData.value = loadedWs;
     applyThemeToRoot(loadedConfig, activeWorkspace.value?.accentColor);

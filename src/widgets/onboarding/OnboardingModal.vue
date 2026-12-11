@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { THEME_PRESETS } from '@/core/theme/themes';
 import { IDENTITY_PRESETS, type IdentityPresetId } from '@/core/workspace/presets';
+import { DEFAULT_AI_CONFIG, type AiConfig } from '@/core/ai/aiClient';
 import type { ThemeId } from '@/core/plugin-host/types';
 
 const props = defineProps<{
@@ -14,13 +15,21 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   previewTheme: [themeId: ThemeId];
-  complete: [payload: { presetId: IdentityPresetId; themeId: ThemeId; hideNativeIcons: boolean }];
+  complete: [
+    payload: {
+      presetId: IdentityPresetId;
+      themeId: ThemeId;
+      hideNativeIcons: boolean;
+      aiConfig?: AiConfig;
+    },
+  ];
 }>();
 
-const step = ref<1 | 2 | 3>(1);
+const step = ref<1 | 2 | 3 | 4>(1);
 const selectedPreset = ref<IdentityPresetId>('office');
 const selectedTheme = ref<ThemeId>(props.currentThemeId || 'starlight-mist');
 const hideNativeIcons = ref(true);
+const aiDraft = ref<AiConfig>({ ...DEFAULT_AI_CONFIG });
 
 const CURATED_THEMES = THEME_PRESETS.filter((t) =>
   ['starlight-mist', 'midnight-obsidian', 'aurora-cyan', 'frosted-slate'].includes(t.id),
@@ -46,6 +55,7 @@ function finish(): void {
     presetId: selectedPreset.value,
     themeId: selectedTheme.value,
     hideNativeIcons: hideNativeIcons.value,
+    aiConfig: aiDraft.value.apiKey.trim() ? { ...aiDraft.value } : undefined,
   });
 }
 </script>
@@ -57,9 +67,10 @@ function finish(): void {
         <header class="ob-header">
           <div class="ob-brand">✦ 欢迎使用星空工作台</div>
           <div class="ob-steps">
-            <span :class="{ active: step >= 1 }">1. 使用场景</span>
-            <span :class="{ active: step >= 2 }">2. 桌面氛围</span>
-            <span :class="{ active: step >= 3 }">3. 安心接管</span>
+            <span :class="{ active: step >= 1 }">1. 场景</span>
+            <span :class="{ active: step >= 2 }">2. 氛围</span>
+            <span :class="{ active: step >= 3 }">3. AI 接入</span>
+            <span :class="{ active: step >= 4 }">4. 接管</span>
           </div>
         </header>
 
@@ -105,6 +116,37 @@ function finish(): void {
           </div>
         </div>
 
+        <div v-else-if="step === 3" class="ob-body">
+          <h3>接入 AI 副驾（可选，可跳过）</h3>
+          <p class="ob-sub">
+            选填：接入后可开启自然语言复杂编排；不填也可免费使用全部离线指令，直接点「下一步」即可。
+          </p>
+          <div class="ob-ai-form">
+            <select v-model="aiDraft.provider" class="ob-input">
+              <option value="openai">OpenAI / DeepSeek 兼容接口</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+            <input
+              v-model="aiDraft.baseUrl"
+              class="ob-input"
+              type="text"
+              placeholder="Base URL (如 https://api.deepseek.com/v1)"
+            />
+            <input
+              v-model="aiDraft.model"
+              class="ob-input"
+              type="text"
+              placeholder="模型名 (如 deepseek-chat / gemini-2.5-flash)"
+            />
+            <input
+              v-model="aiDraft.apiKey"
+              class="ob-input"
+              type="password"
+              placeholder="填入 API Key（仅存本地，留空则跳过）"
+            />
+          </div>
+        </div>
+
         <div v-else class="ob-body">
           <h3>准备接管你的桌面</h3>
           <p class="ob-sub">已扫描到桌面 {{ desktopCount }} 个项目，即将为你自动归类整理</p>
@@ -122,16 +164,16 @@ function finish(): void {
         <footer class="ob-footer">
           <button type="button" class="ob-skip" @click="emit('close')">跳过引导</button>
           <div class="ob-nav-btns">
-            <button v-if="step > 1" type="button" class="ob-btn" @click="step = (step - 1) as 1 | 2">
+            <button v-if="step > 1" type="button" class="ob-btn" @click="step = (step - 1) as 1 | 2 | 3">
               上一步
             </button>
             <button
-              v-if="step < 3"
+              v-if="step < 4"
               type="button"
               class="ob-btn ob-primary"
-              @click="step = (step + 1) as 2 | 3"
+              @click="step = (step + 1) as 2 | 3 | 4"
             >
-              下一步
+              {{ step === 3 && !aiDraft.apiKey.trim() ? '跳过此步' : '下一步' }}
             </button>
             <button v-else type="button" class="ob-btn ob-primary" @click="finish">
               ✨ 一键整理 {{ desktopCount }} 个项目并开始
@@ -331,5 +373,21 @@ function finish(): void {
   background: var(--sw-accent-soft);
   color: var(--sw-starlight);
   font-weight: 600;
+}
+
+.ob-ai-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ob-input {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--sw-border);
+  background: rgba(8, 12, 24, 0.45);
+  color: var(--sw-text);
+  font-size: 12.5px;
+  outline: none;
 }
 </style>

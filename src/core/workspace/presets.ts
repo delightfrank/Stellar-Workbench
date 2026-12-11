@@ -65,6 +65,22 @@ const COMMON_BROWSER_RULE: AutoRouteRule = {
   targetBoxId: 'box-daily',
 };
 
+const COMMON_MEDIA_ARCHIVE_RULE: AutoRouteRule = {
+  id: 'rule-media-archive',
+  name: '图片影音与压缩包',
+  enabled: true,
+  extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'mp4', 'mkv', 'mp3', 'wav', 'zip', 'rar', '7z', 'tar', 'gz'],
+  targetBoxId: 'box-docs',
+};
+
+const COMMON_ALL_APPS_FALLBACK_RULE: AutoRouteRule = {
+  id: 'rule-all-apps-fallback',
+  name: '其他软件与快捷方式',
+  enabled: true,
+  extensions: ['lnk', 'exe', 'url', 'bat', 'cmd', 'msi', 'appref-ms'],
+  targetBoxId: 'box-daily',
+};
+
 export const IDENTITY_PRESETS: IdentityPresetSpec[] = [
   {
     id: 'office',
@@ -113,6 +129,8 @@ export const IDENTITY_PRESETS: IdentityPresetSpec[] = [
       },
       COMMON_BROWSER_RULE,
       COMMON_DOC_RULE,
+      COMMON_MEDIA_ARCHIVE_RULE,
+      COMMON_ALL_APPS_FALLBACK_RULE,
     ],
   },
   {
@@ -162,6 +180,8 @@ export const IDENTITY_PRESETS: IdentityPresetSpec[] = [
       },
       COMMON_BROWSER_RULE,
       COMMON_DOC_RULE,
+      COMMON_MEDIA_ARCHIVE_RULE,
+      COMMON_ALL_APPS_FALLBACK_RULE,
     ],
   },
   {
@@ -202,6 +222,8 @@ export const IDENTITY_PRESETS: IdentityPresetSpec[] = [
       },
       COMMON_BROWSER_RULE,
       COMMON_DOC_RULE,
+      COMMON_MEDIA_ARCHIVE_RULE,
+      COMMON_ALL_APPS_FALLBACK_RULE,
     ],
   },
   {
@@ -242,6 +264,8 @@ export const IDENTITY_PRESETS: IdentityPresetSpec[] = [
       },
       COMMON_BROWSER_RULE,
       COMMON_DOC_RULE,
+      COMMON_MEDIA_ARCHIVE_RULE,
+      COMMON_ALL_APPS_FALLBACK_RULE,
     ],
   },
 ];
