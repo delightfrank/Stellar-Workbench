@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 import WidgetErrorBoundary from '@/core/plugin-host/WidgetErrorBoundary.vue';
@@ -188,14 +188,6 @@ function onMouseUp(): void {
   } else if (d.mode === 'resize' && (d.previewW !== d.origW || d.previewH !== d.origH)) {
     emit('resizeWidget', d.widgetId, d.previewW, d.previewH);
   }
-  void nextTick(() => {
-    const el = canvasRef.value;
-    if (!el) return;
-    el.style.opacity = '0.999';
-    requestAnimationFrame(() => {
-      el.style.opacity = '';
-    });
-  });
 }
 
 onUnmounted(() => {
@@ -364,7 +356,6 @@ onUnmounted(() => {
   grid-auto-rows: 58px;
   gap: 14px;
   overflow-y: auto;
-  transform: translateZ(0);
 }
 
 .grid-ghost {

@@ -465,15 +465,11 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--sw-surface);
-  backdrop-filter: blur(var(--sw-blur));
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.07), transparent 45%), var(--sw-surface);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius);
   box-shadow: var(--sw-shadow), var(--sw-highlight);
   overflow: hidden;
-  isolation: isolate;
-  contain: paint;
-  backface-visibility: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 

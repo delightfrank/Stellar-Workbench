@@ -168,8 +168,7 @@ onUnmounted(() => {
   max-width: min(92vw, 960px);
   padding: 8px 14px;
   border-radius: 22px;
-  background: var(--sw-surface);
-  backdrop-filter: blur(var(--sw-blur));
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.07), transparent 45%), var(--sw-surface);
   border: 1px solid var(--sw-border);
   box-shadow: var(--sw-shadow), var(--sw-highlight);
   overflow-x: auto;
