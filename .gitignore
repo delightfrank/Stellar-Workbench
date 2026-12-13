@@ -12,6 +12,10 @@ data/
 backups/
 *.log
 
+# Release binaries are distributed via GitHub Releases, not git history
+portable/*.exe
+portable/*.zip
+
 # OS & editor files
 .DS_Store
 Thumbs.db
