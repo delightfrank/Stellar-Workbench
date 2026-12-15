@@ -560,10 +560,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.07), transparent 45%), var(--sw-surface);
+  background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius);
-  box-shadow: var(--sw-shadow), var(--sw-highlight);
+  box-shadow: var(--sw-shadow), var(--sw-specular);
   overflow: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
@@ -723,7 +723,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   flex-direction: column;
   padding: 4px;
   border-radius: 10px;
-  background: var(--sw-surface-elevated);
+  background: var(--sw-menu-bg);
+  color: var(--sw-menu-text);
   border: 1px solid var(--sw-border-strong);
   box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
@@ -734,6 +735,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border: none;
   border-radius: 6px;
   background: transparent;
+  color: var(--sw-menu-text);
   text-align: left;
   cursor: pointer;
 }
@@ -881,7 +883,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   width: 100%;
   font-size: 12px;
   line-height: 1.3;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
+  color: var(--sw-text);
+  text-shadow: var(--sw-label-shadow);
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -902,11 +905,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   display: flex;
   flex-direction: column;
   background: var(--sw-menu-bg);
-  backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
   border-radius: 12px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
-  color: var(--sw-text);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  color: var(--sw-menu-text);
   font-size: 12.5px;
 }
 
@@ -916,7 +918,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border: none;
   border-radius: 7px;
   background: transparent;
-  color: inherit;
+  color: var(--sw-menu-text);
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
@@ -932,7 +935,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 .menu-divider {
   height: 1px;
   margin: 4px 6px;
-  background: rgba(180, 206, 255, 0.14);
+  background: var(--sw-hairline);
 }
 
 .submenu-wrap {
@@ -950,10 +953,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   display: flex;
   flex-direction: column;
   background: var(--sw-menu-bg);
-  backdrop-filter: blur(20px);
+  color: var(--sw-menu-text);
   border: 1px solid var(--sw-border-strong);
   border-radius: 12px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
 
 .submenu-list::before {

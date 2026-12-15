@@ -177,7 +177,7 @@ onUnmounted(() => {
 }
 
 .pin-btn.active {
-  color: #ffd479;
+  color: var(--sw-accent);
   opacity: 1;
 }
 
