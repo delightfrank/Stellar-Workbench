@@ -2173,6 +2173,22 @@ onUnmounted(() => {
                       @change="updateConfig"
                     />
                   </label>
+                  <label class="slider-row">
+                    <div class="slider-meta">
+                      <span>分类盒边缘阴影</span>
+                      <span>{{ (config.cardShadow ?? 35) === 0 ? '无阴影' : `${config.cardShadow ?? 35}%` }}</span>
+                    </div>
+                    <input
+                      v-model.number="config.cardShadow"
+                      class="sw-range"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
+                      @change="updateConfig"
+                    />
+                  </label>
                 </div>
 
                 <div class="settings-group">
@@ -2574,9 +2590,9 @@ onUnmounted(() => {
   border-radius: 999px;
   font-size: 11px;
   color: var(--sw-text-muted);
-  background: var(--sw-surface);
+  background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
-  backdrop-filter: blur(12px);
+  box-shadow: var(--sw-specular);
   cursor: pointer;
 }
 
@@ -2610,26 +2626,36 @@ onUnmounted(() => {
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 999px;
-  background: var(--sw-surface);
+  border-radius: 12px;
+  background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
-  backdrop-filter: blur(var(--sw-blur));
+  box-shadow: var(--sw-shadow), var(--sw-specular);
 }
 
 .tab-btn {
-  padding: 4px 12px;
-  border-radius: 999px;
+  padding: 5px 12px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--sw-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.tab-btn:hover {
+  color: var(--sw-starlight);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .tab-btn.active {
-  color: var(--sw-text);
+  color: var(--sw-starlight);
+  font-weight: 600;
   border-color: var(--sw-border-strong);
-  background: var(--sw-surface-elevated);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 6px rgba(0, 0, 0, 0.22);
 }
 
 .tab-btn.is-drop-target {
@@ -2663,19 +2689,19 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px 6px 14px;
-  border-radius: 999px;
+  padding: 6px 10px 6px 13px;
+  border-radius: 12px;
   border: 1px solid var(--sw-border);
-  background: var(--sw-surface);
-  backdrop-filter: blur(var(--sw-blur));
-  box-shadow: var(--sw-highlight);
+  background: var(--sw-card-sheen), var(--sw-surface);
+  box-shadow: var(--sw-shadow), var(--sw-specular);
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 
 .unified-search-btn:hover {
   border-color: var(--sw-border-strong);
   background: var(--sw-surface-elevated);
+  box-shadow: var(--sw-shadow), var(--sw-specular), 0 0 0 1px rgba(138, 180, 255, 0.14);
 }
 
 .search-placeholder {
@@ -2689,12 +2715,14 @@ onUnmounted(() => {
 }
 
 .search-kbd {
-  padding: 1px 7px;
-  font-size: 10px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 500;
   font-family: inherit;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1px solid var(--sw-border);
   background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 -1.5px 0 rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   color: var(--sw-text-muted);
 }
 
@@ -2703,10 +2731,10 @@ onUnmounted(() => {
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 999px;
-  background: var(--sw-surface);
+  border-radius: 12px;
+  background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
-  backdrop-filter: blur(var(--sw-blur));
+  box-shadow: var(--sw-shadow), var(--sw-specular);
 }
 
 .add-menu-wrap {
@@ -2718,17 +2746,18 @@ onUnmounted(() => {
   height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--sw-text-muted);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
 }
 
 .icon-pill-btn:hover,
 .icon-pill-btn.active {
-  background: var(--sw-surface-hover);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
   color: var(--sw-starlight);
 }
 
@@ -2921,30 +2950,31 @@ onUnmounted(() => {
 }
 
 .settings-modal {
-  width: min(780px, 90vw);
-  height: min(580px, 84vh);
+  width: min(840px, 92vw);
+  height: min(620px, 86vh);
   display: grid;
-  grid-template-columns: 184px 1fr;
-  background: var(--sw-surface-elevated);
+  grid-template-columns: 204px 1fr;
+  background: var(--sw-card-sheen), var(--sw-surface-elevated);
   backdrop-filter: blur(24px);
   border: 1px solid var(--sw-border-strong);
-  border-radius: 20px;
-  box-shadow: 0 24px 64px rgba(2, 5, 16, 0.55), var(--sw-highlight);
+  border-radius: 16px;
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
   overflow: hidden;
 }
 
 .settings-sidebar {
   display: flex;
   flex-direction: column;
-  padding: 18px 12px;
-  background: rgba(0, 0, 0, 0.16);
-  border-right: 1px solid var(--sw-border);
+  padding: 20px 12px;
+  background: rgba(0, 0, 0, 0.24);
+  border-right: 1px solid var(--sw-hairline);
 }
 
 .settings-brand {
   padding: 4px 10px 16px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--sw-starlight);
 }
 
@@ -2955,15 +2985,16 @@ onUnmounted(() => {
 }
 
 .settings-nav-btn {
-  padding: 9px 12px;
-  border-radius: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--sw-text-muted);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
 .settings-nav-btn:hover {
@@ -2973,8 +3004,9 @@ onUnmounted(() => {
 
 .settings-nav-btn.active {
   background: var(--sw-accent-soft);
-  color: var(--sw-accent);
+  color: var(--sw-starlight);
   font-weight: 600;
+  box-shadow: inset 2.5px 0 0 var(--sw-accent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .settings-main {
@@ -2988,8 +3020,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--sw-border);
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--sw-hairline);
 }
 
 .settings-main-header h2 {
@@ -3015,10 +3047,11 @@ onUnmounted(() => {
 }
 
 .settings-group {
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--sw-border);
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
+  border: 1px solid var(--sw-hairline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3030,7 +3063,7 @@ onUnmounted(() => {
   width: 100%;
   height: 4px;
   border-radius: 999px;
-  background: rgba(180, 206, 255, 0.22);
+  background: rgba(180, 206, 255, 0.18);
   outline: none;
 }
 
@@ -3041,7 +3074,8 @@ onUnmounted(() => {
   height: 14px;
   border-radius: 50%;
   background: var(--sw-accent);
-  box-shadow: 0 0 8px var(--sw-accent-soft);
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 2px var(--sw-accent-soft);
   cursor: pointer;
 }
 
@@ -3054,13 +3088,14 @@ onUnmounted(() => {
   color: var(--sw-text-muted);
   font-size: 12px;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
 .seg-btn.active {
   background: var(--sw-accent-soft);
-  color: var(--sw-accent);
+  color: var(--sw-starlight);
   font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
 .drawer-header {

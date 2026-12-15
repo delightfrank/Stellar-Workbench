@@ -358,8 +358,8 @@ onMounted(() => {
   justify-content: center;
   align-items: flex-start;
   padding-top: 11vh;
-  background: rgba(5, 8, 18, 0.52);
-  backdrop-filter: blur(8px);
+  background: rgba(3, 5, 14, 0.58);
+  backdrop-filter: blur(10px);
 }
 
 .palette-card {
@@ -367,11 +367,11 @@ onMounted(() => {
   max-height: 78vh;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 23, 46, 0.92);
+  background: var(--sw-card-sheen), var(--sw-surface-elevated);
   backdrop-filter: blur(24px);
   border: 1px solid var(--sw-border-strong);
-  border-radius: 20px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), var(--sw-highlight);
+  border-radius: 16px;
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
   overflow: hidden;
 }
 
@@ -379,8 +379,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--sw-border);
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--sw-hairline);
 }
 
 .palette-icon {
@@ -392,7 +392,9 @@ onMounted(() => {
   flex: 1;
   border: none;
   background: transparent;
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   outline: none;
 }
 
@@ -410,14 +412,16 @@ onMounted(() => {
 .palette-filters {
   display: flex;
   gap: 6px;
-  padding: 8px 16px;
-  border-bottom: 1px solid rgba(180, 206, 255, 0.08);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--sw-hairline);
+  background: rgba(0, 0, 0, 0.12);
 }
 
 .filter-pill {
-  padding: 3px 11px;
-  font-size: 12px;
-  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--sw-text-muted);
@@ -449,12 +453,13 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   text-align: left;
   cursor: pointer;
+  transition: background-color 110ms ease, border-color 110ms ease;
 }
 
 .result-row.active {
