@@ -66,6 +66,7 @@ pub fn run() {
         })
         .setup(move |app| {
             tray::setup_tray(app.handle())?;
+            tray::bind_orb_menu_events(app.handle());
             plugins_host::ensure_sample_external_plugin();
             single_instance::spawn_ipc_listener(
                 app.handle().clone(),
