@@ -186,7 +186,7 @@ onUnmounted(() => {
   font-size: 12px;
   border-radius: 7px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.35);
+  background: var(--sw-panel-inset);
   outline: none;
 }
 

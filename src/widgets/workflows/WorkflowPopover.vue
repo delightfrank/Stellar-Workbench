@@ -140,7 +140,7 @@ function submitNew(): void {
   padding: 6px 8px;
   border-radius: 7px;
   border: 1px solid transparent;
-  background: rgba(8, 12, 24, 0.28);
+  background: var(--sw-panel-inset);
   cursor: pointer;
   font-size: 12px;
 }
@@ -186,7 +186,7 @@ function submitNew(): void {
   padding: 4px;
   border-radius: 6px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.4);
+  background: var(--sw-panel-inset);
 }
 
 .name-in {
@@ -194,7 +194,7 @@ function submitNew(): void {
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.4);
+  background: var(--sw-panel-inset);
 }
 
 .wf-pick-list {

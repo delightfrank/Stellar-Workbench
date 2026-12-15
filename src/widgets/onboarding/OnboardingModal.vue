@@ -385,7 +385,7 @@ function finish(): void {
   padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.45);
+  background: var(--sw-panel-inset);
   color: var(--sw-text);
   font-size: 12.5px;
   outline: none;

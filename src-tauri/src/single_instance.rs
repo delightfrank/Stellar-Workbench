@@ -17,6 +17,28 @@ mod win_impl {
 
     const MUTEX_NAME: &str = "Local\\StellarWorkbench_SingleInstance_Mutex_v1";
     const EVENT_NAME: &str = "Local\\StellarWorkbench_ActivateEvent_v1";
+    const REPLACE_EVENT_NAME: &str = "Local\\StellarWorkbench_ReplaceEvent_v1";
+
+    fn meta_file_path() -> std::path::PathBuf {
+        std::env::temp_dir().join("stellar_workbench_instance.meta")
+    }
+
+    fn current_instance_signature() -> String {
+        let exe = std::env::current_exe()
+            .map(|p| p.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        format!("{}|{}", env!("CARGO_PKG_VERSION"), exe)
+    }
+
+    fn should_replace_existing() -> bool {
+        if std::env::args().any(|a| a == "--replace") {
+            return true;
+        }
+        let Ok(prev) = std::fs::read_to_string(meta_file_path()) else {
+            return false;
+        };
+        prev.trim() != current_instance_signature()
+    }
 
     fn to_wide_null(s: &str) -> Vec<u16> {
         use std::os::windows::ffi::OsStrExt;
@@ -86,24 +108,67 @@ mod win_impl {
     }
 
     pub fn acquire_or_notify_existing() -> Option<SingleInstanceGuard> {
-        try_acquire_named(MUTEX_NAME, EVENT_NAME)
+        if let Some(guard) = try_acquire_named(MUTEX_NAME, EVENT_NAME) {
+            let _ = std::fs::write(meta_file_path(), current_instance_signature());
+            return Some(guard);
+        }
+
+        if should_replace_existing() {
+            let wide_replace = to_wide_null(REPLACE_EVENT_NAME);
+            unsafe {
+                if let Ok(ev) = OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(wide_replace.as_ptr()))
+                {
+                    let _ = SetEvent(ev);
+                    let _ = CloseHandle(ev);
+                }
+            }
+            for _ in 0..25 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if let Some(guard) = try_acquire_named(MUTEX_NAME, EVENT_NAME) {
+                    let _ = std::fs::write(meta_file_path(), current_instance_signature());
+                    return Some(guard);
+                }
+            }
+        }
+
+        None
     }
 
     pub fn spawn_ipc_listener(app: AppHandle, guard: &SingleInstanceGuard) {
         let (raw_event, stop) = guard.listener_handles();
-        if raw_event == 0 {
-            return;
-        }
-        std::thread::spawn(move || {
-            let event = HANDLE(raw_event as *mut core::ffi::c_void);
-            loop {
-                let wait = unsafe { WaitForSingleObject(event, INFINITE) };
-                if stop.load(Ordering::SeqCst) || wait != WAIT_OBJECT_0 {
-                    break;
+        if raw_event != 0 {
+            let app_activate = app.clone();
+            let stop_activate = stop.clone();
+            std::thread::spawn(move || {
+                let event = HANDLE(raw_event as *mut core::ffi::c_void);
+                loop {
+                    let wait = unsafe { WaitForSingleObject(event, INFINITE) };
+                    if stop_activate.load(Ordering::SeqCst) || wait != WAIT_OBJECT_0 {
+                        break;
+                    }
+                    window_manager::summon_existing_workbench(&app_activate);
                 }
-                window_manager::summon_existing_workbench(&app);
+            });
+        }
+
+        let wide_replace = to_wide_null(REPLACE_EVENT_NAME);
+        if let Ok(replace_ev) =
+            unsafe { CreateEventW(None, false, false, PCWSTR(wide_replace.as_ptr())) }
+        {
+            if !replace_ev.is_invalid() {
+                let raw_replace = replace_ev.0 as usize;
+                std::thread::spawn(move || {
+                    let ev = HANDLE(raw_replace as *mut core::ffi::c_void);
+                    let wait = unsafe { WaitForSingleObject(ev, INFINITE) };
+                    unsafe {
+                        let _ = CloseHandle(ev);
+                    }
+                    if !stop.load(Ordering::SeqCst) && wait == WAIT_OBJECT_0 {
+                        app.exit(0);
+                    }
+                });
             }
-        });
+        }
     }
 }
 

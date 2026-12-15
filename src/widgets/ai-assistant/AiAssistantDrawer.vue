@@ -432,7 +432,7 @@ onMounted(async () => {
   flex-direction: column;
   gap: 6px;
   border-bottom: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.3);
+  background: var(--sw-panel-inset);
 }
 
 .ai-config-panel input,
@@ -441,7 +441,7 @@ onMounted(async () => {
   font-size: 12px;
   border-radius: 7px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.65);
+  background: var(--sw-input-bg);
 }
 
 .save-btn,
@@ -507,7 +507,7 @@ onMounted(async () => {
 .msg-bubble.assistant {
   align-self: flex-start;
   max-width: 92%;
-  background: rgba(8, 12, 24, 0.36);
+  background: var(--sw-panel-inset);
   border: 1px solid var(--sw-border);
 }
 
@@ -529,7 +529,7 @@ onMounted(async () => {
   font-size: 12.5px;
   border-radius: 8px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.45);
+  background: var(--sw-panel-inset);
   outline: none;
 }
 

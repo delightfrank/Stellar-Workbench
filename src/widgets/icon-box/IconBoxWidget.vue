@@ -42,8 +42,12 @@ const emit = defineEmits<{
   moveBoxToWorkspace: [widgetId: string, targetWorkspaceId: string];
   moveBoxToNewWorkspace: [widgetId: string];
   smartOrganize: [];
+  aiCategorizeInbox: [];
   setBoxColor: [widgetId: string, color: string];
   editAlias: [item: DesktopItem];
+  changeIcon: [path: string];
+  resetIcon: [path: string];
+  editExternal: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
   hideItem: [itemPath: string];
@@ -288,6 +292,15 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           v-if="widget.isInbox && items.length > 0"
           class="mini-action-btn"
           type="button"
+          title="用 AI 智能分析收件箱项目并生成归类建议"
+          @click.stop="emit('aiCategorizeInbox')"
+        >
+          AI 归类
+        </button>
+        <button
+          v-if="widget.isInbox && items.length > 0"
+          class="mini-action-btn"
+          type="button"
           title="按自动分流规则整理收件箱"
           @click.stop="emit('smartOrganize')"
         >
@@ -476,6 +489,23 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             </button>
           </div>
         </div>
+        <button
+          v-if="contextItem.item.source === 'external_ref'"
+          type="button"
+          @click="emit('editExternal', contextItem.item); closeContextMenu()"
+        >
+          编辑入口…
+        </button>
+        <button type="button" @click="emit('changeIcon', contextItem.item.path); closeContextMenu()">
+          更换图标…
+        </button>
+        <button
+          v-if="contextItem.item.iconDataUrl"
+          type="button"
+          @click="emit('resetIcon', contextItem.item.path); closeContextMenu()"
+        >
+          恢复默认图标
+        </button>
         <button type="button" @click="emit('editAlias', contextItem.item); closeContextMenu()">
           设置显示别名
         </button>
@@ -624,7 +654,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   font-size: 12px;
   border-radius: 6px;
   border: 1px solid var(--sw-accent);
-  background: rgba(8, 12, 24, 0.72);
+  background: var(--sw-input-bg);
   outline: none;
 }
 
@@ -722,7 +752,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   padding: 18px;
   cursor: pointer;
   color: var(--sw-text-muted);
-  background: rgba(8, 12, 24, 0.25);
+  background: var(--sw-panel-inset);
 }
 
 .privacy-icon {
@@ -871,7 +901,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   padding: 5px;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 23, 46, 0.94);
+  background: var(--sw-menu-bg);
   backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
   border-radius: 12px;
@@ -919,7 +949,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   padding: 5px;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 23, 46, 0.96);
+  background: var(--sw-menu-bg);
   backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
   border-radius: 12px;

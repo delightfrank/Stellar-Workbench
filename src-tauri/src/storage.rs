@@ -335,6 +335,8 @@ pub struct WorkspacesData {
     pub launch_counts: HashMap<String, u32>,
     #[serde(default)]
     pub hidden_paths: Vec<String>,
+    #[serde(default)]
+    pub custom_icons: HashMap<String, String>,
 }
 
 fn make_box(
@@ -375,6 +377,7 @@ impl Default for WorkspacesData {
             pinned_paths: Vec::new(),
             launch_counts: HashMap::new(),
             hidden_paths: Vec::new(),
+            custom_icons: HashMap::new(),
             workflows: Vec::new(),
             workspaces: vec![
                 WorkspacePage {
@@ -609,6 +612,7 @@ pub fn load_workspaces() -> Result<WorkspacesData, String> {
         upgraded.pinned_paths = data.pinned_paths;
         upgraded.launch_counts = data.launch_counts;
         upgraded.hidden_paths = data.hidden_paths;
+        upgraded.custom_icons = data.custom_icons;
         data = upgraded;
         atomic_write_json(&path, &data)?;
     }

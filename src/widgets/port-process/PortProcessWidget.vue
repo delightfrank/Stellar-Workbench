@@ -130,7 +130,7 @@ onMounted(() => {
   font-size: 11.5px;
   border-radius: 7px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.35);
+  background: var(--sw-panel-inset);
   outline: none;
 }
 
@@ -146,7 +146,7 @@ onMounted(() => {
   gap: 6px;
   padding: 4px 6px;
   border-radius: 6px;
-  background: rgba(8, 12, 24, 0.24);
+  background: var(--sw-panel-inset);
   font-size: 11.5px;
 }
 

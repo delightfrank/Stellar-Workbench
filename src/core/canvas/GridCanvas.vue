@@ -52,6 +52,10 @@ const emit = defineEmits<{
   editAlias: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
+  changeIcon: [path: string];
+  resetIcon: [path: string];
+  editExternal: [item: DesktopItem];
+  aiCategorizeInbox: [];
   hideItem: [itemPath: string];
   requestRecycle: [item: DesktopItem];
   removeExternal: [itemPath: string];
@@ -240,6 +244,10 @@ onUnmounted(() => {
           @edit-alias="(item) => emit('editAlias', item)"
           @toggle-pin="(p) => emit('togglePin', p)"
           @return-to-inbox="(p) => emit('returnToInbox', p)"
+          @change-icon="(p) => emit('changeIcon', p)"
+          @reset-icon="(p) => emit('resetIcon', p)"
+          @edit-external="(item) => emit('editExternal', item)"
+          @ai-categorize-inbox="emit('aiCategorizeInbox')"
           @hide-item="(p) => emit('hideItem', p)"
           @request-recycle="(item) => emit('requestRecycle', item)"
           @remove-external="(p) => emit('removeExternal', p)"

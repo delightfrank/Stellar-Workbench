@@ -115,6 +115,7 @@ export interface WorkspacesData {
   pinnedPaths?: string[];
   launchCounts?: Record<string, number>;
   hiddenPaths?: string[];
+  customIcons?: Record<string, string>;
 }
 
 export interface IndexedFile {
