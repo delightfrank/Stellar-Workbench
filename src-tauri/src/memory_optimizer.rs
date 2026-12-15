@@ -107,3 +107,21 @@ pub fn schedule_working_set_trim(delay_ms: u64) {
         trim_process_tree_working_set();
     });
 }
+
+pub fn start_periodic_memory_trim() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        trim_process_tree_working_set();
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        trim_process_tree_working_set();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(25));
+            trim_process_tree_working_set();
+        }
+    });
+}

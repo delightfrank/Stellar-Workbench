@@ -2,6 +2,17 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.3.5] - 2026-12-15
+
+### Fixed
+- **修复网页/自定义图标重启后丢失**：`desktop_scanner::DesktopItem` 新增 `icon_data_url` 持久化字段，并在 `read_local_image_data_url` 中补全 `.ico` 与 `.svg` MIME 类型支持。
+
+### Added
+- **支持手动选择本地图标**：「添加外部快捷入口」弹窗新增「选择本地图标…」与「清除」按钮，网页抓取失败或本地程序均可自由指定自定义图标。
+
+### Changed
+- **全天候内存瘦身压至 <100MB**：新增 `start_periodic_memory_trim()` 后台周期性工作集裁剪，文件索引上限调整为 `25,000` 条并在索引完成后立即回收内存，同时为 WebView2 增加磁盘/媒体缓存上限与特性精简参数。
+
 ## [1.3.4] - 2026-12-15
 
 ### Fixed

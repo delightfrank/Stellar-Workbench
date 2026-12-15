@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 const MAX_DEPTH: usize = 6;
-const MAX_ENTRIES: usize = 45_000;
+const MAX_ENTRIES: usize = 25_000;
 
 const IGNORED_DIRS: &[&str] = &[
     "node_modules",
@@ -359,6 +359,7 @@ pub fn spawn_index_refresh(state: FileIndexState, dirs: Vec<String>) {
         }
         state.version.fetch_add(1, Ordering::SeqCst);
         state.indexing.store(false, Ordering::SeqCst);
+        crate::memory_optimizer::trim_process_tree_working_set();
     });
 }
 
