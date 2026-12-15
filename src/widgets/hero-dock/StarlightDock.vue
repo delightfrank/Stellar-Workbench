@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useWorkbenchVisible } from '@/core/ui/useWindowVisibility';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem } from '@/core/plugin-host/types';
@@ -22,7 +23,28 @@ const now = ref(new Date());
 const ctxItem = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
 const zenFocusText = ref('');
 const zenFocusDone = ref(false);
+const workbenchVisible = useWorkbenchVisible();
 let timer: ReturnType<typeof setInterval> | null = null;
+
+function startClock(): void {
+  if (timer) return;
+  now.value = new Date();
+  timer = setInterval(() => {
+    now.value = new Date();
+  }, 15_000);
+}
+
+function stopClock(): void {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+watch(workbenchVisible, (visible) => {
+  if (visible) startClock();
+  else stopClock();
+});
 
 function saveZenFocus(): void {
   void tauriBridge.pluginStorageSet('com.stellar.zen', 'focus', {
@@ -70,9 +92,7 @@ function closeCtx(): void {
 }
 
 onMounted(async () => {
-  timer = setInterval(() => {
-    now.value = new Date();
-  }, 15_000);
+  if (workbenchVisible.value) startClock();
   const savedZen = await tauriBridge.pluginStorageGet<{ text?: string; done?: boolean }>(
     'com.stellar.zen',
     'focus',
@@ -84,7 +104,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer);
+  stopClock();
   window.removeEventListener('mousedown', onWindowMouseDown);
 });
 </script>

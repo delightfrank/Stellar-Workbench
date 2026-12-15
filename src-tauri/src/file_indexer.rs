@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 const MAX_DEPTH: usize = 6;
-const MAX_ENTRIES: usize = 120_000;
+const MAX_ENTRIES: usize = 45_000;
 
 const IGNORED_DIRS: &[&str] = &[
     "node_modules",
@@ -39,6 +39,105 @@ pub struct IndexedFile {
     pub category: String,
     pub parent_dir: String,
     pub modified_ms: u64,
+    #[serde(skip_serializing)]
+    pub search_initials: String,
+}
+
+#[cfg(windows)]
+fn chinese_char_pinyin_initial(ch: char) -> Option<char> {
+    use windows::Win32::Globalization::{WideCharToMultiByte, WC_NO_BEST_FIT_CHARS};
+
+    let utf16 = [ch as u16];
+    let mut gbk = [0u8; 4];
+    let written = unsafe {
+        WideCharToMultiByte(
+            936,
+            WC_NO_BEST_FIT_CHARS,
+            &utf16,
+            Some(&mut gbk),
+            None,
+            None,
+        )
+    };
+    if written != 2 {
+        return None;
+    }
+    let code = ((gbk[0] as u16) << 8) | (gbk[1] as u16);
+    const BOUNDARIES: &[(u16, char)] = &[
+        (0xB0A1, 'a'),
+        (0xB0C5, 'b'),
+        (0xB2C1, 'c'),
+        (0xB4EE, 'd'),
+        (0xB6EA, 'e'),
+        (0xB7A2, 'f'),
+        (0xB8C1, 'g'),
+        (0xB9FE, 'h'),
+        (0xBBF7, 'j'),
+        (0xBFA6, 'k'),
+        (0xC0AC, 'l'),
+        (0xC2E8, 'm'),
+        (0xC4C3, 'n'),
+        (0xC5B6, 'o'),
+        (0xC5BE, 'p'),
+        (0xC6DA, 'q'),
+        (0xC8BB, 'r'),
+        (0xC8F6, 's'),
+        (0xCBF0, 't'),
+        (0xCDDA, 'w'),
+        (0xCEF4, 'x'),
+        (0xD1B9, 'y'),
+        (0xD4D1, 'z'),
+    ];
+    if code < 0xB0A1 || code > 0xD7F9 {
+        return None;
+    }
+    for &(start, letter) in BOUNDARIES.iter().rev() {
+        if code >= start {
+            return Some(letter);
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn chinese_char_pinyin_initial(_ch: char) -> Option<char> {
+    None
+}
+
+pub fn extract_search_initials(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let stripped = match text.rfind('.') {
+        Some(idx) if idx > 0 && text.len() - idx <= 7 => &text[..idx],
+        _ => text,
+    };
+    let mut out = String::with_capacity(stripped.len().min(32));
+    let mut prev_was_ascii_word = false;
+    let mut prev_was_upper = false;
+
+    for ch in stripped.chars() {
+        if ('\u{4e00}'..='\u{9fff}').contains(&ch) {
+            if let Some(py) = chinese_char_pinyin_initial(ch) {
+                out.push(py);
+            }
+            prev_was_ascii_word = false;
+            prev_was_upper = false;
+            continue;
+        }
+        if ch.is_ascii_alphanumeric() {
+            let is_upper = ch.is_ascii_uppercase();
+            if !prev_was_ascii_word || (is_upper && !prev_was_upper) {
+                out.push(ch.to_ascii_lowercase());
+            }
+            prev_was_ascii_word = true;
+            prev_was_upper = is_upper;
+            continue;
+        }
+        prev_was_ascii_word = false;
+        prev_was_upper = false;
+    }
+    out
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -222,6 +321,8 @@ pub fn build_index_from_dirs_with_system(
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
 
+            let search_initials = extract_search_initials(&name);
+
             results.push(IndexedFile {
                 path: path.to_string_lossy().to_string(),
                 name,
@@ -230,6 +331,7 @@ pub fn build_index_from_dirs_with_system(
                 category,
                 parent_dir,
                 modified_ms,
+                search_initials,
             });
 
             if is_dir && depth < MAX_DEPTH {
@@ -242,6 +344,7 @@ pub fn build_index_from_dirs_with_system(
         }
     }
 
+    results.shrink_to_fit();
     results
 }
 
@@ -269,6 +372,11 @@ fn score_file(entry: &IndexedFile, tokens: &[&str]) -> i32 {
             total += 140;
         } else if name_lower.starts_with(tok) {
             total += 110;
+        } else if tok.chars().all(|c| c.is_ascii_alphanumeric())
+            && !entry.search_initials.is_empty()
+            && entry.search_initials.contains(tok)
+        {
+            total += 95;
         } else if name_lower.contains(tok) {
             total += 85;
         } else if tok.len() >= 3 && parent_lower.contains(tok) {
@@ -419,6 +527,12 @@ mod tests {
         let recent = collect_recent_files(&indexed, 10);
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].name, "report_2026.pdf");
+
+        fs::write(base.join("docs/项目规划.md"), b"plan").unwrap();
+        let indexed_zh =
+            build_index_from_dirs_with_system(&[base.to_string_lossy().to_string()], false);
+        let py_hits = search_entries(&indexed_zh, "xmgh", Some("doc"), 10);
+        assert!(py_hits.iter().any(|e| e.name == "项目规划.md"));
 
         let _ = fs::remove_dir_all(&base);
     }

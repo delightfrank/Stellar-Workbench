@@ -6,6 +6,7 @@ mod file_indexer;
 mod file_preview;
 mod icon_extractor;
 mod launcher;
+mod memory_optimizer;
 mod native_dialogs;
 mod plugins_host;
 mod port_inspector;
@@ -65,7 +66,6 @@ pub fn run() {
         })
         .setup(move |app| {
             tray::setup_tray(app.handle())?;
-            tray::bind_orb_menu_events(app.handle());
             plugins_host::ensure_sample_external_plugin();
             single_instance::spawn_ipc_listener(
                 app.handle().clone(),

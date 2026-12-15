@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { useWorkbenchVisible } from '@/core/ui/useWindowVisibility';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { GridWidgetPlacement } from '@/core/plugin-host/types';
@@ -18,9 +19,26 @@ const emit = defineEmits<{
   startResize: [widgetId: string, event: MouseEvent];
 }>();
 
+const workbenchVisible = useWorkbenchVisible();
 const entries = ref<ClipEntry[]>([]);
 let lastSeq = -1;
 let timer: ReturnType<typeof setInterval> | null = null;
+
+function restartClipboardPolling(intervalMs: number): void {
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => {
+    void pollClipboard();
+  }, intervalMs);
+}
+
+watch(workbenchVisible, (visible) => {
+  if (visible) {
+    void pollClipboard();
+    restartClipboardPolling(1500);
+  } else {
+    restartClipboardPolling(5000);
+  }
+});
 
 async function pollClipboard(): Promise<void> {
   const res = await tauriBridge.readClipboardText();
@@ -65,9 +83,7 @@ onMounted(async () => {
   const saved = await tauriBridge.pluginStorageGet<ClipEntry[]>('com.stellar.clipboard', 'history');
   if (saved) entries.value = saved;
   void pollClipboard();
-  timer = setInterval(() => {
-    void pollClipboard();
-  }, 1500);
+  restartClipboardPolling(workbenchVisible.value ? 1500 : 5000);
 });
 
 onUnmounted(() => {
