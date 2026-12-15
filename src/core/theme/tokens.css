@@ -18,7 +18,9 @@
   --sw-muted: rgba(208, 218, 240, 0.68);
   --sw-input-bg: rgba(8, 12, 24, 0.55);
   --sw-panel-inset: rgba(8, 12, 24, 0.28);
-  --sw-menu-bg: rgba(16, 20, 34, 0.96);
+  --sw-menu-bg: rgba(16, 20, 34, 0.97);
+  --sw-menu-text: #eef2fc;
+  --sw-label-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
   --sw-danger: #ff7b8a;
 
   --sw-blur: 18px;

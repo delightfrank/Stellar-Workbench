@@ -801,5 +801,8 @@ test('computeThemeCssVars outputs transparent zero shadow when cardShadow/dockSh
   });
   assert.equal(light['--sw-input-bg'], 'rgba(255, 255, 255, 0.72)');
   assert.equal(light['--sw-panel-inset'], 'rgba(15, 23, 42, 0.055)');
-  assert.equal(light['--sw-menu-bg'], 'rgba(248, 250, 253, 0.96)');
+  assert.equal(light['--sw-menu-bg'], 'rgba(255, 255, 255, 0.98)');
+  assert.equal(light['--sw-menu-text'], '#0f172a');
+  assert.equal(light['--sw-danger'], '#dc2626');
+  assert.equal(light['--sw-label-shadow'], 'none');
 });

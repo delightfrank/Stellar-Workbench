@@ -3029,10 +3029,11 @@ onUnmounted(() => {
   padding: 4px;
   display: flex;
   flex-direction: column;
-  background: var(--sw-surface-elevated);
+  background: var(--sw-menu-bg);
+  color: var(--sw-menu-text);
   border: 1px solid var(--sw-border-strong);
   border-radius: var(--sw-radius-sm);
-  box-shadow: var(--sw-shadow);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
 
 .add-popover {

@@ -219,7 +219,10 @@ export function computeThemeCssVars(
     '--sw-muted': preset.textMuted,
     '--sw-input-bg': isLight ? 'rgba(255, 255, 255, 0.72)' : 'rgba(8, 12, 24, 0.55)',
     '--sw-panel-inset': isLight ? 'rgba(15, 23, 42, 0.055)' : 'rgba(8, 12, 24, 0.28)',
-    '--sw-menu-bg': isLight ? 'rgba(248, 250, 253, 0.96)' : 'rgba(16, 20, 34, 0.96)',
+    '--sw-menu-bg': isLight ? 'rgba(255, 255, 255, 0.98)' : 'rgba(16, 20, 34, 0.97)',
+    '--sw-menu-text': isLight ? '#0f172a' : '#eef2fc',
+    '--sw-danger': isLight ? '#dc2626' : '#ff7b8a',
+    '--sw-label-shadow': isLight ? 'none' : '0 1px 3px rgba(0, 0, 0, 0.72)',
     '--sw-starlight': preset.starlight,
     '--sw-border': preset.border,
     '--sw-border-strong': preset.borderStrong,
@@ -228,7 +231,7 @@ export function computeThemeCssVars(
       ? 'inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.25)'
       : 'inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.03)',
     '--sw-card-sheen': isLight
-      ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.12) 45%, transparent 75%)'
+      ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 45%, transparent 75%)'
       : 'linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 38%, transparent 70%)',
     '--sw-shadow-elevated': isLight
       ? '0 24px 60px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.08)'

@@ -358,7 +358,8 @@ onUnmounted(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  color: var(--sw-text);
+  text-shadow: var(--sw-label-shadow);
 }
 
 .pin-dot {
@@ -381,11 +382,10 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   background: var(--sw-menu-bg);
-  backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
   border-radius: 12px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
-  color: var(--sw-text);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  color: var(--sw-menu-text);
   font-size: 12.5px;
 }
 
@@ -394,7 +394,8 @@ onUnmounted(() => {
   border: none;
   border-radius: 7px;
   background: transparent;
-  color: inherit;
+  color: var(--sw-menu-text);
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }

@@ -19,8 +19,8 @@
 
 | 分发形态 | 文件名 | 适用场景与特点 |
 | :--- | :--- | :--- |
-| **标准安装版** | `Stellar Workbench_1.4.0_x64-setup.exe` | 双击一键安装，支持开机静默自启、开始菜单快捷方式；配置存于 `%APPDATA%\StellarWorkbench`，升级重装不丢数据 |
-| **绿色便携版** | `Stellar-Workbench-1.4.0-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、图标缓存与插件全部保存在同级 `data/` 目录，可放 U 盘随身携带 |
+| **标准安装版** | `Stellar Workbench_1.4.1_x64-setup.exe` | 双击一键安装，支持开机静默自启、开始菜单快捷方式；配置存于 `%APPDATA%\StellarWorkbench`，升级重装不丢数据 |
+| **绿色便携版** | `Stellar-Workbench-1.4.1-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、图标缓存与插件全部保存在同级 `data/` 目录，可放 U 盘随身携带 |
 
 ---
 

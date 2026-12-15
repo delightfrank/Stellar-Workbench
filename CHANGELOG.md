@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.4.1] - 2026-12-15
+
+### Fixed
+- **浅色主题视觉一致性深度精修**：
+  - 统一 `IconBoxWidget.vue` 与 `WidgetCardShell.vue` 的表面高光渐变（`--sw-card-sheen`）与投影，消除「浅雾白」和「磨砂浅灰」下分类盒与插件卡片的色差。
+  - 新增 `--sw-menu-text`、`--sw-label-shadow` 与浅色专用 `--sw-danger`（`#dc2626`），彻底解决浅色主题下右键菜单文字、危险操作项与桌面图标名称对比度不足的问题。
+
 ## [1.4.0] - 2026-12-15
 
 ### Added

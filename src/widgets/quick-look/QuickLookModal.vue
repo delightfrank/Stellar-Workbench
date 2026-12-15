@@ -194,7 +194,7 @@ onUnmounted(() => {
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.08);
-  color: #eef4ff;
+  color: var(--sw-text);
   font-size: 12px;
   cursor: pointer;
 }
@@ -217,7 +217,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 14px;
   font-size: 12px;
-  color: rgba(210, 224, 255, 0.72);
+  color: var(--sw-text-muted);
 }
 
 .ql-image-wrap {
@@ -270,18 +270,18 @@ onUnmounted(() => {
 .ql-state {
   padding: 28px 16px;
   text-align: center;
-  color: rgba(210, 224, 255, 0.75);
+  color: var(--sw-text-muted);
   font-size: 13px;
 }
 
 .ql-error {
-  color: #ff8a8a;
+  color: var(--sw-danger);
 }
 
 .ql-footer {
   padding: 8px 16px;
   font-size: 11px;
-  color: rgba(210, 224, 255, 0.55);
+  color: var(--sw-text-muted);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   text-align: right;
 }
