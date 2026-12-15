@@ -788,4 +788,18 @@ test('computeThemeCssVars outputs transparent zero shadow when cardShadow/dockSh
   });
   assert.ok(mid['--sw-shadow'] && mid['--sw-shadow'] !== '0 0 0 transparent');
   assert.ok(mid['--sw-dock-shadow'] && mid['--sw-dock-shadow'] !== '0 0 0 transparent');
+  assert.equal(mid['--sw-input-bg'], 'rgba(8, 12, 24, 0.55)');
+
+  const light = computeThemeCssVars({
+    themeId: 'frost-light',
+    glassOpacity: 48,
+    glassBlur: 18,
+    iconSize: 'standard',
+    wallpaperDim: 0,
+    cardRadius: 18,
+    fontScale: 'standard',
+  });
+  assert.equal(light['--sw-input-bg'], 'rgba(255, 255, 255, 0.72)');
+  assert.equal(light['--sw-panel-inset'], 'rgba(15, 23, 42, 0.055)');
+  assert.equal(light['--sw-menu-bg'], 'rgba(248, 250, 253, 0.96)');
 });

@@ -147,7 +147,7 @@ onMounted(() => {
   padding: 5px 8px;
   border-radius: 7px;
   border: 1px solid transparent;
-  background: rgba(8, 12, 24, 0.24);
+  background: var(--sw-panel-inset);
   cursor: pointer;
   text-align: left;
 }

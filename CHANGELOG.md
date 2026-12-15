@@ -2,6 +2,18 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.4.0] - 2026-12-15
+
+### Added
+- **已有图标「编辑入口」「更换图标」「恢复默认图标」**：支持持久化自定义图标映射（`customIcons`），外部入口与网址支持随时编辑。
+- **快捷键体系与速查面板**：支持 `Ctrl+Tab` / `Ctrl+Shift+Tab` 循环切星域、`Ctrl+1..9` 直达星域、按 `?` 打开快捷键速查弹窗。
+- **收件箱一键 AI 归类**：星尘收件箱标题栏新增「AI 归类」按钮，一键将未分类项交给 AI 副驾生成归类建议。
+- **单实例平滑升级接管**：新版本启动时自动通知旧实例安全退出并无缝接管，不再被旧进程拦截。
+
+### Changed
+- **浅色主题全页面一致性巡检**：新增 `--sw-input-bg`、`--sw-panel-inset`、`--sw-menu-bg` 语义变量，全面替换 15 个组件中的硬编码深色底，6 套主题统一协调。
+- **组件化拆分**：拆出 `ExternalEntryModal.vue` 与 `ShortcutsModal.vue`。
+
 ## [1.3.5] - 2026-12-15
 
 ### Fixed

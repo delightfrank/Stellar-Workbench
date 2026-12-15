@@ -212,7 +212,7 @@ onMounted(() => {
   z-index: 110;
   display: grid;
   place-items: center;
-  background: rgba(5, 8, 18, 0.56);
+  background: rgba(3, 5, 14, 0.56);
   backdrop-filter: blur(6px);
 }
 
@@ -306,7 +306,7 @@ onMounted(() => {
   padding: 10px 12px;
   border-radius: var(--sw-radius-sm);
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.28);
+  background: var(--sw-panel-inset);
   display: flex;
   flex-direction: column;
   gap: 6px;

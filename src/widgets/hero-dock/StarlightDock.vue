@@ -380,7 +380,7 @@ onUnmounted(() => {
   padding: 5px;
   display: flex;
   flex-direction: column;
-  background: rgba(16, 23, 46, 0.94);
+  background: var(--sw-menu-bg);
   backdrop-filter: blur(20px);
   border: 1px solid var(--sw-border-strong);
   border-radius: 12px;

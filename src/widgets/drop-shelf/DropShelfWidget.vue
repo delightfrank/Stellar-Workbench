@@ -130,7 +130,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 4px 8px;
   border-radius: 7px;
-  background: rgba(8, 12, 24, 0.25);
+  background: var(--sw-panel-inset);
 }
 
 .shelf-name {

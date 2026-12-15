@@ -86,7 +86,7 @@ onMounted(() => {
   gap: 6px;
   padding: 5px 8px;
   border-radius: 8px;
-  background: rgba(8, 12, 24, 0.25);
+  background: var(--sw-panel-inset);
 }
 
 .win-title {

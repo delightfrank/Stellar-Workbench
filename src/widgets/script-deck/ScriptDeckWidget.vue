@@ -139,7 +139,7 @@ onMounted(async () => {
   padding: 5px 10px;
   border-radius: 8px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.28);
+  background: var(--sw-panel-inset);
   font-size: 12px;
   cursor: pointer;
 }
@@ -172,7 +172,7 @@ onMounted(async () => {
   font-size: 12px;
   border-radius: 7px;
   border: 1px solid var(--sw-border);
-  background: rgba(8, 12, 24, 0.45);
+  background: var(--sw-panel-inset);
 }
 
 .chk {
