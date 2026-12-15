@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { initWorkbenchVisibilityListener } from '@/core/ui/useWindowVisibility';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
 import { findNextOpenSlot, moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
@@ -69,7 +70,7 @@ const externalHoverBoxId = ref<string | null>(null);
 const pinModal = ref<{ widgetId: string; draft: string; error: string } | null>(null);
 
 const scannedItems = ref<DesktopItem[]>([]);
-const iconCache = ref<Record<string, string>>({});
+const iconCache = shallowRef<Record<string, string>>({});
 const newPaths = ref<Set<string>>(new Set());
 
 const config = ref<WorkbenchConfig | null>(null);
@@ -253,7 +254,20 @@ async function hydrateIcons(items: DesktopItem[]): Promise<void> {
 }
 
 function mergeIconCache(icons: Record<string, string>): void {
-  iconCache.value = { ...iconCache.value, ...icons };
+  const next: Record<string, string> = { ...iconCache.value, ...icons };
+  if (Object.keys(next).length > 300) {
+    const keep = new Set<string>();
+    for (const item of scannedItems.value) keep.add(item.path);
+    for (const item of workspacesData.value?.externalEntries ?? []) keep.add(item.path);
+    for (const key of Object.keys(icons)) keep.add(key);
+    const pruned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(next)) {
+      if (keep.has(k)) pruned[k] = v;
+    }
+    iconCache.value = pruned;
+    return;
+  }
+  iconCache.value = next;
 }
 
 async function refreshDesktopItems(): Promise<void> {
@@ -1416,8 +1430,11 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   }
 }
 
+let unlistenVisibility: (() => void) | null = null;
+
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
+  unlistenVisibility = await initWorkbenchVisibilityListener();
   registerBuiltinPluginTools(
     (pluginId) => activeWorkspace.value?.widgets.find((w) => w.pluginId === pluginId)?.id ?? null,
   );
@@ -1508,6 +1525,7 @@ onUnmounted(() => {
   if (unlistenElevationChanged) unlistenElevationChanged();
   if (unlistenOpenAi) unlistenOpenAi();
   if (unlistenExternalDrop) unlistenExternalDrop();
+  if (unlistenVisibility) unlistenVisibility();
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>

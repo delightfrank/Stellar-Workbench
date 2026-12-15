@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.1.1] - 2026-12-15
+
+### Changed
+- **后台内存深度瘦身**：主窗口隐藏时自动调用 WebView2 `TrySuspend()` 休眠渲染进程并裁剪进程树工作集（`SetProcessWorkingSetSizeEx`），启动即启用 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` 与精简 Chromium 启动参数，大幅降低后台常驻内存。
+- **悬浮球按需生命周期**：关闭悬浮球时销毁独立 WebView 窗口释放进程资源，开启时按需重建。
+- **后端中文拼音首字母检索**：将中文拼音首字母索引下沉至 Rust `file_indexer.rs`（基于 Windows GBK 码表），彻底移除前端 3 万条搜索快照缓存，并将索引上限调整为 `45,000` 条。
+- **隐藏态定时器降频与图标缓存治理**：主窗口隐藏时暂停系统监控与时钟轮询、剪贴板轮询降频至 5 秒；`iconCache` 改为 `shallowRef` 并增加 300 条容量上限保护。
+
 ## [1.1.0] - 2026-12-13
 
 ### Added

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { useWorkbenchVisible } from '@/core/ui/useWindowVisibility';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { GridWidgetPlacement, SystemMetrics } from '@/core/plugin-host/types';
@@ -20,21 +21,39 @@ const metrics = ref<SystemMetrics>({
   disks: [],
 });
 
+const workbenchVisible = useWorkbenchVisible();
 let timer: ReturnType<typeof setInterval> | null = null;
 
 async function poll(): Promise<void> {
   metrics.value = await tauriBridge.getSystemMetrics();
 }
 
-onMounted(() => {
+function startPolling(): void {
+  if (timer) return;
   void poll();
   timer = setInterval(() => {
     void poll();
   }, 3000);
+}
+
+function stopPolling(): void {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+watch(workbenchVisible, (visible) => {
+  if (visible) startPolling();
+  else stopPolling();
+});
+
+onMounted(() => {
+  if (workbenchVisible.value) startPolling();
 });
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer);
+  stopPolling();
 });
 </script>
 
