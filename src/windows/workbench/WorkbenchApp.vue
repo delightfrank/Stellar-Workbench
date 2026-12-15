@@ -683,6 +683,16 @@ const isExternalUrl = computed(() => {
   return p.startsWith('http://') || p.startsWith('https://');
 });
 
+async function pickCustomEntryIcon(): Promise<void> {
+  const picked = await tauriBridge.pickPathDialog(false);
+  if (!picked) return;
+  try {
+    fetchedWebIcon.value = await tauriBridge.readLocalImageDataUrl(picked);
+  } catch (err) {
+    showToast(`读取图标失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 async function handleFetchWebMeta(): Promise<void> {
   const url = externalModal.value.path.trim();
   if (!isExternalUrl.value || fetchingWebMeta.value) return;
@@ -2489,6 +2499,7 @@ onUnmounted(() => {
         <div class="browse-row">
           <button class="mini-pill" type="button" @click="pickExternalPath(false)">浏览文件…</button>
           <button class="mini-pill" type="button" @click="pickExternalPath(true)">浏览文件夹…</button>
+          <button class="mini-pill" type="button" @click="pickCustomEntryIcon">选择本地图标…</button>
           <button
             v-if="isExternalUrl"
             class="mini-pill"
@@ -2504,6 +2515,14 @@ onUnmounted(() => {
             alt="favicon"
             style="width: 20px; height: 20px; border-radius: 4px; object-fit: contain;"
           />
+          <button
+            v-if="fetchedWebIcon"
+            class="mini-pill"
+            type="button"
+            @click="fetchedWebIcon = null"
+          >
+            清除
+          </button>
         </div>
         <input
           v-model="externalModal.name"

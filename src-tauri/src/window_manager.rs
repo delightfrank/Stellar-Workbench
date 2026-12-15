@@ -347,7 +347,7 @@ pub fn apply_initial_window_state(
             let _ = orb_win.hide();
         }
     }
-    crate::memory_optimizer::schedule_working_set_trim(3500);
+    crate::memory_optimizer::start_periodic_memory_trim();
 }
 
 pub fn apply_global_hotkey(app: &AppHandle, enabled: bool, hotkey: &str) -> Result<(), String> {

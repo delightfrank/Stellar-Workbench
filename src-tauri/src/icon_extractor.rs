@@ -508,6 +508,8 @@ pub fn read_local_image_data_url(path: String) -> Result<String, String> {
         "webp" => "image/webp",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
         _ => "image/png",
     };
     let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;

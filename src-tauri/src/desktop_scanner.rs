@@ -18,6 +18,8 @@ pub struct DesktopItem {
     pub modified_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_data_url: Option<String>,
 }
 
 #[cfg(windows)]
@@ -294,6 +296,7 @@ fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
             is_dir,
             modified_ms,
             target_path,
+            icon_data_url: None,
         });
     }
 }
@@ -366,6 +369,7 @@ pub fn inspect_external_paths(paths: Vec<String>) -> Vec<DesktopItem> {
             is_dir,
             modified_ms,
             target_path,
+            icon_data_url: None,
         });
     }
     out
