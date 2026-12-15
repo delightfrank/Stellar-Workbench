@@ -4,7 +4,6 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 static ORB_ANIM_GEN: AtomicU64 = AtomicU64::new(0);
-const SHARED_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-default-apps --disable-extensions --disable-sync --disable-translate --metrics-recording-only --no-first-run --js-flags=--max-old-space-size=128";
 
 pub struct WorkbenchRuntimeState {
     pub hidden_by_user: Mutex<bool>,
@@ -293,57 +292,6 @@ fn emit_visibility(app: &AppHandle, visible: bool) {
     let _ = app.emit("stellar://visibility-changed", visible);
 }
 
-fn create_or_show_floating_ball(
-    app: &AppHandle,
-    orb_x: Option<i32>,
-    orb_y: Option<i32>,
-) -> Result<(), String> {
-    if let Some(orb_win) = app.get_webview_window("floating-ball") {
-        crate::memory_optimizer::resume_webview(&orb_win);
-        orb_win.show().map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-
-    let orb_win = tauri::WebviewWindowBuilder::new(
-        app,
-        "floating-ball",
-        tauri::WebviewUrl::App("floating-ball.html".into()),
-    )
-    .title("Stellar Orb")
-    .inner_size(56.0, 56.0)
-    .transparent(true)
-    .decorations(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .shadow(false)
-    .resizable(false)
-    .additional_browser_args(SHARED_BROWSER_ARGS)
-    .build()
-    .map_err(|e| e.to_string())?;
-
-    configure_orb_tool_window(&orb_win);
-    let (ball_w, ball_h) = enforce_orb_exact_size(&orb_win);
-    let _ = orb_win.set_always_on_top(true);
-    if let Some(m) = orb_win.primary_monitor().ok().flatten() {
-        let area = m.work_area();
-        let default_x = area.position.x + area.size.width as i32 - ball_w - 6;
-        let default_y = area.position.y + (area.size.height as i32) / 2 - ball_h / 2;
-
-        let min_x = area.position.x - ball_w;
-        let max_x = area.position.x + area.size.width as i32 - ball_w - 6;
-        let min_y = area.position.y + 8;
-        let max_y = (area.position.y + area.size.height as i32 - ball_h - 8).max(min_y);
-
-        let x = orb_x.unwrap_or(default_x).clamp(min_x, max_x);
-        let y = orb_y.unwrap_or(default_y).clamp(min_y, max_y);
-        let _ = orb_win.set_position(PhysicalPosition::new(x, y));
-    }
-    crate::tray::bind_orb_menu_events(app);
-    crate::memory_optimizer::apply_webview_low_memory(&orb_win);
-    orb_win.show().map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 pub fn apply_initial_window_state(
     app: &AppHandle,
     floating_ball_enabled: bool,
@@ -374,12 +322,32 @@ pub fn apply_initial_window_state(
         emit_visibility(app, true);
     }
 
-    if floating_ball_enabled {
-        if let Err(err) = create_or_show_floating_ball(app, orb_x, orb_y) {
-            eprintln!("[stellar] failed to create floating-ball: {err}");
+    if let Some(orb_win) = app.get_webview_window("floating-ball") {
+        configure_orb_tool_window(&orb_win);
+        let (ball_w, ball_h) = enforce_orb_exact_size(&orb_win);
+        let _ = orb_win.set_always_on_top(true);
+        if let Some(m) = orb_win.primary_monitor().ok().flatten() {
+            let area = m.work_area();
+            let default_x = area.position.x + area.size.width as i32 - ball_w - 6;
+            let default_y = area.position.y + (area.size.height as i32) / 2 - ball_h / 2;
+
+            let min_x = area.position.x - ball_w;
+            let max_x = area.position.x + area.size.width as i32 - ball_w - 6;
+            let min_y = area.position.y + 8;
+            let max_y = (area.position.y + area.size.height as i32 - ball_h - 8).max(min_y);
+
+            let x = orb_x.unwrap_or(default_x).clamp(min_x, max_x);
+            let y = orb_y.unwrap_or(default_y).clamp(min_y, max_y);
+            let _ = orb_win.set_position(PhysicalPosition::new(x, y));
+        }
+        crate::memory_optimizer::apply_webview_low_memory(&orb_win);
+        if floating_ball_enabled {
+            let _ = orb_win.show();
+        } else {
+            let _ = orb_win.hide();
         }
     }
-    crate::memory_optimizer::schedule_startup_memory_trim();
+    crate::memory_optimizer::schedule_working_set_trim(3500);
 }
 
 pub fn apply_global_hotkey(app: &AppHandle, enabled: bool, hotkey: &str) -> Result<(), String> {
@@ -423,7 +391,6 @@ fn hotkey_summon_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Result
 
     fit_main_to_work_area_with_cursor(&win, true);
     clear_desktop_owner(&win);
-    crate::memory_optimizer::resume_webview(&win);
     let _ = win.show();
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
@@ -458,7 +425,7 @@ fn drop_workbench_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Resul
         }
         emit_visibility(app, false);
         let _ = win.hide();
-        crate::memory_optimizer::suspend_webview(&win);
+        crate::memory_optimizer::schedule_working_set_trim(250);
     } else {
         shield_from_show_desktop(&win);
         send_window_to_bottom(&win);
@@ -489,7 +456,7 @@ pub fn hide_workbench(
     let _ = win.set_always_on_top(false);
     emit_visibility(&app, false);
     win.hide().map_err(|e| e.to_string())?;
-    crate::memory_optimizer::suspend_webview(&win);
+    crate::memory_optimizer::schedule_working_set_trim(250);
     emit_elevation(&app, false, false);
     Ok(())
 }
@@ -519,7 +486,6 @@ pub fn toggle_workbench(
                 *restore = true;
             }
             clear_desktop_owner(&win);
-            crate::memory_optimizer::resume_webview(&win);
             win.show().map_err(|e| e.to_string())?;
             let _ = win.set_always_on_top(true);
             let _ = win.set_focus();
@@ -533,7 +499,6 @@ pub fn toggle_workbench(
                 *restore = false;
             }
             shield_from_show_desktop(&win);
-            crate::memory_optimizer::resume_webview(&win);
             win.show().map_err(|e| e.to_string())?;
             let _ = win.set_always_on_top(false);
             send_window_to_bottom(&win);
@@ -558,7 +523,7 @@ pub fn toggle_workbench(
         let _ = win.set_always_on_top(false);
         emit_visibility(&app, false);
         win.hide().map_err(|e| e.to_string())?;
-        crate::memory_optimizer::suspend_webview(&win);
+        crate::memory_optimizer::schedule_working_set_trim(250);
         emit_elevation(&app, false, false);
         return Ok(false);
     }
@@ -584,7 +549,7 @@ pub fn toggle_workbench(
     let _ = win.set_always_on_top(false);
     emit_visibility(&app, false);
     win.hide().map_err(|e| e.to_string())?;
-    crate::memory_optimizer::suspend_webview(&win);
+    crate::memory_optimizer::schedule_working_set_trim(250);
     emit_elevation(&app, false, false);
     Ok(false)
 }
@@ -617,7 +582,6 @@ pub fn summon_existing_workbench(app: &AppHandle) {
             *elevated = true;
         }
         clear_desktop_owner(&win);
-        crate::memory_optimizer::resume_webview(&win);
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
@@ -628,7 +592,6 @@ pub fn summon_existing_workbench(app: &AppHandle) {
             *elevated = false;
         }
         shield_from_show_desktop(&win);
-        crate::memory_optimizer::resume_webview(&win);
         let _ = win.show();
         let _ = win.set_always_on_top(false);
         send_window_to_bottom(&win);
@@ -640,15 +603,13 @@ pub fn summon_existing_workbench(app: &AppHandle) {
 
 #[tauri::command]
 pub fn set_floating_ball_visible(app: AppHandle, visible: bool) -> Result<(), String> {
-    if visible {
-        let cfg = crate::storage::load_config().unwrap_or_default();
-        create_or_show_floating_ball(&app, cfg.orb_x, cfg.orb_y)?;
-    } else if let Some(orb) = app.get_webview_window("floating-ball") {
-        orb.destroy().map_err(|e| e.to_string())?;
-        std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            crate::memory_optimizer::trim_process_tree_working_set();
-        });
+    if let Some(orb) = app.get_webview_window("floating-ball") {
+        if visible {
+            orb.show().map_err(|e| e.to_string())?;
+        } else {
+            orb.hide().map_err(|e| e.to_string())?;
+            crate::memory_optimizer::schedule_working_set_trim(200);
+        }
     }
     Ok(())
 }

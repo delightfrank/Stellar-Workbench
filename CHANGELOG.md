@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.1.3] - 2026-12-15
+
+### Fixed
+- **彻底修复悬浮球消失、双击空白处隐藏失效与工作台卡死**：
+  - 将 `floating-ball` 恢复为 `tauri.conf.json` 静态窗口配置，避免同步命令动态建窗引发 WebView2 死锁与创建失败。
+  - 移除 `hide_workbench` 等路径中的 `SetIsVisible(false)` / `TrySuspend()` 同步调用，保留零死锁的 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` 低内存模式与后台异步工作集裁剪（`SetProcessWorkingSetSizeEx`）。
+
 ## [1.1.2] - 2026-12-15
 
 ### Fixed

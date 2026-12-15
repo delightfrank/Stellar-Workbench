@@ -22,55 +22,6 @@ pub fn apply_webview_low_memory(win: &WebviewWindow) {
 pub fn apply_webview_low_memory(_win: &WebviewWindow) {}
 
 #[cfg(windows)]
-pub fn suspend_webview(win: &WebviewWindow) {
-    let _ = win.with_webview(|wv| {
-        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
-        use webview2_com::TrySuspendCompletedHandler;
-        use windows_core_wv2::Interface;
-
-        unsafe {
-            let controller = wv.controller();
-            let _ = controller.SetIsVisible(false);
-            if let Ok(core) = controller.CoreWebView2() {
-                if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
-                    let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
-                    let _ = wv3.TrySuspend(&handler);
-                }
-            }
-        }
-    });
-
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        trim_process_tree_working_set();
-    });
-}
-
-#[cfg(not(windows))]
-pub fn suspend_webview(_win: &WebviewWindow) {}
-
-#[cfg(windows)]
-pub fn resume_webview(win: &WebviewWindow) {
-    let _ = win.with_webview(|wv| {
-        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
-        use windows_core_wv2::Interface;
-
-        unsafe {
-            let controller = wv.controller();
-            let _ = controller.SetIsVisible(true);
-            if let Ok(core) = controller.CoreWebView2() {
-                if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
-                    let _ = wv3.Resume();
-                }
-            }
-        }
-    });
-}
-
-#[cfg(not(windows))]
-pub fn resume_webview(_win: &WebviewWindow) {}
-
-#[cfg(windows)]
 pub fn trim_process_tree_working_set() {
     use std::collections::{HashMap, HashSet};
     use std::mem::size_of;
@@ -150,9 +101,9 @@ pub fn trim_process_tree_working_set() {
 #[cfg(not(windows))]
 pub fn trim_process_tree_working_set() {}
 
-pub fn schedule_startup_memory_trim() {
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(3500));
+pub fn schedule_working_set_trim(delay_ms: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         trim_process_tree_working_set();
     });
 }
