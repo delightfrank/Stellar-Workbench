@@ -2,6 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.3.4] - 2026-12-15
+
+### Fixed
+- **修复网页标题抓取返回「浏览器下载推荐」降级页**：`fetch_web_entry_meta` 升级为 `.NET HttpWebRequest`，携带完整 Chrome 131 UA、GZip/Deflate 自动解压与 `Accept-Language: zh-CN`，支持 `og:title` 回退并过滤浏览器降级/反爬占位标题。
+
 ## [1.3.3] - 2026-12-15
 
 ### Fixed

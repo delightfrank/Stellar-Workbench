@@ -376,30 +376,39 @@ pub fn fetch_web_entry_meta(url: String) -> Result<WebEntryMeta, String> {
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 $title = '{safe_host}'
 $icon = ''
 $favUrls = New-Object System.Collections.Generic.List[string]
 try {{
-  $resp = Invoke-WebRequest -Uri '{safe_url}' -TimeoutSec 6 -UseBasicParsing -Headers @{{'User-Agent'='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}}
+  $req = [System.Net.HttpWebRequest]::Create('{safe_url}')
+  $req.UserAgent = $ua
+  $req.Accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+  $req.Headers.Add('Accept-Language', 'zh-CN,zh;q=0.9,en;q=0.8')
+  $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
+  $req.AllowAutoRedirect = $true
+  $req.Timeout = 6000
+  $resp = $req.GetResponse()
   $ms = New-Object System.IO.MemoryStream
-  if ($resp.RawContentStream) {{
-    $resp.RawContentStream.Position = 0
-    $resp.RawContentStream.CopyTo($ms)
-    $rawBytes = $ms.ToArray()
-  }} else {{
-    $rawBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$resp.Content)
-  }}
+  $resp.GetResponseStream().CopyTo($ms)
+  $rawBytes = $ms.ToArray()
+  $ctHeader = [string]$resp.Headers['Content-Type']
+  $resp.Close()
   $headLen = [Math]::Min(4096, $rawBytes.Length)
   $headAscii = [System.Text.Encoding]::ASCII.GetString($rawBytes, 0, $headLen)
-  $ctHeader = [string]$resp.Headers['Content-Type']
   if (($ctHeader -match 'gbk|gb2312|gb18030') -or ($headAscii -match 'charset\s*=\s*["'']?(gbk|gb2312|gb18030)')) {{
     $html = [System.Text.Encoding]::GetEncoding(936).GetString($rawBytes)
   }} else {{
     $html = [System.Text.Encoding]::UTF8.GetString($rawBytes)
   }}
+  $rawTitle = ''
   if ($html -match '<title[^>]*>([\s\S]*?)</title>') {{
-    $t = [System.Net.WebUtility]::HtmlDecode($matches[1]).Trim() -replace '\s+',' '
-    if ($t) {{ $title = $t }}
+    $rawTitle = [System.Net.WebUtility]::HtmlDecode($matches[1]).Trim() -replace '\s+',' '
+  }} elseif ($html -match '<meta[^>]+property=[''""]og:title[''""][^>]*content=[''""]([^''""]+)[''""]') {{
+    $rawTitle = [System.Net.WebUtility]::HtmlDecode($matches[1]).Trim() -replace '\s+',' '
+  }}
+  if ($rawTitle -and ($rawTitle -notmatch '浏览器下载推荐|浏览器升级|请升级浏览器|Just a moment|Attention Required')) {{
+    $title = $rawTitle
   }}
   if ($html -match '<link[^>]+rel=[''""][^''""]*icon[^''""]*[''""][^>]*href=[''""]([^''""]+)[''""]') {{
     $href = $matches[1].Trim()
@@ -419,7 +428,7 @@ $favUrls.Add('https://www.google.com/s2/favicons?sz=64&domain={safe_host}')
 foreach ($fu in $favUrls) {{
   try {{
     $wc = New-Object System.Net.WebClient
-    $wc.Headers.Add('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36')
+    $wc.Headers.Add('User-Agent', $ua)
     $bytes = $wc.DownloadData($fu)
     if ($bytes -and $bytes.Length -gt 64 -and $bytes.Length -lt 524288) {{
       $headStr = [System.Text.Encoding]::ASCII.GetString($bytes, 0, [Math]::Min(64, $bytes.Length)).TrimStart().ToLower()
