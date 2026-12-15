@@ -4,18 +4,20 @@
 
 # ✦ 星空工作台 · Stellar Workbench
 
-> **离线优先、零侵入桌面、可插拔演进**的 Windows 轻量桌面效率工作台（基于 **Tauri v2 + Vue 3 + TypeScript + Rust**）。
+> **离线优先、零侵入桌面、可插拔演进**的 Windows 商业级轻量桌面效率工作台（基于 **Tauri v2 + Vue 3 + TypeScript + Rust**）。
 
-![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?style=flat-square&logo=windows)
-![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri)
-![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=flat-square&logo=vuedotjs)
-![Offline First](https://img.shields.io/badge/Offline--First-100%25-8AB4FF?style=flat-square)
+[![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/delightfrank/Stellar-Workbench/releases/latest)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri)](https://tauri.app/)
+[![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=flat-square&logo=vuedotjs)](https://vuejs.org/)
+[![GitHub](https://img.shields.io/badge/GitHub-主仓库-181717?style=flat-square&logo=github)](https://github.com/delightfrank/Stellar-Workbench)
+[![Gitee](https://img.shields.io/badge/Gitee-码云国内镜像-C71D23?style=flat-square&logo=gitee)](https://gitee.com/struggle2025/Stellar-Workbench)
 
 ---
 
 ## 📥 下载与安装（普通用户免配置，即装即用）
 
-前往 **[GitHub Releases 最新发行版](https://github.com/delightfrank/Stellar-Workbench/releases/latest)** 下载，最终用户**无需**安装任何开发环境：
+- **GitHub 主站**：**[GitHub Releases 最新发行版](https://github.com/delightfrank/Stellar-Workbench/releases/latest)**
+- **国内高速镜像**：**[Gitee 码云发行版](https://gitee.com/struggle2025/Stellar-Workbench/releases)**
 
 | 分发形态 | 文件名 | 适用场景与特点 |
 | :--- | :--- | :--- |
@@ -26,29 +28,22 @@
 
 ## ✨ 核心亮点全景
 
-0. **V6.0 实用桌面中枢 & AI 操控副驾**
-   - **AI 工作台操控 Agent**：支持离线本地指令与在线 LLM 双引擎，可直接口语化「打开软件 / 切换星域 / 新建分类盒 / 添加组件 / 切换主题 / 整理桌面」，安全操作自动执行，批量改动二次确认且支持 `Ctrl+Z` 撤销。
-   - **多窗口分屏与置顶控制**：一键左右半屏分屏、最大化、置顶/取消置顶外部窗口。
-   - **QuickLook 极速预览与文件暂存架**：选中桌面项目按 `Space` 预览文本/图片/目录；拖入暂存架支持真实文件剪贴板复制（`CF_HDROP`）。
-   - **一键脚本甲板与端口/串口透视**：直接运行常用 PowerShell/CMD 脚本，实时查看 TCP 端口占用与 COM 串口并支持一键结束进程。
-
-1. **零侵入只读桌面收纳**
-   - 只读扫描当前用户桌面与公共桌面，提取原生高清软件图标，**绝不**移动、重命名或删除原生桌面文件，也不注入 `explorer.exe`。
-   - 支持从 Windows 资源管理器直接拖入任意软件、文档或文件夹建立快捷引用；支持 `Ctrl+Z` 一键撤销误操作；随时一键切换/恢复原生桌面图标。
-2. **双态透明极简交互 + `Win+D` 防穿透**
-   - 只保留「透明工作台显示」与「一键彻底隐藏」，按 `Win+D` 显示桌面时依然稳稳驻留。
-   - 独立边缘吸附悬浮球（支持 **星芒球 / 极简胶囊 / 实时 CPU 星环** 3 种形态）+ 全局快捷键（`Alt+Space` / `Ctrl+K`），支持多显示器鼠标跟随与单实例互斥唤醒。
-3. **`Ctrl+K` 超级命令台 & 一键工作流**
-   - 自动穿透桌面 `.lnk` 文件夹快捷方式并纳入开始菜单，支持 **中文拼音首字母** 全盘秒搜。
-   - 内置 **四则与进制秒算**（如 `128*3.5`、`0xFF`、`0b1010`）、**快捷系统指令**（`>锁屏`、`>回收站`、`>任务管理器`）、**网页直搜**（`g ` / `bd ` / `gh ` / `bili `）。
-   - 支持 **一键工作流场景**，将常用软件与目录打包一键批量启动。
-4. **模块化插件组装中心 + BYOK AI 工作台副驾**
-   - 内置 **7 款精选组件**：星笺便签与待办、星轨专注番茄钟、轻量系统仪表盘、星尘剪贴板历史、星象天气与每日一言、最近文件雷达、月历日程与倒数日。
-   - 支持 `plugins/` 目录热插拔外部 `StellarSDK v1` 插件，带错误边界隔离。
-   - 内置轻量 **AI 工作台副驾**（BYOK 自填 DeepSeek / OpenAI 兼容 / Gemini API Key，不填 Key 零后台开销），支持对话问答与一键智能归类收件箱图标。
-5. **深度个性化与隐私保护**
-   - 4 套毛玻璃主题皮肤（星雾深空 / 极光青 / 暖琥珀 / 浅雾白），支持无极调节透明度、模糊度、壁纸压暗遮罩、卡片圆角、字号与图标密度，以及星域专属强调色。
-   - 敏感分类盒支持 **一键隐私遮罩锁** 与 PIN 码保护，投屏开会更安心。
+1. **Linear / Raycast 商业级精密视觉 & 6 套深浅主题**
+   - 提供 **星雾深空 / 极光青 / 暖琥珀 / 浅雾白 / 午夜曜石 / 磨砂浅灰** 6 套主题，全页面高对比度适配。
+   - 支持无极调节 **透明度、模糊度、壁纸压暗遮罩、卡片圆角、分类盒边缘阴影、高频星轨开关与阴影、字号与图标密度**。
+2. **零侵入只读桌面收纳 & 600+ 智能识别**
+   - 只读扫描桌面与公共桌面，提取原生高清图标，**绝不**移动或删除桌面原文件；随时一键切换/恢复原生桌面图标。
+   - 支持 `.lnk` 目标路径与 `.url` 游戏协议（如 `steam://`）联合识别，内置 **600+ 国内外软件词库**，设置页实时预览每条规则命中数量。
+   - 已有图标支持 **「编辑入口」「更换图标」「恢复默认图标」**、整盒跨星域迁移、拖入外部文件/网页（自动抓取标题与 Favicon）及 `Ctrl+Z` 一键撤销。
+3. **AI 工作台操控副驾 & 收件箱一键归类**
+   - 离线口语指令 + 在线 LLM（DeepSeek / OpenAI 兼容 / Gemini）双引擎，可打开软件、切换星域/主题、新建分类盒、添加组件与整理桌面。
+   - **星尘收件箱** 一键调用 AI 生成归类建议卡片，勾选确认即归档；所有 AI 动作独立异常隔离并支持 `Ctrl+Z` 撤销。
+4. **`Ctrl+K` 超级命令台 & 模块化插件中心**
+   - 后端 GBK 拼音首字母全盘秒搜、四则/进制秒算、快捷系统指令、网页直搜与一键工作流场景。
+   - 内置多款桌面组件，支持 `plugins/` 目录热插拔外部 `StellarSDK v1` 插件（带错误边界与超时保护）。
+5. **全天候轻量低内存 & 平滑自愈**
+   - WebView2 低内存模式 + 周期性工作集裁剪 + 隐藏态定时器降频，常驻内存大幅压低。
+   - 配置 `.json.bak` 自动备份与损坏隔离自愈、悬浮球多屏越界自动拉回、单实例版本平滑升级接管。
 
 ---
 
@@ -57,11 +52,14 @@
 | 快捷键 | 功能说明 |
 | :--- | :--- |
 | `Alt + Space` | 全局唤醒/收起工作台并直达超级命令台 |
-| `Ctrl + K` 或 `/` | 打开超级命令台（搜软件/文件/算式/系统指令） |
+| `Ctrl + K` 或 `/` | 打开超级命令台（搜软件/文件/拼音/算式/系统指令） |
 | `Ctrl + 1 ~ 9` | 秒切第 1~9 个星域分页 |
+| `Ctrl + Tab` / `Ctrl + Shift + Tab` | 循环切换下一个 / 上一个星域 |
 | `Alt + 1 ~ 9` | 直接启动高频星轨 Dock 上的第 1~9 个软件 |
-| `Ctrl + Z` | 一键撤销上一步图标移动、隐藏、排序或删盒操作 |
-| `Esc` | 关闭当前浮层，或将临时浮起的工作台落回桌面底 |
+| `Space` | 选中文件后快速预览（QuickLook） |
+| `Ctrl + Z` | 一键撤销上一步图标移动、隐藏、排序、换图标或删盒操作 |
+| `?` | 打开 / 关闭快捷键速查面板 |
+| `Esc` | 关闭当前浮层，或退出禅模式 |
 
 ---
 
@@ -77,15 +75,3 @@ pnpm build            # TypeScript 类型检查 + Vite 构建
 pnpm tauri dev        # 启动完整桌面应用开发模式
 pnpm tauri build --bundles nsis   # 构建 Windows NSIS 安装包
 ```
-
----
-
-## 🧩 外部插件开发
-
-支持在「星域组装中心」一键生成插件模板、导入 `.zip` 插件包或卸载，并支持接入 AI 助手操控。详见：[外部插件开发指南 (docs/PLUGIN_DEV.md)](docs/PLUGIN_DEV.md)。
-```
-
-## 相关文档
-
-- [系统架构设计](docs/architecture.md)
-- [插件协议规范 StellarSDK v1](docs/plugin-sdk-v1.md)
