@@ -806,3 +806,26 @@ test('computeThemeCssVars outputs transparent zero shadow when cardShadow/dockSh
   assert.equal(light['--sw-danger'], '#dc2626');
   assert.equal(light['--sw-label-shadow'], 'none');
 });
+
+test('computeDockItems excludes dockExcludedPaths across pinned, frequent, and starter tiers', () => {
+  const items: DesktopItem[] = [
+    { path: 'C:\\a\\wechat.lnk', name: '微信', extension: 'lnk', source: 'user_desktop', isDir: false },
+    { path: 'C:\\a\\chrome.lnk', name: 'Chrome', extension: 'lnk', source: 'user_desktop', isDir: false },
+    { path: 'C:\\a\\vscode.lnk', name: 'VS Code', extension: 'lnk', source: 'user_desktop', isDir: false },
+  ];
+  const counts = {
+    'C:\\a\\chrome.lnk': 12,
+    'C:\\a\\vscode.lnk': 5,
+  };
+  const dock = computeDockItems(
+    items,
+    ['C:\\a\\wechat.lnk'],
+    counts,
+    10,
+    ['C:\\a\\wechat.lnk', 'C:\\a\\chrome.lnk'],
+  );
+  assert.deepEqual(
+    dock.map((d) => d.path),
+    ['C:\\a\\vscode.lnk'],
+  );
+});

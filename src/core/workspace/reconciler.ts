@@ -327,12 +327,15 @@ export function computeDockItems(
   pinnedPaths: string[] = [],
   launchCounts: Record<string, number> = {},
   maxCount = 10,
+  dockExcludedPaths: string[] = [],
 ): DesktopItem[] {
   const lookup = new Map(mergedItems.map((i) => [i.path, i]));
+  const excluded = new Set(dockExcludedPaths);
   const result: DesktopItem[] = [];
   const used = new Set<string>();
 
   for (const p of pinnedPaths) {
+    if (excluded.has(p)) continue;
     const item = lookup.get(p);
     if (item && !used.has(p)) {
       result.push(item);
@@ -342,7 +345,7 @@ export function computeDockItems(
   }
 
   const byFreq = mergedItems
-    .filter((i) => !used.has(i.path) && (launchCounts[i.path] ?? 0) > 0)
+    .filter((i) => !excluded.has(i.path) && !used.has(i.path) && (launchCounts[i.path] ?? 0) > 0)
     .sort((a, b) => (launchCounts[b.path] ?? 0) - (launchCounts[a.path] ?? 0));
 
   for (const item of byFreq) {
@@ -355,7 +358,7 @@ export function computeDockItems(
   if (result.length < targetStarter) {
     for (const kw of STARTER_DOCK_KEYWORDS) {
       const match = mergedItems.find(
-        (i) => !used.has(i.path) && (i.alias || i.name).toLowerCase().includes(kw),
+        (i) => !excluded.has(i.path) && !used.has(i.path) && (i.alias || i.name).toLowerCase().includes(kw),
       );
       if (match) {
         result.push(match);

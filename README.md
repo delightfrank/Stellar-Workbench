@@ -12,6 +12,10 @@
 [![GitHub](https://img.shields.io/badge/GitHub-主仓库-181717?style=flat-square&logo=github)](https://github.com/delightfrank/Stellar-Workbench)
 [![Gitee](https://img.shields.io/badge/Gitee-码云国内镜像-C71D23?style=flat-square&logo=gitee)](https://gitee.com/struggle2025/Stellar-Workbench)
 
+<p align="center">
+  <img src="docs/assets/preview-workbench.png" width="100%" alt="Stellar Workbench 实机桌面全景" />
+</p>
+
 ---
 
 ## 📥 下载与安装（普通用户免配置，即装即用）
@@ -21,8 +25,8 @@
 
 | 分发形态 | 文件名 | 适用场景与特点 |
 | :--- | :--- | :--- |
-| **标准安装版** | `Stellar Workbench_1.5.0_x64-setup.exe` | 双击一键安装，支持开机静默自启、开始菜单快捷方式；配置存于 `%APPDATA%\StellarWorkbench`，升级重装不丢数据 |
-| **绿色便携版** | `Stellar-Workbench-1.5.0-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、图标缓存与插件全部保存在同级 `data/` 目录，可放 U 盘随身携带 |
+| **标准安装版** | `Stellar Workbench_1.5.1_x64-setup.exe` | 双击一键安装，支持开机静默自启、开始菜单快捷方式；配置存于 `%APPDATA%\StellarWorkbench`，升级重装不丢数据 |
+| **绿色便携版** | `Stellar-Workbench-1.5.1-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、图标缓存与插件全部保存在同级 `data/` 目录，可放 U 盘随身携带 |
 
 ---
 

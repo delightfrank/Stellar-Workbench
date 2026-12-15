@@ -253,6 +253,7 @@ const dockItems = computed(() =>
     workspacesData.value?.pinnedPaths ?? [],
     workspacesData.value?.launchCounts ?? {},
     10,
+    workspacesData.value?.dockExcludedPaths ?? [],
   ),
 );
 
@@ -429,6 +430,9 @@ async function handleTogglePin(path: string): Promise<void> {
     showToast('已取消星轨固定');
   } else {
     workspacesData.value.pinnedPaths = [...current, path];
+    if (workspacesData.value.dockExcludedPaths?.includes(path)) {
+      workspacesData.value.dockExcludedPaths = workspacesData.value.dockExcludedPaths.filter((p) => p !== path);
+    }
     showToast('已固定到高频星轨');
   }
   await persistWorkspaces();
@@ -437,18 +441,32 @@ async function handleTogglePin(path: string): Promise<void> {
 async function handlePinDropPaths(paths: string[]): Promise<void> {
   if (!workspacesData.value || paths.length === 0) return;
   const current = new Set(workspacesData.value.pinnedPaths ?? []);
+  const excluded = new Set(workspacesData.value.dockExcludedPaths ?? []);
   let added = 0;
   for (const p of paths) {
+    excluded.delete(p);
     if (!current.has(p)) {
       current.add(p);
       added += 1;
     }
   }
+  workspacesData.value.dockExcludedPaths = Array.from(excluded);
   if (added > 0) {
     workspacesData.value.pinnedPaths = Array.from(current);
     await persistWorkspaces();
     showToast(`已固定 ${added} 个图标到高频星轨`);
   }
+}
+
+async function handleRemoveFromDock(path: string): Promise<void> {
+  if (!workspacesData.value) return;
+  pushUndo('从高频星轨移除');
+  workspacesData.value.pinnedPaths = (workspacesData.value.pinnedPaths ?? []).filter((p) => p !== path);
+  const excluded = new Set(workspacesData.value.dockExcludedPaths ?? []);
+  excluded.add(path);
+  workspacesData.value.dockExcludedPaths = Array.from(excluded);
+  await persistWorkspaces();
+  showToast('已从高频星轨移除', true);
 }
 
 async function handleReturnToInbox(itemPath: string): Promise<void> {
@@ -1944,6 +1962,7 @@ onUnmounted(() => {
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-pin="handleTogglePin"
+      @remove-from-dock="handleRemoveFromDock"
       @exit-zen="zenMode = false"
     />
 

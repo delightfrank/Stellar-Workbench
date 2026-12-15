@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.5.1] - 2026-12-15
+
+### 交互与视觉打磨
+- **隐私遮罩锁按钮正中对齐**：替换为 `MinimalIcon` 线性锁图标，并统一 `.icon-btn` 的 `inline-flex` 居中排版，消除系统 Emoji 偏移。
+- **高频星轨右键菜单新增「从高频星轨移除」**：支持从高频星轨移除任意图标（持久化记录至 `dockExcludedPaths`，并支持 `Ctrl+Z` 撤销或重新固定恢复）。
+- **全局搜索指挥台精修**：新增分类命中计数徽章、空查询快捷指令条（`= 算式` / `? AI` / `bd` / `gh` / `>锁屏`）、键盘上下自动滚动跟随、状态指示灯及 `sw-modal` 过渡动画。
+
 ## [1.5.0] - 2026-12-15
 
 ### 视觉与交互精修

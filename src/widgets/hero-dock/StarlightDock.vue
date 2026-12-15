@@ -17,6 +17,7 @@ const emit = defineEmits<{
   launch: [path: string, asAdmin: boolean];
   reveal: [path: string];
   togglePin: [path: string];
+  removeFromDock: [path: string];
   exitZen: [];
 }>();
 
@@ -82,7 +83,7 @@ function openCtx(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
   e.stopPropagation();
   const maxX = Math.max(8, window.innerWidth - 170);
-  const maxY = Math.max(8, window.innerHeight - 130);
+  const maxY = Math.max(8, window.innerHeight - 175);
   ctxItem.value = { item, x: Math.min(e.clientX, maxX), y: Math.min(e.clientY, maxY) };
   window.addEventListener('mousedown', onWindowMouseDown);
 }
@@ -183,6 +184,14 @@ onUnmounted(() => {
         </button>
         <button type="button" @click="emit('reveal', ctxItem.item.path); closeCtx()">
           打开文件所在位置
+        </button>
+        <div class="dock-menu-divider" />
+        <button
+          type="button"
+          class="danger-item"
+          @click="emit('removeFromDock', ctxItem.item.path); closeCtx()"
+        >
+          从高频星轨移除
         </button>
       </div>
     </Teleport>
@@ -402,5 +411,15 @@ onUnmounted(() => {
 
 .stellar-dock-menu button:hover {
   background: var(--sw-accent-soft);
+}
+
+.dock-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--sw-hairline);
+}
+
+.stellar-dock-menu button.danger-item {
+  color: var(--sw-danger);
 }
 </style>
