@@ -77,12 +77,12 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.07), transparent 45%), var(--sw-surface);
+  background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
   border-radius: var(--sw-radius);
-  box-shadow: var(--sw-shadow), var(--sw-highlight);
+  box-shadow: var(--sw-shadow), var(--sw-specular);
   overflow: hidden;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition: border-color 180ms var(--sw-ease), box-shadow 180ms var(--sw-ease);
 }
 
 .widget-shell:hover {
@@ -98,7 +98,8 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   align-items: center;
   justify-content: space-between;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--sw-hairline);
   cursor: grab;
 }
 
@@ -118,13 +119,15 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   height: 7px;
   border-radius: 50%;
   background: var(--sw-accent);
+  box-shadow: 0 0 8px var(--sw-accent);
   flex-shrink: 0;
 }
 
 .widget-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

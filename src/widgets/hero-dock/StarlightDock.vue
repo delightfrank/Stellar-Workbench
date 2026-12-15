@@ -291,10 +291,10 @@ onUnmounted(() => {
   gap: 6px;
   max-width: min(92vw, 960px);
   padding: 8px 14px;
-  border-radius: 22px;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.07), transparent 45%), var(--sw-surface);
+  border-radius: 20px;
+  background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
-  box-shadow: var(--sw-shadow), var(--sw-highlight);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
   overflow-x: auto;
 }
 
@@ -352,12 +352,14 @@ onUnmounted(() => {
 
 .pin-dot {
   position: absolute;
-  top: 4px;
-  right: 6px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 2.5px;
+  border-radius: 999px;
   background: var(--sw-accent);
+  box-shadow: 0 0 8px var(--sw-accent);
 }
 
 .stellar-dock-menu {

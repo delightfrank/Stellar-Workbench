@@ -401,7 +401,8 @@ onMounted(() => {
   font-size: 11px;
   border-radius: 6px;
   border: 1px solid var(--sw-border);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--sw-text-muted);
   cursor: pointer;
 }
@@ -459,6 +460,7 @@ onMounted(() => {
 .result-row.active {
   background: var(--sw-accent-soft);
   border-color: var(--sw-border);
+  box-shadow: inset 2.5px 0 0 var(--sw-accent);
 }
 
 .result-icon {

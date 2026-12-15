@@ -15,7 +15,9 @@ body,
   color: var(--sw-text);
   font-family: var(--sw-font);
   font-size: var(--sw-font-size, 13px);
-  line-height: 1.4;
+  line-height: 1.45;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
   user-select: none;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;

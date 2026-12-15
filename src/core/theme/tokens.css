@@ -1,22 +1,28 @@
 :root {
-  /* Starlight Mist: gallery-grade airy frosted glass */
-  --sw-surface: rgba(14, 20, 40, 0.48);
-  --sw-surface-elevated: rgba(18, 26, 52, 0.82);
-  --sw-surface-hover: rgba(54, 74, 132, 0.44);
-  --sw-border: rgba(188, 214, 255, 0.14);
-  --sw-border-strong: rgba(188, 214, 255, 0.36);
-  --sw-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* Linear / Raycast Precision Obsidian Design Tokens */
+  --sw-surface: rgba(12, 16, 28, 0.56);
+  --sw-surface-elevated: rgba(16, 20, 34, 0.9);
+  --sw-surface-hover: rgba(255, 255, 255, 0.065);
+  --sw-border: rgba(255, 255, 255, 0.09);
+  --sw-border-strong: rgba(165, 195, 255, 0.28);
+  --sw-hairline: rgba(255, 255, 255, 0.06);
+  --sw-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --sw-specular: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+  --sw-card-sheen: linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 38%, transparent 70%);
   --sw-accent: #8ab4ff;
-  --sw-accent-soft: rgba(138, 180, 255, 0.2);
-  --sw-glow: 0 0 16px rgba(138, 180, 255, 0.22);
-  --sw-starlight: #eef4ff;
-  --sw-text: #f5f8ff;
-  --sw-text-muted: rgba(218, 230, 255, 0.7);
-  --sw-danger: #ff8594;
+  --sw-accent-soft: rgba(138, 180, 255, 0.16);
+  --sw-glow: 0 0 20px rgba(138, 180, 255, 0.22);
+  --sw-starlight: #f4f7ff;
+  --sw-text: #eef2fc;
+  --sw-text-muted: rgba(208, 218, 240, 0.68);
+  --sw-muted: rgba(208, 218, 240, 0.68);
+  --sw-danger: #ff7b8a;
 
   --sw-blur: 18px;
-  --sw-radius: 18px;
+  --sw-radius: 16px;
   --sw-radius-sm: 10px;
-  --sw-shadow: 0 12px 32px rgba(4, 7, 18, 0.32);
+  --sw-shadow: 0 12px 32px rgba(3, 5, 14, 0.42), 0 2px 8px rgba(3, 5, 14, 0.24);
+  --sw-shadow-elevated: 0 24px 64px rgba(2, 4, 12, 0.62), 0 4px 16px rgba(2, 4, 12, 0.36);
+  --sw-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sw-font: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
 }

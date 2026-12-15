@@ -2,6 +2,16 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.3.0] - 2026-12-15
+
+### Fixed
+- **修复设置中心标签页串内容 Bug**：修正「分流与隐藏」误用 `v-else` 导致切换「检查更新」与「关于」时同时渲染旧内容的问题。
+
+### Changed
+- **Linear / Raycast 商业级视觉重构**：
+  - 升级全局光学令牌（`--sw-card-sheen`、`--sw-specular`、`--sw-hairline`、`--sw-shadow-elevated`），为桌面分类盒、组件壳体、星光 Dock、搜索命令面板与 AI 副驾提供黑曜石切面质感与顶部 1px 镜面高光边（且桌面透明窗口卡片保持零 `backdrop-filter`，避免透明黑影）。
+  - 精修 Dock 底部指示条、键盘键帽质感按钮与聚焦微光交互反馈。
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

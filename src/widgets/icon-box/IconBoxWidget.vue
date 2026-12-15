@@ -576,10 +576,11 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .box-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--sw-accent);
+  box-shadow: 0 0 8px var(--sw-accent);
   flex-shrink: 0;
   cursor: pointer;
 }
@@ -609,9 +610,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .box-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.2px;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -694,7 +695,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border-radius: 10px;
   background: var(--sw-surface-elevated);
   border: 1px solid var(--sw-border-strong);
-  box-shadow: var(--sw-shadow);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
 
 .sort-popover button {
@@ -772,7 +773,11 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   cursor: pointer;
   text-align: center;
   outline: none;
-  transition: background-color 100ms ease, border-color 100ms ease;
+  transition: transform 160ms var(--sw-ease), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.desktop-item:active {
+  transform: scale(0.97);
 }
 
 .box-body.list .desktop-item {
