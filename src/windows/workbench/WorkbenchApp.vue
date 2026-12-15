@@ -45,6 +45,8 @@ import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS, WORKSPACE_GRADIENTS } from '@/core/theme/themes';
 import {
   checkLatestRelease,
+  GITEE_RELEASES_URL,
+  GITEE_REPO_URL,
   RELEASES_URL,
   REPO_URL,
   type UpdateCheckResult,
@@ -2600,7 +2602,14 @@ onUnmounted(() => {
                       class="mini-pill"
                       @click="openExternalUrl(REPO_URL)"
                     >
-                      打开项目仓库
+                      GitHub 仓库
+                    </button>
+                    <button
+                      type="button"
+                      class="mini-pill"
+                      @click="openExternalUrl(GITEE_RELEASES_URL)"
+                    >
+                      码云国内镜像
                     </button>
                   </div>
                 </div>
@@ -2623,9 +2632,14 @@ onUnmounted(() => {
                     <div class="about-app-name">星空工作台 · Stellar Workbench</div>
                     <div class="about-app-meta">版本 v{{ appVersion }} · 轻量、离线优先、可自由扩展的桌面工作台</div>
                   </div>
-                  <button type="button" class="mini-pill" @click="openExternalUrl(REPO_URL)">
-                    GitHub 仓库
-                  </button>
+                  <div style="display: flex; gap: 6px; flex-shrink: 0;">
+                    <button type="button" class="mini-pill" @click="openExternalUrl(REPO_URL)">
+                      GitHub 仓库
+                    </button>
+                    <button type="button" class="mini-pill" @click="openExternalUrl(GITEE_REPO_URL)">
+                      码云镜像
+                    </button>
+                  </div>
                 </div>
 
                 <div class="settings-group">
