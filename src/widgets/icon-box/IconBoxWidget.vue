@@ -6,6 +6,7 @@ import {
   wasRecentlyDragged,
 } from '@/core/canvas/usePointerItemDrag';
 import { BOX_ACCENT_COLORS } from '@/core/theme/themes';
+import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
 export interface BoxTargetOption {
@@ -353,7 +354,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           :title="widget.locked ? '解锁分类盒' : '开启隐私遮罩锁'"
           @click.stop="emit('toggleLock', widget.id)"
         >
-          {{ widget.locked ? '🔒' : '🔓' }}
+          <MinimalIcon :name="widget.locked ? 'lock' : 'unlock'" :size="13" />
         </button>
         <button
           class="icon-btn"
@@ -697,6 +698,12 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 .icon-btn {
   width: 24px;
   height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 13px;
   border: none;
   border-radius: 6px;
   background: transparent;

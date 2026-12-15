@@ -47,6 +47,22 @@ const inputRef = ref<HTMLInputElement | null>(null);
 const fileHits = ref<IndexedFile[]>([]);
 const recentFiles = ref<IndexedFile[]>([]);
 const stats = ref<IndexStats>({ totalFiles: 0, indexing: false, version: 0 });
+const resultsContainerRef = ref<HTMLElement | null>(null);
+
+const QUICK_CHIPS = [
+  { label: '= 算式秒算', fill: '= ' },
+  { label: '? AI 提问', fill: '? ' },
+  { label: 'bd 百度直搜', fill: 'bd ' },
+  { label: 'gh GitHub', fill: 'gh ' },
+  { label: '> 锁屏', fill: '>锁屏' },
+];
+
+function applyQuickChip(fill: string): void {
+  query.value = fill;
+  void nextTick(() => {
+    inputRef.value?.focus();
+  });
+}
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -176,6 +192,25 @@ const combinedResults = computed<PaletteResult[]>(() => {
   return out.slice(0, 120);
 });
 
+const categoryCounts = computed<Record<CategoryFilter, number>>(() => {
+  const q = query.value.trim();
+  const baseDesktop = q ? filterDesktopItems(props.desktopItems, q) : props.desktopItems;
+  const counts: Record<CategoryFilter, number> = { all: 0, app: 0, doc: 0, folder: 0 };
+  for (const item of baseDesktop) {
+    const cat = desktopCategory(item);
+    counts[cat] += 1;
+    counts.all += 1;
+  }
+  const fileList = q ? fileHits.value : recentFiles.value;
+  for (const f of fileList) {
+    if (f.category === 'app') counts.app += 1;
+    else if (f.category === 'folder') counts.folder += 1;
+    else counts.doc += 1;
+    counts.all += 1;
+  }
+  return counts;
+});
+
 async function executeResult(target: PaletteResult, ctrlKey = false): Promise<void> {
   if (target.kind === 'math') {
     await tauriBridge.writeClipboardText(String(target.payload ?? ''));
@@ -279,83 +314,106 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+watch(activeIndex, async () => {
+  await nextTick();
+  const activeEl = resultsContainerRef.value?.querySelector('.result-row.active') as HTMLElement | null;
+  activeEl?.scrollIntoView({ block: 'nearest' });
+});
+
 onMounted(() => {
   void refreshStats();
 });
 </script>
 
 <template>
-  <div v-if="open" class="palette-mask" @click.self="emit('close')">
-    <div class="palette-card" @keydown="onKeydown">
-      <div class="palette-search-row">
-        <MinimalIcon name="search" :size="17" class="palette-icon" />
-        <input
-          ref="inputRef"
-          v-model="query"
-          class="palette-input"
-          type="text"
-          placeholder="搜索软件、拼音首字母、文档或文件夹..."
-        />
-        <button v-if="query" class="palette-clear" type="button" title="清空" @click="query = ''">
-          <MinimalIcon name="close" :size="12" />
-        </button>
-        <button class="palette-close kbd-cap" type="button" @click="emit('close')">Esc</button>
-      </div>
-
-      <div class="palette-filters">
-        <button
-          v-for="tab in ([
-            ['all', '全部'],
-            ['app', '软件'],
-            ['doc', '文档与文件'],
-            ['folder', '文件夹'],
-          ] as const)"
-          :key="tab[0]"
-          type="button"
-          class="filter-pill"
-          :class="{ active: category === tab[0] }"
-          @click="category = tab[0]"
-        >
-          {{ tab[1] }}
-        </button>
-      </div>
-
-      <div class="palette-results">
-        <div v-if="combinedResults.length === 0" class="palette-empty">
-          未找到匹配的软件或本地文件
+  <Transition name="sw-modal">
+    <div v-if="open" class="palette-mask" @click.self="emit('close')">
+      <div class="palette-card" @keydown="onKeydown">
+        <div class="palette-search-row">
+          <MinimalIcon name="search" :size="17" class="palette-icon" />
+          <input
+            ref="inputRef"
+            v-model="query"
+            class="palette-input"
+            type="text"
+            placeholder="搜索软件、拼音首字母、文档或文件夹..."
+          />
+          <button v-if="query" class="palette-clear" type="button" title="清空" @click="query = ''">
+            <MinimalIcon name="close" :size="12" />
+          </button>
+          <button class="palette-close kbd-cap" type="button" @click="emit('close')">Esc</button>
         </div>
-        <button
-          v-for="(res, idx) in combinedResults"
-          :key="res.path"
-          type="button"
-          class="result-row"
-          :class="{ active: idx === activeIndex }"
-          @mouseenter="activeIndex = idx"
-          @click="executeResult(res, false)"
-        >
-          <div class="result-icon-box">
-            <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
-            <span v-else class="result-glyph">{{ res.isDir ? '📁' : res.category === 'app' ? '✦' : '📄' }}</span>
-          </div>
-          <div class="result-meta">
-            <div class="result-name">{{ res.name }}</div>
-            <div class="result-sub">{{ res.subtitle }}</div>
-          </div>
-          <kbd v-if="idx === activeIndex" class="result-enter-kbd">↵ 打开</kbd>
-          <span class="result-badge">{{ res.sourceBadge }}</span>
-        </button>
-      </div>
 
-      <footer class="palette-footer">
-        <span>
-          {{ stats.indexing ? '正在更新本地文件索引...' : `已离线索引 ${stats.totalFiles.toLocaleString()} 个本地文件` }}
-        </span>
-        <span class="footer-hints">
-          <kbd class="kbd-cap">↑↓</kbd> 选择 · <kbd class="kbd-cap">Enter</kbd> 打开 · <kbd class="kbd-cap">Ctrl+Enter</kbd> 定位
-        </span>
-      </footer>
+        <div class="palette-filters">
+          <button
+            v-for="tab in ([
+              ['all', '全部'],
+              ['app', '软件'],
+              ['doc', '文档'],
+              ['folder', '文件夹'],
+            ] as const)"
+            :key="tab[0]"
+            type="button"
+            class="filter-pill"
+            :class="{ active: category === tab[0] }"
+            @click="category = tab[0]"
+          >
+            <span>{{ tab[1] }}</span>
+            <span class="filter-count">{{ categoryCounts[tab[0]] }}</span>
+          </button>
+        </div>
+
+        <div v-if="!query.trim()" class="palette-quick-chips">
+          <span class="quick-label">快捷指令</span>
+          <button
+            v-for="chip in QUICK_CHIPS"
+            :key="chip.label"
+            type="button"
+            class="quick-chip"
+            @click="applyQuickChip(chip.fill)"
+          >
+            {{ chip.label }}
+          </button>
+        </div>
+
+        <div ref="resultsContainerRef" class="palette-results">
+          <div v-if="combinedResults.length === 0" class="palette-empty">
+            未找到匹配的软件或本地文件
+          </div>
+          <button
+            v-for="(res, idx) in combinedResults"
+            :key="res.path"
+            type="button"
+            class="result-row"
+            :class="{ active: idx === activeIndex }"
+            @mouseenter="activeIndex = idx"
+            @click="executeResult(res, false)"
+          >
+            <div class="result-icon-box">
+              <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
+              <span v-else class="result-glyph">{{ res.isDir ? '📁' : res.category === 'app' ? '✦' : '📄' }}</span>
+            </div>
+            <div class="result-meta">
+              <div class="result-name">{{ res.name }}</div>
+              <div class="result-sub">{{ res.subtitle }}</div>
+            </div>
+            <kbd v-if="idx === activeIndex" class="result-enter-kbd">↵ 打开</kbd>
+            <span class="result-badge">{{ res.sourceBadge }}</span>
+          </button>
+        </div>
+
+        <footer class="palette-footer">
+          <span class="footer-status">
+            <span class="status-dot" :class="{ indexing: stats.indexing }" />
+            {{ stats.indexing ? '正在更新本地文件索引...' : `已离线索引 ${stats.totalFiles.toLocaleString()} 个本地文件` }}
+          </span>
+          <span class="footer-hints">
+            <kbd class="kbd-cap">↑↓</kbd> 选择 · <kbd class="kbd-cap">Enter</kbd> 打开 · <kbd class="kbd-cap">Ctrl+Enter</kbd> 定位
+          </span>
+        </footer>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <style scoped>
@@ -390,6 +448,11 @@ onMounted(() => {
   gap: 10px;
   padding: 16px 18px;
   border-bottom: 1px solid var(--sw-hairline);
+  transition: box-shadow 140ms ease;
+}
+
+.palette-search-row:focus-within {
+  box-shadow: inset 0 -1.5px 0 var(--sw-accent);
 }
 
 .palette-icon {
@@ -449,6 +512,9 @@ onMounted(() => {
 }
 
 .filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 12px;
   font-size: 11.5px;
   font-weight: 500;
@@ -458,6 +524,44 @@ onMounted(() => {
   color: var(--sw-text-muted);
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.filter-count {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.palette-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--sw-hairline);
+  overflow-x: auto;
+}
+
+.quick-label {
+  font-size: 10.5px;
+  color: var(--sw-text-muted);
+  white-space: nowrap;
+  margin-right: 2px;
+}
+
+.quick-chip {
+  padding: 2px 9px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-hairline);
+  background: var(--sw-panel-inset);
+  color: var(--sw-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.quick-chip:hover {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
 }
 
 .filter-pill:hover {
@@ -512,8 +616,8 @@ onMounted(() => {
 }
 
 .result-icon-box {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 9px;
   background: var(--sw-panel-inset);
   border: 1px solid var(--sw-hairline);
@@ -584,6 +688,23 @@ onMounted(() => {
   color: var(--sw-text-muted);
   background: var(--sw-panel-inset);
   border-top: 1px solid var(--sw-hairline);
+}
+
+.footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.status-dot.indexing {
+  background: var(--sw-accent);
 }
 
 .footer-hints {

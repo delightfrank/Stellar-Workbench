@@ -113,6 +113,7 @@ export interface WorkspacesData {
   externalEntries?: DesktopItem[];
   seenPaths?: string[];
   pinnedPaths?: string[];
+  dockExcludedPaths?: string[];
   launchCounts?: Record<string, number>;
   hiddenPaths?: string[];
   customIcons?: Record<string, string>;
