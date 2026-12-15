@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.2.0] - 2026-12-15
+
+### Added
+- **设置中心新增「检查更新」与「关于」页面**：
+  - **检查更新**：展示当前版本，支持联网检查 GitHub Releases 最新版本，并提供「前往仓库更新」按钮弹出仓库发布页供用户自行下载更新。
+  - **关于**：展示星空工作台设计初衷、作者寄语、免责声明与项目仓库快捷入口。
+
 ## [1.1.4] - 2026-12-15
 
 ### Fixed & Improved

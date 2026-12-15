@@ -38,6 +38,13 @@ import {
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS, WORKSPACE_GRADIENTS } from '@/core/theme/themes';
+import {
+  checkLatestRelease,
+  RELEASES_URL,
+  REPO_URL,
+  type UpdateCheckResult,
+} from '@/core/update/versionCheck';
+import pkg from '../../../package.json';
 import { applyLayoutPreset, type LayoutPresetId } from '@/core/canvas/layoutMath';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
@@ -63,7 +70,25 @@ const workflowOpen = ref(false);
 const aiOpen = ref(false);
 const aiInitialPrompt = ref('');
 const settingsOpen = ref(false);
-const settingsTab = ref<'general' | 'appearance' | 'search' | 'rules'>('general');
+const settingsTab = ref<'general' | 'appearance' | 'search' | 'rules' | 'update' | 'about'>('general');
+const appVersion = pkg.version;
+const updateState = ref<UpdateCheckResult>({
+  status: 'idle',
+  currentVersion: appVersion,
+});
+
+async function handleCheckUpdate(): Promise<void> {
+  updateState.value = { status: 'checking', currentVersion: appVersion };
+  updateState.value = await checkLatestRelease(appVersion);
+}
+
+async function openExternalUrl(url: string): Promise<void> {
+  try {
+    await tauriBridge.launchItem(url, false);
+  } catch {
+    window.open(url, '_blank', 'noopener');
+  }
+}
 const addMenuOpen = ref(false);
 const isElevated = ref(false);
 const selectedPaths = ref<Set<string>>(new Set());
@@ -1891,6 +1916,22 @@ onUnmounted(() => {
               >
                 分流与隐藏
               </button>
+              <button
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: settingsTab === 'update' }"
+                @click="settingsTab = 'update'"
+              >
+                检查更新
+              </button>
+              <button
+                type="button"
+                class="settings-nav-btn"
+                :class="{ active: settingsTab === 'about' }"
+                @click="settingsTab = 'about'"
+              >
+                关于
+              </button>
             </nav>
           </aside>
 
@@ -1904,7 +1945,11 @@ onUnmounted(() => {
                       ? '外观与材质'
                       : settingsTab === 'search'
                         ? '文件检索'
-                        : '分流与隐藏'
+                        : settingsTab === 'rules'
+                          ? '分流与隐藏'
+                          : settingsTab === 'update'
+                            ? '检查更新'
+                            : '关于星空工作台'
                 }}
               </h2>
               <div class="settings-header-actions">
@@ -2251,6 +2296,112 @@ onUnmounted(() => {
                     </select>
                     <button class="mini-pill" type="button" @click="addAutoRouteRule">+ 添加规则</button>
                   </div>
+                </div>
+              </template>
+              <template v-if="settingsTab === 'update'">
+                <div class="settings-group update-status-card">
+                  <div class="update-header-row">
+                    <div>
+                      <div class="update-version-title">当前版本 v{{ appVersion }}</div>
+                      <div class="update-version-sub">
+                        <template v-if="updateState.status === 'idle'">点击下方按钮检查 GitHub 最新版本</template>
+                        <template v-else-if="updateState.status === 'checking'">正在连接 GitHub Releases 检查更新…</template>
+                        <template v-else-if="updateState.status === 'up-to-date'">
+                          当前已是最新版本（v{{ updateState.latestVersion }}）
+                        </template>
+                        <template v-else-if="updateState.status === 'update-available'">
+                          发现新版本 v{{ updateState.latestVersion }}
+                          <span v-if="updateState.publishedAt"> · {{ updateState.publishedAt }}</span>
+                        </template>
+                        <template v-else>检查失败，请手动前往仓库查看</template>
+                      </div>
+                    </div>
+                    <span class="update-badge" :class="updateState.status">
+                      {{
+                        updateState.status === 'idle'
+                          ? '待检查'
+                          : updateState.status === 'checking'
+                            ? '检查中'
+                            : updateState.status === 'up-to-date'
+                              ? '已是最新'
+                              : updateState.status === 'update-available'
+                                ? '有新版本'
+                                : '网络异常'
+                      }}
+                    </span>
+                  </div>
+
+                  <div class="update-actions-row">
+                    <button
+                      type="button"
+                      class="pill-btn"
+                      :disabled="updateState.status === 'checking'"
+                      @click="handleCheckUpdate"
+                    >
+                      {{ updateState.status === 'checking' ? '检查中…' : '立即检查更新' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="pill-btn primary"
+                      @click="openExternalUrl(updateState.releaseUrl || RELEASES_URL)"
+                    >
+                      前往仓库更新
+                    </button>
+                    <button
+                      type="button"
+                      class="mini-pill"
+                      @click="openExternalUrl(REPO_URL)"
+                    >
+                      打开项目仓库
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="updateState.status === 'error' && updateState.errorMessage" class="settings-group update-note-box">
+                  <div class="about-text">{{ updateState.errorMessage }}</div>
+                </div>
+
+                <div v-if="updateState.status === 'update-available' && updateState.releaseNotes" class="settings-group">
+                  <div class="rules-header">
+                    <span>{{ updateState.releaseName || `v${updateState.latestVersion}` }} 更新说明</span>
+                  </div>
+                  <pre class="update-notes-pre">{{ updateState.releaseNotes }}</pre>
+                </div>
+              </template>
+
+              <template v-else-if="settingsTab === 'about'">
+                <div class="settings-group about-hero-card">
+                  <div>
+                    <div class="about-app-name">星空工作台 · Stellar Workbench</div>
+                    <div class="about-app-meta">版本 v{{ appVersion }} · 轻量、离线优先、可自由扩展的桌面工作台</div>
+                  </div>
+                  <button type="button" class="mini-pill" @click="openExternalUrl(REPO_URL)">
+                    GitHub 仓库
+                  </button>
+                </div>
+
+                <div class="settings-group">
+                  <div class="about-section-title">设计初衷</div>
+                  <p class="about-text">
+                    希望让桌面回归整洁、让常用工具触手可及。工作台坚持「非侵入、只读映射、轻量离线优先、灵活可扩展」原则：不擅自移动或修改桌面原文件，仅为你提供高效分类、全局秒搜与多星域切换；即使退出工作台并恢复原生桌面图标，一切也保持原样。
+                  </p>
+                </div>
+
+                <div class="settings-group">
+                  <div class="about-section-title">作者的话</div>
+                  <p class="about-text">
+                    感谢你的使用与陪伴。这是一个从个人设想出发、在日常使用中不断打磨的小工具，希望它能在你的工作、学习与创作中带来一份顺手与愉悦。如果遇到问题或有更好的点子，欢迎随时前往 GitHub 仓库反馈交流。
+                  </p>
+                </div>
+
+                <div class="settings-group">
+                  <div class="about-section-title">免责声明</div>
+                  <ul class="about-disclaimer-list">
+                    <li>本软件为开源免费项目，按「现状」提供，不对其在特定环境下的适用性作任何明示或暗示担保。</li>
+                    <li>工作台提供的进阶功能（如自定义脚本执行、进程/端口结束、AI 助手操控等）请在确认操作对象后使用，因误操作导致的数据或系统影响需由使用者自行承担。</li>
+                    <li>第三方 AI API 服务及外部扩展插件由对应服务商或插件作者提供，其可用性、计费与内容合规性由相应提供方负责。</li>
+                    <li>本地优先设计：你的工作台配置与文件索引仅保存在本机，不会主动收集或上传个人隐私数据。</li>
+                  </ul>
                 </div>
               </template>
             </div>
@@ -3210,5 +3361,125 @@ onUnmounted(() => {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;
+}
+.about-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.about-app-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--sw-starlight);
+}
+
+.about-app-meta {
+  font-size: 12px;
+  color: var(--sw-muted);
+  margin-top: 3px;
+}
+
+.about-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sw-starlight);
+  margin-bottom: 6px;
+}
+
+.about-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--sw-muted);
+}
+
+.about-disclaimer-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sw-muted);
+}
+
+.update-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.update-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.update-version-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sw-starlight);
+}
+
+.update-version-sub {
+  font-size: 12px;
+  color: var(--sw-muted);
+  margin-top: 4px;
+}
+
+.update-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--sw-surface);
+  color: var(--sw-muted);
+  border: 1px solid var(--sw-border);
+  white-space: nowrap;
+}
+
+.update-badge.up-to-date {
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.update-badge.update-available {
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  border-color: var(--sw-accent);
+}
+
+.update-badge.error {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.update-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.update-notes-pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 200px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sw-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 </style>
