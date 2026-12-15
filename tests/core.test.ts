@@ -750,3 +750,12 @@ test('enrichAutoRouteRulesWithBuiltins merges new keywords without losing custom
   assert.ok(enriched[0].keyword?.includes('steam://'));
   assert.ok(enriched[0].keyword?.includes('hoyoverse'));
 });
+
+import { compareSemver } from '../src/core/update/versionCheck.ts';
+
+test('compareSemver compares versions accurately across prefixes and prerelease tags', () => {
+  assert.equal(compareSemver('1.1.4', 'v1.2.0'), -1);
+  assert.equal(compareSemver('1.2.0', '1.2.0'), 0);
+  assert.equal(compareSemver('v1.2.1', 'v1.2.0'), 1);
+  assert.equal(compareSemver('1.2.0-beta.1', 'v1.2.0'), 0);
+});
