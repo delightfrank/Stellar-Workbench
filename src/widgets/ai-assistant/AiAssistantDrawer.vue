@@ -375,15 +375,15 @@ onMounted(async () => {
   top: 16px;
   right: 16px;
   bottom: 16px;
-  width: 370px;
+  width: 376px;
   z-index: 80;
   display: flex;
   flex-direction: column;
-  background: var(--sw-surface-elevated);
+  background: var(--sw-card-sheen), var(--sw-surface-elevated);
   backdrop-filter: blur(22px);
   border: 1px solid var(--sw-border-strong);
   border-radius: var(--sw-radius);
-  box-shadow: var(--sw-shadow);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
 
 .ai-header {

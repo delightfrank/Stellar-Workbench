@@ -2250,7 +2250,7 @@ onUnmounted(() => {
                 </div>
               </template>
 
-              <template v-else>
+              <template v-else-if="settingsTab === 'rules'">
                 <div class="settings-group">
                   <div class="setting-row">
                     <span>新桌面图标自动规则分流</span>
@@ -2298,7 +2298,7 @@ onUnmounted(() => {
                   </div>
                 </div>
               </template>
-              <template v-if="settingsTab === 'update'">
+              <template v-else-if="settingsTab === 'update'">
                 <div class="settings-group update-status-card">
                   <div class="update-header-row">
                     <div>
@@ -2450,7 +2450,7 @@ onUnmounted(() => {
             :disabled="fetchingWebMeta"
             @click="handleFetchWebMeta"
           >
-            {{ fetchingWebMeta ? '抓取中…' : '✨ 自动获取标题与图标' }}
+            {{ fetchingWebMeta ? '抓取中…' : '自动获取标题与图标' }}
           </button>
           <img
             v-if="fetchedWebIcon"

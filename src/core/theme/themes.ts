@@ -196,6 +196,8 @@ export function computeThemeCssVars(
   const fontSize = fontMap[config.fontScale ?? 'standard'] ?? '13px';
   const accent = workspaceAccentColor || preset.accent;
 
+  const isLight = Boolean(preset.isLight);
+
   return {
     '--sw-surface': `rgba(${preset.surfaceRgb}, ${opacity.toFixed(2)})`,
     '--sw-surface-elevated': `rgba(${preset.elevatedRgb}, ${elevatedOpacity.toFixed(2)})`,
@@ -204,9 +206,20 @@ export function computeThemeCssVars(
     '--sw-accent-soft': preset.accentSoft,
     '--sw-text': preset.text,
     '--sw-text-muted': preset.textMuted,
+    '--sw-muted': preset.textMuted,
     '--sw-starlight': preset.starlight,
     '--sw-border': preset.border,
     '--sw-border-strong': preset.borderStrong,
+    '--sw-hairline': isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.06)',
+    '--sw-specular': isLight
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.25)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.03)',
+    '--sw-card-sheen': isLight
+      ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.12) 45%, transparent 75%)'
+      : 'linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 38%, transparent 70%)',
+    '--sw-shadow-elevated': isLight
+      ? '0 24px 60px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.08)'
+      : '0 24px 64px rgba(2, 4, 12, 0.62), 0 4px 16px rgba(2, 4, 12, 0.36)',
     '--sw-blur': `${blur}px`,
     '--sw-radius': `${radius}px`,
     '--sw-font-size': fontSize,
