@@ -30,7 +30,11 @@ import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
 import OnboardingModal from '@/widgets/onboarding/OnboardingModal.vue';
-import { buildPresetState, type IdentityPresetId } from '@/core/workspace/presets';
+import {
+  buildPresetState,
+  enrichAutoRouteRulesWithBuiltins,
+  type IdentityPresetId,
+} from '@/core/workspace/presets';
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS, WORKSPACE_GRADIENTS } from '@/core/theme/themes';
@@ -1453,6 +1457,9 @@ onMounted(async () => {
       tauriBridge.getIndexStats(),
     ]);
     loadedConfig.autoStart = actualAutostart;
+    loadedConfig.autoRouteRules = enrichAutoRouteRulesWithBuiltins(
+      loadedConfig.autoRouteRules ?? [],
+    );
     if (!loadedConfig.onboardingCompleted) {
       onboardingOpen.value = true;
     }

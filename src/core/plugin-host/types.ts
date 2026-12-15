@@ -8,6 +8,7 @@ export interface DesktopItem {
   source: DesktopSource;
   isDir: boolean;
   modifiedMs: number;
+  targetPath?: string;
   alias?: string;
   iconDataUrl?: string;
 }

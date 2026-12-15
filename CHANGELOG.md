@@ -2,6 +2,16 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.1.2] - 2026-12-15
+
+### Fixed
+- **修复悬浮球消失问题**：统一 `floating-ball` 动态窗口与主窗口的 `additionalBrowserArgs`（解决 WebView2 同 `userDataFolder` 参数不一致导致悬浮球创建失败的问题）。
+
+### Changed
+- **图标智能识别大幅增强**：
+  - `desktop_scanner.rs` 扫描 `.lnk` 与 `.url` 时自动解析真实目标路径与 URL 协议（如 `steam://rungameid/...`、`JetBrains`、`Adobe` 等），配合规则联合匹配。
+  - 内置规则词库扩充至 600+ 常见国内外软件、游戏、开发工具与系统工具，并支持老用户配置启动时无损热合并新词库。
+
 ## [1.1.1] - 2026-12-15
 
 ### Changed

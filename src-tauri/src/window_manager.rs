@@ -4,6 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 static ORB_ANIM_GEN: AtomicU64 = AtomicU64::new(0);
+const SHARED_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-default-apps --disable-extensions --disable-sync --disable-translate --metrics-recording-only --no-first-run --js-flags=--max-old-space-size=128";
 
 pub struct WorkbenchRuntimeState {
     pub hidden_by_user: Mutex<bool>,
@@ -316,7 +317,7 @@ fn create_or_show_floating_ball(
     .skip_taskbar(true)
     .shadow(false)
     .resizable(false)
-    .additional_browser_args("--disable-background-networking --disable-component-update --disable-default-apps --disable-extensions --disable-sync --disable-translate --metrics-recording-only --no-first-run --js-flags=--max-old-space-size=64")
+    .additional_browser_args(SHARED_BROWSER_ARGS)
     .build()
     .map_err(|e| e.to_string())?;
 
@@ -374,7 +375,9 @@ pub fn apply_initial_window_state(
     }
 
     if floating_ball_enabled {
-        let _ = create_or_show_floating_ball(app, orb_x, orb_y);
+        if let Err(err) = create_or_show_floating_ball(app, orb_x, orb_y) {
+            eprintln!("[stellar] failed to create floating-ball: {err}");
+        }
     }
     crate::memory_optimizer::schedule_startup_memory_trim();
 }
