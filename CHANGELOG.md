@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.3.3] - 2026-12-15
+
+### Fixed
+- **修复「磨砂浅灰」主题辨识度**：将 `frosted-slate` 调整为冷钛灰/哑光浅灰与石墨灰蓝强调色，与高明度纯白的「浅雾白」拉开清晰层次。
+- **修复网址标题抓取乱码 & 增强 Favicon 识别**：`fetch_web_entry_meta` 强制设置 PowerShell UTF-8 输出编码，按网页 `Content-Type` 与 `<meta charset>` 自动识别 UTF-8/GBK 原始字节解码，并解析 `<link rel="icon">` 与魔数识别 PNG/ICO/JPEG/GIF/WebP/SVG MIME 类型。
+
 ## [1.3.2] - 2026-12-15
 
 ### Added

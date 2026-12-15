@@ -372,26 +372,74 @@ pub fn fetch_web_entry_meta(url: String) -> Result<WebEntryMeta, String> {
         let safe_host = host.replace('\'', "''");
         let ps = format!(
             r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $title = '{safe_host}'
 $icon = ''
+$favUrls = New-Object System.Collections.Generic.List[string]
 try {{
-  $resp = Invoke-WebRequest -Uri '{safe_url}' -TimeoutSec 4 -UseBasicParsing -Headers @{{'User-Agent'='Mozilla/5.0'}}
-  if ($resp.Content -match '<title[^>]*>([\s\S]*?)</title>') {{
+  $resp = Invoke-WebRequest -Uri '{safe_url}' -TimeoutSec 6 -UseBasicParsing -Headers @{{'User-Agent'='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}}
+  $ms = New-Object System.IO.MemoryStream
+  if ($resp.RawContentStream) {{
+    $resp.RawContentStream.Position = 0
+    $resp.RawContentStream.CopyTo($ms)
+    $rawBytes = $ms.ToArray()
+  }} else {{
+    $rawBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$resp.Content)
+  }}
+  $headLen = [Math]::Min(4096, $rawBytes.Length)
+  $headAscii = [System.Text.Encoding]::ASCII.GetString($rawBytes, 0, $headLen)
+  $ctHeader = [string]$resp.Headers['Content-Type']
+  if (($ctHeader -match 'gbk|gb2312|gb18030') -or ($headAscii -match 'charset\s*=\s*["'']?(gbk|gb2312|gb18030)')) {{
+    $html = [System.Text.Encoding]::GetEncoding(936).GetString($rawBytes)
+  }} else {{
+    $html = [System.Text.Encoding]::UTF8.GetString($rawBytes)
+  }}
+  if ($html -match '<title[^>]*>([\s\S]*?)</title>') {{
     $t = [System.Net.WebUtility]::HtmlDecode($matches[1]).Trim() -replace '\s+',' '
     if ($t) {{ $title = $t }}
   }}
+  if ($html -match '<link[^>]+rel=[''""][^''""]*icon[^''""]*[''""][^>]*href=[''""]([^''""]+)[''""]') {{
+    $href = $matches[1].Trim()
+    if ($href.StartsWith('//')) {{
+      $favUrls.Add('https:' + $href)
+    }} elseif ($href.StartsWith('http://') -or $href.StartsWith('https://')) {{
+      $favUrls.Add($href)
+    }} elseif ($href.StartsWith('/')) {{
+      $favUrls.Add('https://{safe_host}' + $href)
+    }} else {{
+      $favUrls.Add('https://{safe_host}/' + $href)
+    }}
+  }}
 }} catch {{}}
-$favUrls = @('https://{safe_host}/favicon.ico', 'https://www.google.com/s2/favicons?sz=64&domain={safe_host}')
+$favUrls.Add('https://{safe_host}/favicon.ico')
+$favUrls.Add('https://www.google.com/s2/favicons?sz=64&domain={safe_host}')
 foreach ($fu in $favUrls) {{
   try {{
     $wc = New-Object System.Net.WebClient
-    $wc.Headers.Add('User-Agent', 'Mozilla/5.0')
+    $wc.Headers.Add('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36')
     $bytes = $wc.DownloadData($fu)
     if ($bytes -and $bytes.Length -gt 64 -and $bytes.Length -lt 524288) {{
+      $headStr = [System.Text.Encoding]::ASCII.GetString($bytes, 0, [Math]::Min(64, $bytes.Length)).TrimStart().ToLower()
+      if ($headStr.StartsWith('<!doctype') -or $headStr.StartsWith('<html')) {{ continue }}
+      $mime = 'image/png'
+      if ($bytes.Length -ge 4 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4E -and $bytes[3] -eq 0x47) {{
+        $mime = 'image/png'
+      }} elseif ($bytes.Length -ge 4 -and $bytes[0] -eq 0x00 -and $bytes[1] -eq 0x00 -and $bytes[2] -eq 0x01 -and $bytes[3] -eq 0x00) {{
+        $mime = 'image/x-icon'
+      }} elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8) {{
+        $mime = 'image/jpeg'
+      }} elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0x47 -and $bytes[1] -eq 0x49 -and $bytes[2] -eq 0x46) {{
+        $mime = 'image/gif'
+      }} elseif ($bytes.Length -ge 4 -and $bytes[0] -eq 0x52 -and $bytes[1] -eq 0x49 -and $bytes[2] -eq 0x46 -and $bytes[3] -eq 0x46) {{
+        $mime = 'image/webp'
+      }} elseif ($headStr.Contains('<svg')) {{
+        $mime = 'image/svg+xml'
+      }}
       $b64 = [Convert]::ToBase64String($bytes)
-      $icon = 'data:image/png;base64,' + $b64
+      $icon = 'data:' + $mime + ';base64,' + $b64
       break
     }}
   }} catch {{}}
