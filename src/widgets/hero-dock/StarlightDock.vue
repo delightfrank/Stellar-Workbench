@@ -9,6 +9,7 @@ const props = defineProps<{
   items: DesktopItem[];
   pinnedPaths: string[];
   showClock: boolean;
+  showDock?: boolean;
   zenMode?: boolean;
 }>();
 
@@ -139,7 +140,7 @@ onUnmounted(() => {
     </div>
 
     <div
-      v-if="!zenMode && items.length > 0"
+      v-if="!zenMode && showDock !== false && items.length > 0"
       class="dock-rail"
       :class="{ 'is-drag-over': isDragOver }"
       data-drop-dock="true"
@@ -304,7 +305,7 @@ onUnmounted(() => {
   border-radius: 20px;
   background: var(--sw-card-sheen), var(--sw-surface);
   border: 1px solid var(--sw-border);
-  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  box-shadow: var(--sw-dock-shadow, var(--sw-shadow)), var(--sw-specular);
   overflow-x: auto;
 }
 

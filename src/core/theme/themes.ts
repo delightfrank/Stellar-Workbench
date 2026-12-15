@@ -170,7 +170,7 @@ export const WORKSPACE_GRADIENTS: WorkspaceGradientPreset[] = [
 export function computeThemeCssVars(
   config: Pick<
     WorkbenchConfig,
-    'themeId' | 'glassOpacity' | 'glassBlur' | 'iconSize' | 'wallpaperDim' | 'cardRadius' | 'cardShadow' | 'fontScale'
+    'themeId' | 'glassOpacity' | 'glassBlur' | 'iconSize' | 'wallpaperDim' | 'cardRadius' | 'cardShadow' | 'dockShadow' | 'fontScale'
   >,
   workspaceAccentColor?: string,
 ): Record<string, string> {
@@ -197,14 +197,16 @@ export function computeThemeCssVars(
   const accent = workspaceAccentColor || preset.accent;
 
   const isLight = Boolean(preset.isLight);
-  const shadowPct = Math.max(0, Math.min(100, config.cardShadow ?? 35));
-  const s = shadowPct / 100;
-  const cardShadow =
-    shadowPct === 0
-      ? 'none'
-      : isLight
-        ? `0 ${Math.round(6 + 12 * s)}px ${Math.round(14 + 28 * s)}px rgba(15, 23, 42, ${(0.22 * s).toFixed(2)}), 0 2px ${Math.round(4 + 6 * s)}px rgba(15, 23, 42, ${(0.12 * s).toFixed(2)})`
-        : `0 ${Math.round(6 + 14 * s)}px ${Math.round(14 + 34 * s)}px rgba(2, 4, 12, ${(0.55 * s).toFixed(2)}), 0 2px ${Math.round(4 + 8 * s)}px rgba(2, 4, 12, ${(0.32 * s).toFixed(2)})`;
+  const buildShadowCss = (rawPct: number | undefined): string => {
+    const pct = Math.max(0, Math.min(100, rawPct ?? 35));
+    if (pct === 0) return '0 0 0 transparent';
+    const s = pct / 100;
+    return isLight
+      ? `0 ${Math.round(6 + 12 * s)}px ${Math.round(14 + 28 * s)}px rgba(15, 23, 42, ${(0.22 * s).toFixed(2)}), 0 2px ${Math.round(4 + 6 * s)}px rgba(15, 23, 42, ${(0.12 * s).toFixed(2)})`
+      : `0 ${Math.round(6 + 14 * s)}px ${Math.round(14 + 34 * s)}px rgba(2, 4, 12, ${(0.55 * s).toFixed(2)}), 0 2px ${Math.round(4 + 8 * s)}px rgba(2, 4, 12, ${(0.32 * s).toFixed(2)})`;
+  };
+  const cardShadow = buildShadowCss(config.cardShadow);
+  const dockShadow = buildShadowCss(config.dockShadow);
 
   return {
     '--sw-surface': `rgba(${preset.surfaceRgb}, ${opacity.toFixed(2)})`,
@@ -231,6 +233,7 @@ export function computeThemeCssVars(
     '--sw-blur': `${blur}px`,
     '--sw-radius': `${radius}px`,
     '--sw-shadow': cardShadow,
+    '--sw-dock-shadow': dockShadow,
     '--sw-font-size': fontSize,
     '--sw-wallpaper-dim': `rgba(6, 10, 22, ${dim.toFixed(2)})`,
     '--sw-icon-px': iconPreset.px,

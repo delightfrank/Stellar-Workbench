@@ -16,22 +16,31 @@ const emit = defineEmits<{
 
 const containerRef = ref<HTMLElement | null>(null);
 const loadError = ref<string | null>(null);
+let disposed = false;
+let cleanupFn: (() => void) | null = null;
 
 onMounted(async () => {
   try {
     const plugins = await tauriBridge.listExternalPlugins();
+    if (disposed) return;
     const meta = plugins.find((p) => p.id === props.widget.pluginId);
     if (!meta) {
       loadError.value = `未在 plugins/ 目录找到插件 ${props.widget.pluginId}`;
       return;
     }
     const code = await tauriBridge.loadExternalPluginCode(meta.id);
+    if (disposed) return;
     const blob = new Blob([code], { type: 'text/javascript' });
     const url = URL.createObjectURL(blob);
     try {
       const mod = (await import(/* @vite-ignore */ url)) as {
-        mount?: (el: HTMLElement, sdk: unknown) => Promise<void> | void;
+        mount?: (el: HTMLElement, sdk: unknown) => Promise<void | (() => void)> | void | (() => void);
+        unmount?: () => void;
       };
+      if (disposed) {
+        pluginActionBus.unregisterByPlugin(meta.id);
+        return;
+      }
       if (typeof mod.mount !== 'function') {
         throw new Error('插件入口未导出 mount(container, sdk) 函数');
       }
@@ -40,17 +49,42 @@ onMounted(async () => {
         agentTools: meta.agentTools,
       });
       if (containerRef.value) {
-        await mod.mount(containerRef.value, sdk);
+        const ret = await mod.mount(containerRef.value, sdk);
+        if (disposed) {
+          try {
+            if (typeof ret === 'function') ret();
+            mod.unmount?.();
+          } catch {
+            // Ignore cleanup errors on already-unmounted widget
+          }
+          pluginActionBus.unregisterByPlugin(meta.id);
+          return;
+        }
+        cleanupFn =
+          typeof ret === 'function'
+            ? ret
+            : typeof mod.unmount === 'function'
+              ? () => mod.unmount?.()
+              : null;
       }
     } finally {
       URL.revokeObjectURL(url);
     }
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : String(err);
+    if (!disposed) {
+      loadError.value = err instanceof Error ? err.message : String(err);
+    }
   }
 });
 
 onUnmounted(() => {
+  disposed = true;
+  try {
+    cleanupFn?.();
+  } catch {
+    // Ignore plugin cleanup errors
+  }
+  cleanupFn = null;
   pluginActionBus.unregisterByPlugin(props.widget.pluginId);
 });
 </script>
