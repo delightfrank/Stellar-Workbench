@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { tauriBridge } from '@/core/tauri-bridge';
+import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import type { ExternalPluginMeta } from '@/core/plugin-host/types';
 
 defineProps<{ open: boolean }>();
@@ -78,22 +79,32 @@ onMounted(() => {
     <div class="hub-card">
       <header class="hub-header">
         <div>
-          <h3>✦ 星域组装中心</h3>
+          <h3><MinimalIcon name="sparkle" :size="15" class="hub-title-icon" /> 星域组装中心</h3>
           <p class="hub-sub">自由拼装桌面分类盒、离线效率组件与 plugins/ 外部热插拔插件</p>
         </div>
-        <button class="close-btn" type="button" @click="emit('close')">✕</button>
+        <button class="close-btn" type="button" @click="emit('close')">
+          <MinimalIcon name="close" :size="14" />
+        </button>
       </header>
 
+      <div class="hub-primary-actions">
+        <button class="primary-action-card" type="button" @click="emit('createBox'); emit('close')">
+          <span class="action-icon-box"><MinimalIcon name="box" :size="16" /></span>
+          <div class="action-meta">
+            <strong>新建图标分类盒</strong>
+            <span>在当前星域新增空白分类容器</span>
+          </div>
+        </button>
+        <button class="primary-action-card" type="button" @click="emit('openExternal'); emit('close')">
+          <span class="action-icon-box"><MinimalIcon name="link" :size="16" /></span>
+          <div class="action-meta">
+            <strong>添加外部入口 / 网址</strong>
+            <span>软件路径、文件夹或 https:// 书签</span>
+          </div>
+        </button>
+      </div>
+
       <div class="quick-row">
-        <button class="quick-btn" type="button" @click="emit('createBox'); emit('close')">
-          ＋ 新建图标分类盒
-        </button>
-        <button class="quick-btn" type="button" @click="emit('openExternal'); emit('close')">
-          ＋ 添加外部软件 / 文件夹 / 网址
-        </button>
-        <button class="quick-btn" type="button" @click="tauriBridge.openPluginsFolder()">
-          📂 打开 plugins/ 目录
-        </button>
         <button class="quick-btn" type="button" @click="emit('applyLayout', 'hero-left'); emit('close')">
           ◧ 排版：左主右辅
         </button>
@@ -102,6 +113,9 @@ onMounted(() => {
         </button>
         <button class="quick-btn" type="button" @click="emit('applyLayout', 'compact-grid'); emit('close')">
           ⊞ 排版：紧凑网格
+        </button>
+        <button class="quick-btn" type="button" @click="tauriBridge.openPluginsFolder()">
+          📂 打开 plugins/ 目录
         </button>
       </div>
 
@@ -138,30 +152,27 @@ onMounted(() => {
             <button class="mini-refresh" type="button" @click="refreshExternal">刷新扫描</button>
           </div>
         </div>
-        <div v-if="extNotice" style="font-size:12px;color:#8ab4ff;margin-bottom:8px;">
+        <div v-if="extNotice" class="ext-notice">
           {{ extNotice }}
         </div>
-        <div
-          v-if="showCreateTpl"
-          style="display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid var(--sw-border);margin-bottom:10px;"
-        >
+        <div v-if="showCreateTpl" class="tpl-creator-box">
           <input
             v-model="tplId"
             type="text"
+            class="tpl-input"
             placeholder="插件 ID (如 com.custom.my-plugin)"
-            style="padding:6px 8px;border-radius:6px;border:1px solid var(--sw-border);background:rgba(8,12,24,.5);color:#eef4ff;font-size:12px;"
           />
           <input
             v-model="tplName"
             type="text"
+            class="tpl-input"
             placeholder="插件名称 (如 我的效率小组件)"
-            style="padding:6px 8px;border-radius:6px;border:1px solid var(--sw-border);background:rgba(8,12,24,.5);color:#eef4ff;font-size:12px;"
           />
           <input
             v-model="tplDesc"
             type="text"
+            class="tpl-input"
             placeholder="一句话简介（可选）"
-            style="padding:6px 8px;border-radius:6px;border:1px solid var(--sw-border);background:rgba(8,12,24,.5);color:#eef4ff;font-size:12px;"
           />
           <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button class="mini-refresh" type="button" @click="showCreateTpl = false">取消</button>
@@ -217,41 +228,114 @@ onMounted(() => {
 }
 
 .hub-card {
-  width: min(720px, 92vw);
-  max-height: 82vh;
+  width: min(740px, 92vw);
+  max-height: 84vh;
   overflow-y: auto;
-  padding: 18px 20px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  background: var(--sw-surface-elevated);
+  gap: 16px;
+  background: var(--sw-card-sheen), var(--sw-surface-elevated);
+  backdrop-filter: blur(24px);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-  box-shadow: var(--sw-shadow);
+  border-radius: 16px;
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
 
 .hub-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--sw-hairline);
 }
 
 .hub-header h3 {
   margin: 0;
   font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hub-title-icon {
+  color: var(--sw-accent);
 }
 
 .hub-sub {
-  margin: 3px 0 0;
+  margin: 4px 0 0;
   font-size: 12px;
   color: var(--sw-text-muted);
 }
 
 .close-btn {
-  border: none;
-  background: transparent;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-hairline);
+  background: var(--sw-panel-inset);
+  color: var(--sw-text-muted);
+  display: grid;
+  place-items: center;
   cursor: pointer;
-  font-size: 15px;
+}
+
+.close-btn:hover {
+  color: var(--sw-text);
+  border-color: var(--sw-border-strong);
+}
+
+.hub-primary-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.primary-action-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-panel-inset);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.primary-action-card:hover {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+  transform: translateY(-1px);
+}
+
+.action-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--sw-accent-soft);
+  border: 1px solid var(--sw-border);
+  color: var(--sw-accent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.action-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.action-meta strong {
+  font-size: 13px;
+  color: var(--sw-starlight);
+}
+
+.action-meta span {
+  font-size: 11px;
+  color: var(--sw-text-muted);
 }
 
 .quick-row {
@@ -261,12 +345,49 @@ onMounted(() => {
 }
 
 .quick-btn {
-  padding: 6px 12px;
+  padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid var(--sw-border-strong);
-  background: var(--sw-accent-soft);
+  border: 1px solid var(--sw-hairline);
+  background: var(--sw-panel-inset);
+  color: var(--sw-text);
   cursor: pointer;
+  font-size: 11.5px;
+}
+
+.quick-btn:hover {
+  border-color: var(--sw-border-strong);
+  background: var(--sw-surface-hover);
+}
+
+.ext-notice {
   font-size: 12px;
+  color: var(--sw-accent);
+  margin-bottom: 4px;
+}
+
+.tpl-creator-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--sw-panel-inset);
+  border: 1px solid var(--sw-border);
+  margin-bottom: 6px;
+}
+
+.tpl-input {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-input-bg);
+  color: var(--sw-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.tpl-input:focus {
+  border-color: var(--sw-accent);
 }
 
 .hub-section {
