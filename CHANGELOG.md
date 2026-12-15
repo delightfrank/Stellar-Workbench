@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.1.4] - 2026-12-15
+
+### Fixed & Improved
+- **配置持久化自愈能力**：`storage.rs` 写入前自动生成 `.json.bak` 备份；读取时自动容错 UTF-8 BOM，若主配置损坏则自动从 `.json.bak` 恢复，若无可用备份则隔离为 `.corrupt.<timestamp>.json` 并重建默认配置，杜绝因配置损坏导致工作台白屏。
+- **悬浮球多屏/分辨率越界自愈**：显示悬浮球时自动校验是否落在当前可用显示器工作区内，若越界则自动拉回主屏安全位置并置顶。
+
 ## [1.1.3] - 2026-12-15
 
 ### Fixed

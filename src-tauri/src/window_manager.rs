@@ -601,10 +601,41 @@ pub fn summon_existing_workbench(app: &AppHandle) {
     }
 }
 
+fn ensure_orb_on_visible_monitor(orb: &WebviewWindow) {
+    let (bw, bh) = enforce_orb_exact_size(orb);
+    let Ok(pos) = orb.outer_position() else {
+        return;
+    };
+    let cx = pos.x + bw / 2;
+    let cy = pos.y + bh / 2;
+
+    if let Ok(monitors) = orb.available_monitors() {
+        let on_any = monitors.iter().any(|m| {
+            let area = m.work_area();
+            cx >= area.position.x - bw
+                && cx <= area.position.x + area.size.width as i32 + bw
+                && cy >= area.position.y
+                && cy <= area.position.y + area.size.height as i32
+        });
+        if on_any {
+            return;
+        }
+    }
+
+    if let Some(m) = orb.primary_monitor().ok().flatten() {
+        let area = m.work_area();
+        let x = area.position.x + area.size.width as i32 - bw - 6;
+        let y = area.position.y + (area.size.height as i32) / 2 - bh / 2;
+        let _ = orb.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
 #[tauri::command]
 pub fn set_floating_ball_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     if let Some(orb) = app.get_webview_window("floating-ball") {
         if visible {
+            ensure_orb_on_visible_monitor(&orb);
+            let _ = orb.set_always_on_top(true);
             orb.show().map_err(|e| e.to_string())?;
         } else {
             orb.hide().map_err(|e| e.to_string())?;
