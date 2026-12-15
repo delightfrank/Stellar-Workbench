@@ -12,6 +12,18 @@
 [![GitHub](https://img.shields.io/badge/GitHub-主仓库-181717?style=flat-square&logo=github)](https://github.com/delightfrank/Stellar-Workbench)
 [![Gitee](https://img.shields.io/badge/Gitee-码云国内镜像-C71D23?style=flat-square&logo=gitee)](https://gitee.com/struggle2025/Stellar-Workbench)
 
+<p align="center">
+  <img src="docs/assets/preview-workbench.jpg" width="100%" alt="Stellar Workbench 全景界面" />
+</p>
+
+---
+
+## 🖼️ 界面预览
+
+| 全局秒搜 & AI 工作台副驾 | 居中设置中心 & 6 套深浅主题 |
+| :---: | :---: |
+| <img src="docs/assets/preview-search-ai.jpg" alt="全局秒搜与 AI 副驾" /> | <img src="docs/assets/preview-themes-settings.jpg" alt="居中设置中心与多主题" /> |
+
 ---
 
 ## 📥 下载与安装（普通用户免配置，即装即用）
@@ -21,8 +33,8 @@
 
 | 分发形态 | 文件名 | 适用场景与特点 |
 | :--- | :--- | :--- |
-| **标准安装版** | `Stellar Workbench_1.4.1_x64-setup.exe` | 双击一键安装，支持开机静默自启、开始菜单快捷方式；配置存于 `%APPDATA%\StellarWorkbench`，升级重装不丢数据 |
-| **绿色便携版** | `Stellar-Workbench-1.4.1-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、图标缓存与插件全部保存在同级 `data/` 目录，可放 U 盘随身携带 |
+| **标准安装版** | `Stellar Workbench_1.4.2_x64-setup.exe` | 双击一键安装，支持开机静默自启、开始菜单快捷方式；配置存于 `%APPDATA%\StellarWorkbench`，升级重装不丢数据 |
+| **绿色便携版** | `Stellar-Workbench-1.4.2-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、图标缓存与插件全部保存在同级 `data/` 目录，可放 U 盘随身携带 |
 
 ---
 
