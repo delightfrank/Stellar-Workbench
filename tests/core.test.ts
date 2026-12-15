@@ -759,3 +759,29 @@ test('compareSemver compares versions accurately across prefixes and prerelease 
   assert.equal(compareSemver('v1.2.1', 'v1.2.0'), 1);
   assert.equal(compareSemver('1.2.0-beta.1', 'v1.2.0'), 0);
 });
+
+test('computeThemeCssVars outputs none when cardShadow is 0 and scaled shadow otherwise', () => {
+  const zero = computeThemeCssVars({
+    themeId: 'midnight-obsidian',
+    glassOpacity: 48,
+    glassBlur: 18,
+    iconSize: 'standard',
+    wallpaperDim: 0,
+    cardRadius: 18,
+    cardShadow: 0,
+    fontScale: 'standard',
+  });
+  assert.equal(zero['--sw-shadow'], 'none');
+
+  const mid = computeThemeCssVars({
+    themeId: 'midnight-obsidian',
+    glassOpacity: 48,
+    glassBlur: 18,
+    iconSize: 'standard',
+    wallpaperDim: 0,
+    cardRadius: 18,
+    cardShadow: 50,
+    fontScale: 'standard',
+  });
+  assert.ok(mid['--sw-shadow'] && mid['--sw-shadow'] !== 'none');
+});

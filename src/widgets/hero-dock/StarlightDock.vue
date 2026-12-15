@@ -204,21 +204,31 @@ onUnmounted(() => {
 }
 
 .clock-time {
-  font-size: 50px;
+  font-size: 56px;
   font-weight: 200;
-  letter-spacing: 2px;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.05;
-  color: var(--sw-starlight);
-  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+  line-height: 1.02;
+  background: linear-gradient(180deg, var(--sw-starlight) 20%, var(--sw-text-muted) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.32));
 }
 
 .clock-date {
-  margin-top: 4px;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   color: var(--sw-text-muted);
-  letter-spacing: 1px;
-  opacity: 0.85;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-hairline);
+  box-shadow: var(--sw-specular);
 }
 
 .hero-stage.is-zen {
@@ -228,7 +238,7 @@ onUnmounted(() => {
 }
 
 .clock-time.zen-time {
-  font-size: 72px;
+  font-size: 82px;
 }
 
 .zen-focus-card {

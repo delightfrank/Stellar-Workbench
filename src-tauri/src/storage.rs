@@ -32,6 +32,10 @@ fn default_card_radius() -> u32 {
     18
 }
 
+fn default_card_shadow() -> u32 {
+    35
+}
+
 fn default_true() -> bool {
     true
 }
@@ -98,6 +102,8 @@ pub struct WorkbenchConfig {
     pub wallpaper_dim: u32,
     #[serde(default = "default_card_radius")]
     pub card_radius: u32,
+    #[serde(default = "default_card_shadow")]
+    pub card_shadow: u32,
     #[serde(default = "default_font_scale")]
     pub font_scale: String,
     #[serde(default = "default_orb_style")]
@@ -134,6 +140,7 @@ impl Default for WorkbenchConfig {
             orb_side: None,
             wallpaper_dim: 0,
             card_radius: default_card_radius(),
+            card_shadow: default_card_shadow(),
             font_scale: default_font_scale(),
             orb_style: default_orb_style(),
             ai_enabled: true,

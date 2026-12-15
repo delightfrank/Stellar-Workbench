@@ -61,6 +61,7 @@ export interface WorkbenchConfig {
   orbSide?: string;
   wallpaperDim?: number;
   cardRadius?: number;
+  cardShadow?: number;
   fontScale?: FontScalePreset;
   orbStyle?: OrbStylePreset;
   aiEnabled?: boolean;
