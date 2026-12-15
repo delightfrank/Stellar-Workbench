@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.4.2] - 2026-12-15
+
+### Added
+- **仓库首页商业级配图**：在 `README.md` 嵌入全景主视觉与双栏功能预览图（全局秒搜 & AI 副驾、居中设置中心 & 多主题）。
+- **应用内码云国内镜像入口**：设置中心「检查更新」与「关于」页面新增「码云国内镜像」快捷按钮，并支持 GitHub 不可达时自动回退检测码云 Releases。
+
 ## [1.4.1] - 2026-12-15
 
 ### Fixed
