@@ -447,6 +447,14 @@ fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String>
     let tmp = path.with_extension("json.tmp");
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    if path.exists() {
+        if let Ok(meta) = fs::metadata(path) {
+            if meta.len() > 0 {
+                let bak = path.with_extension("json.bak");
+                let _ = fs::copy(path, bak);
+            }
+        }
+    }
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
@@ -454,13 +462,39 @@ fn read_or_init_json<T: Serialize + for<'de> Deserialize<'de> + Default>(
     path: &Path,
 ) -> Result<T, String> {
     if path.exists() {
-        let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
-        serde_json::from_str::<T>(&content).map_err(|e| e.to_string())
-    } else {
-        let default_val = T::default();
-        atomic_write_json(path, &default_val)?;
-        Ok(default_val)
+        if let Ok(content) = fs::read_to_string(path) {
+            if let Ok(parsed) = serde_json::from_str::<T>(content.trim_start_matches('\u{feff}')) {
+                return Ok(parsed);
+            }
+        }
+
+        let bak = path.with_extension("json.bak");
+        if bak.exists() {
+            if let Ok(bak_content) = fs::read_to_string(&bak) {
+                if let Ok(parsed) =
+                    serde_json::from_str::<T>(bak_content.trim_start_matches('\u{feff}'))
+                {
+                    let _ = atomic_write_json(path, &parsed);
+                    return Ok(parsed);
+                }
+            }
+        }
+
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("config");
+        let corrupt_path = path.with_file_name(format!("{stem}.corrupt.{ts}.json"));
+        let _ = fs::rename(path, corrupt_path);
     }
+
+    let default_val = T::default();
+    atomic_write_json(path, &default_val)?;
+    Ok(default_val)
 }
 
 #[tauri::command]
@@ -501,6 +535,49 @@ pub fn save_config(app: tauri::AppHandle, config: WorkbenchConfig) -> Result<(),
     save_config_to_disk(&config)?;
     let _ = app.emit("stellar://config-updated", &config);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_or_init_json_handles_bom_backup_and_corrupt_recovery() {
+        let base = std::env::temp_dir().join(format!("stellar_storage_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let cfg_path = base.join("config.json");
+        let mut cfg = WorkbenchConfig::default();
+        cfg.hotkey = "Ctrl+Alt+Space".to_string();
+        atomic_write_json(&cfg_path, &cfg).unwrap();
+
+        // 1. UTF-8 BOM tolerance
+        let raw = fs::read_to_string(&cfg_path).unwrap();
+        fs::write(&cfg_path, format!("\u{feff}{raw}")).unwrap();
+        let loaded: WorkbenchConfig = read_or_init_json(&cfg_path).unwrap();
+        assert_eq!(loaded.hotkey, "Ctrl+Alt+Space");
+
+        // 2. Write a second time so .json.bak exists, then corrupt primary -> recovers from .bak
+        cfg.hotkey = "Alt+Q".to_string();
+        atomic_write_json(&cfg_path, &cfg).unwrap();
+        fs::write(&cfg_path, "{broken json").unwrap();
+        let recovered: WorkbenchConfig = read_or_init_json(&cfg_path).unwrap();
+        assert_eq!(recovered.hotkey, "Ctrl+Alt+Space");
+
+        // 3. Corrupt both primary and backup -> quarantines primary and falls back to default
+        fs::write(&cfg_path, "{broken json").unwrap();
+        fs::write(cfg_path.with_extension("json.bak"), "{also broken").unwrap();
+        let fallback: WorkbenchConfig = read_or_init_json(&cfg_path).unwrap();
+        assert_eq!(fallback.hotkey, "Alt+Space");
+        let has_corrupt = fs::read_dir(&base)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".corrupt."));
+        assert!(has_corrupt);
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }
 
 #[tauri::command]
@@ -561,7 +638,8 @@ pub fn export_backup_json() -> Result<String, String> {
 #[tauri::command]
 pub fn import_backup_json(raw_json: String) -> Result<(), String> {
     let bundle: BackupBundle =
-        serde_json::from_str(&raw_json).map_err(|e| format!("Invalid backup JSON: {e}"))?;
+        serde_json::from_str(raw_json.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("Invalid backup JSON: {e}"))?;
 
     let _ = export_backup_json();
 
