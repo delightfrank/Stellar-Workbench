@@ -16,6 +16,8 @@ pub struct DesktopItem {
     pub is_dir: bool,
     #[serde(default)]
     pub modified_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_path: Option<String>,
 }
 
 #[cfg(windows)]
@@ -135,7 +137,7 @@ fn is_hidden_or_system(_meta: &fs::Metadata) -> bool {
 }
 
 #[cfg(windows)]
-pub fn resolve_lnk_target_dir(path: &Path) -> Option<PathBuf> {
+pub fn resolve_lnk_target_path(path: &Path) -> Option<String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::{Interface, PCWSTR};
     use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
@@ -165,20 +167,60 @@ pub fn resolve_lnk_target_dir(path: &Path) -> Option<PathBuf> {
         let target = String::from_utf16_lossy(&buf[..len]);
         let trimmed = target.trim();
         if trimmed.is_empty() {
-            return None;
-        }
-        let target_path = PathBuf::from(trimmed);
-        if target_path.is_dir() {
-            Some(target_path)
-        } else {
             None
+        } else {
+            Some(trimmed.to_string())
         }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn resolve_lnk_target_path(_path: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+pub fn resolve_lnk_target_dir(path: &Path) -> Option<PathBuf> {
+    let target = resolve_lnk_target_path(path)?;
+    let target_path = PathBuf::from(target);
+    if target_path.is_dir() {
+        Some(target_path)
+    } else {
+        None
     }
 }
 
 #[cfg(not(windows))]
 pub fn resolve_lnk_target_dir(_path: &Path) -> Option<PathBuf> {
     None
+}
+
+pub fn resolve_url_target(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = [0u8; 4096];
+    let n = file.read(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf[..n]);
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("url=") {
+            let val = trimmed[4..].trim();
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn resolve_item_target(path: &Path, extension: &str) -> Option<String> {
+    if extension.eq_ignore_ascii_case("lnk") {
+        resolve_lnk_target_path(path)
+    } else if extension.eq_ignore_ascii_case("url") {
+        resolve_url_target(path)
+    } else {
+        None
+    }
 }
 
 fn is_lnk_pointing_to_dir(path: &Path) -> bool {
@@ -242,6 +284,8 @@ fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
 
+        let target_path = resolve_item_target(&path, &extension);
+
         out.push(DesktopItem {
             path: path.to_string_lossy().to_string(),
             name: display_name,
@@ -249,6 +293,7 @@ fn collect_dir_entries(dir: &Path, source: &str, out: &mut Vec<DesktopItem>) {
             source: source.to_string(),
             is_dir,
             modified_ms,
+            target_path,
         });
     }
 }
@@ -311,6 +356,8 @@ pub fn inspect_external_paths(paths: Vec<String>) -> Vec<DesktopItem> {
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
 
+        let target_path = resolve_item_target(&path, &extension);
+
         out.push(DesktopItem {
             path: path.to_string_lossy().to_string(),
             name: display_name,
@@ -318,6 +365,7 @@ pub fn inspect_external_paths(paths: Vec<String>) -> Vec<DesktopItem> {
             source: "external_ref".to_string(),
             is_dir,
             modified_ms,
+            target_path,
         });
     }
     out
@@ -342,5 +390,18 @@ mod tests {
             "AiCube-ISP-v6.96G"
         );
         assert_eq!(clean_display_name("Visual Studio Code.lnk"), "Visual Studio Code");
+    }
+
+    #[test]
+    fn test_resolve_url_target() {
+        let tmp = std::env::temp_dir().join(format!("stellar_url_test_{}.url", std::process::id()));
+        std::fs::write(
+            &tmp,
+            "[InternetShortcut]\r\nURL=steam://rungameid/730\r\nIconIndex=0\r\n",
+        )
+        .unwrap();
+        let target = super::resolve_url_target(&tmp);
+        assert_eq!(target.as_deref(), Some("steam://rungameid/730"));
+        let _ = std::fs::remove_file(&tmp);
     }
 }

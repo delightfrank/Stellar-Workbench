@@ -92,8 +92,11 @@ export function matchAutoRouteRule(
         .split(/[|,，]/)
         .map((k) => k.trim().toLowerCase())
         .filter(Boolean);
-      const label = (item.alias || item.name).toLowerCase();
-      if (keywords.length === 0 || !keywords.some((kw) => label.includes(kw))) {
+      const haystack = [item.alias, item.name, item.targetPath]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (keywords.length === 0 || !keywords.some((kw) => haystack.includes(kw))) {
         continue;
       }
     }

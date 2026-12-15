@@ -700,3 +700,53 @@ test('moveWidgetToWorkspace migrates regular box with all items and refuses inbo
   assert.ok(movedBox);
   assert.deepEqual(movedBox.itemPaths, ['C:\\Desktop\\A.lnk', 'C:\\Desktop\\B.lnk']);
 });
+
+import {
+  enrichAutoRouteRulesWithBuiltins,
+  SHARED_CROSS_DOMAIN_RULES,
+} from '../src/core/workspace/presets.ts';
+
+test('matchAutoRouteRule matches .url protocol and .lnk targetPath', () => {
+  const validBoxes = new Set(['box-games', 'box-coding', 'box-media']);
+  const steamGame: DesktopItem = {
+    path: 'C:\\Desktop\\Hollow Knight.url',
+    name: 'Hollow Knight',
+    extension: 'url',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: 1,
+    targetPath: 'steam://rungameid/367520',
+  };
+  assert.equal(matchAutoRouteRule(steamGame, SHARED_CROSS_DOMAIN_RULES, validBoxes), 'box-games');
+
+  const jetbrainsLauncher: DesktopItem = {
+    path: 'C:\\Desktop\\Launcher.lnk',
+    name: 'Launcher',
+    extension: 'lnk',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: 1,
+    targetPath: 'C:\\Program Files\\JetBrains\\Toolbox\\bin\\jetbrains-toolbox.exe',
+  };
+  assert.equal(
+    matchAutoRouteRule(jetbrainsLauncher, SHARED_CROSS_DOMAIN_RULES, validBoxes),
+    'box-coding',
+  );
+});
+
+test('enrichAutoRouteRulesWithBuiltins merges new keywords without losing custom ones', () => {
+  const legacyRules = [
+    {
+      id: 'rule-games',
+      name: '游戏',
+      enabled: true,
+      keyword: 'steam|my_custom_game',
+      targetBoxId: 'box-games',
+    },
+  ];
+  const enriched = enrichAutoRouteRulesWithBuiltins(legacyRules);
+  assert.equal(enriched[0].targetBoxId, 'box-games');
+  assert.ok(enriched[0].keyword?.includes('my_custom_game'));
+  assert.ok(enriched[0].keyword?.includes('steam://'));
+  assert.ok(enriched[0].keyword?.includes('hoyoverse'));
+});
