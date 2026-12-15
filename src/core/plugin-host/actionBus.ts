@@ -44,7 +44,19 @@ class PluginActionBus {
     if (!tool) {
       throw new Error(`未找到已注册的插件能力：${toolId}`);
     }
-    return tool.execute(args);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await Promise.race([
+        tool.execute(args),
+        new Promise<string>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(`插件能力「${toolId}」执行超时（15 秒）`));
+          }, 15_000);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   emitPluginDataChanged(pluginId: string, payload?: unknown): void {

@@ -1057,6 +1057,7 @@ const aiAgentContext = computed<WorkbenchAgentContext>(() => {
 async function executeAgentActions(actions: WorkbenchAction[]): Promise<AgentExecutionResult[]> {
   const logs: AgentExecutionResult[] = [];
   for (const act of actions) {
+    try {
     if (act.type === 'launch_items') {
       for (const p of act.paths) {
         await handleLaunch(p, false);
@@ -1152,6 +1153,11 @@ async function executeAgentActions(actions: WorkbenchAction[]): Promise<AgentExe
           text: `插件执行失败：${err instanceof Error ? err.message : String(err)}`,
         });
       }
+    }
+    } catch (err) {
+      logs.push({
+        text: `执行「${act.type}」失败：${err instanceof Error ? err.message : String(err)}`,
+      });
     }
   }
   return logs;
@@ -1779,6 +1785,7 @@ onUnmounted(() => {
       :items="dockItems"
       :pinned-paths="pinnedPaths"
       :show-clock="config.showClock !== false"
+      :show-dock="config.showDock !== false"
       :zen-mode="zenMode"
       @launch="handleLaunch"
       @reveal="handleReveal"
@@ -1997,6 +2004,13 @@ onUnmounted(() => {
                     <ToggleSwitch v-model="config.showClock" @change="updateConfig" />
                   </div>
                   <div class="setting-row">
+                    <span>显示高频星轨</span>
+                    <ToggleSwitch
+                      :model-value="config.showDock !== false"
+                      @update:model-value="config.showDock = $event; updateConfig()"
+                    />
+                  </div>
+                  <div class="setting-row">
                     <span>开机静默自启</span>
                     <ToggleSwitch v-model="config.autoStart" @change="toggleAutoStart" />
                   </div>
@@ -2180,6 +2194,22 @@ onUnmounted(() => {
                     </div>
                     <input
                       v-model.number="config.cardShadow"
+                      class="sw-range"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
+                      @change="updateConfig"
+                    />
+                  </label>
+                  <label class="slider-row">
+                    <div class="slider-meta">
+                      <span>高频星轨阴影</span>
+                      <span>{{ (config.dockShadow ?? 35) === 0 ? '无阴影' : `${config.dockShadow ?? 35}%` }}</span>
+                    </div>
+                    <input
+                      v-model.number="config.dockShadow"
                       class="sw-range"
                       type="range"
                       min="0"

@@ -36,6 +36,10 @@ fn default_card_shadow() -> u32 {
     35
 }
 
+fn default_dock_shadow() -> u32 {
+    35
+}
+
 fn default_true() -> bool {
     true
 }
@@ -82,6 +86,8 @@ pub struct WorkbenchConfig {
     pub auto_route_rules: Vec<AutoRouteRule>,
     #[serde(default = "default_true")]
     pub show_clock: bool,
+    #[serde(default = "default_true")]
+    pub show_dock: bool,
     #[serde(default = "default_search_dirs")]
     pub search_dirs: Vec<String>,
     #[serde(default = "default_theme_id")]
@@ -104,6 +110,8 @@ pub struct WorkbenchConfig {
     pub card_radius: u32,
     #[serde(default = "default_card_shadow")]
     pub card_shadow: u32,
+    #[serde(default = "default_dock_shadow")]
+    pub dock_shadow: u32,
     #[serde(default = "default_font_scale")]
     pub font_scale: String,
     #[serde(default = "default_orb_style")]
@@ -130,6 +138,7 @@ impl Default for WorkbenchConfig {
             auto_route_enabled: true,
             auto_route_rules: default_auto_route_rules(),
             show_clock: true,
+            show_dock: true,
             search_dirs: default_search_dirs(),
             theme_id: default_theme_id(),
             glass_opacity: default_glass_opacity(),
@@ -141,6 +150,7 @@ impl Default for WorkbenchConfig {
             wallpaper_dim: 0,
             card_radius: default_card_radius(),
             card_shadow: default_card_shadow(),
+            dock_shadow: default_dock_shadow(),
             font_scale: default_font_scale(),
             orb_style: default_orb_style(),
             ai_enabled: true,

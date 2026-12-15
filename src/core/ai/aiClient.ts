@@ -33,7 +33,20 @@ export async function sendAiChat(
     throw new Error('请先在右上角「API 设置」中填入 API Key');
   }
 
-  if (config.provider === 'gemini') {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 30_000);
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    if (config.provider === 'gemini') {
     const base = config.baseUrl.replace(/\/+$/, '') || 'https://generativelanguage.googleapis.com/v1beta';
     const model = config.model.trim() || 'gemini-2.5-flash';
     const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`;
@@ -55,7 +68,7 @@ export async function sendAiChat(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal,
+      signal: controller.signal,
     });
     if (!resp.ok) {
       throw new Error(`Gemini API 请求失败 (${resp.status}): ${await resp.text()}`);
@@ -79,7 +92,7 @@ export async function sendAiChat(
       messages,
       temperature: 0.4,
     }),
-    signal,
+    signal: controller.signal,
   });
   if (!resp.ok) {
     throw new Error(`API 请求失败 (${resp.status}): ${await resp.text()}`);
@@ -88,6 +101,15 @@ export async function sendAiChat(
     choices?: Array<{ message?: { content?: string } }>;
   };
   return json.choices?.[0]?.message?.content ?? '（模型未返回内容）';
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('AI 请求超时（30 秒），请检查网络、代理或 API 服务状态');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
 }
 
 export function parseAiCategorizePlan(raw: string): AiCategorizeSuggestion[] {

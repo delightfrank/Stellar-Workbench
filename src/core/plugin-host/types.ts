@@ -51,6 +51,7 @@ export interface WorkbenchConfig {
   autoRouteEnabled: boolean;
   autoRouteRules: AutoRouteRule[];
   showClock?: boolean;
+  showDock?: boolean;
   searchDirs?: string[];
   themeId?: ThemeId;
   glassOpacity?: number;
@@ -62,6 +63,7 @@ export interface WorkbenchConfig {
   wallpaperDim?: number;
   cardRadius?: number;
   cardShadow?: number;
+  dockShadow?: number;
   fontScale?: FontScalePreset;
   orbStyle?: OrbStylePreset;
   aiEnabled?: boolean;

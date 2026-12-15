@@ -760,7 +760,7 @@ test('compareSemver compares versions accurately across prefixes and prerelease 
   assert.equal(compareSemver('1.2.0-beta.1', 'v1.2.0'), 0);
 });
 
-test('computeThemeCssVars outputs none when cardShadow is 0 and scaled shadow otherwise', () => {
+test('computeThemeCssVars outputs transparent zero shadow when cardShadow/dockShadow is 0', () => {
   const zero = computeThemeCssVars({
     themeId: 'midnight-obsidian',
     glassOpacity: 48,
@@ -769,9 +769,11 @@ test('computeThemeCssVars outputs none when cardShadow is 0 and scaled shadow ot
     wallpaperDim: 0,
     cardRadius: 18,
     cardShadow: 0,
+    dockShadow: 0,
     fontScale: 'standard',
   });
-  assert.equal(zero['--sw-shadow'], 'none');
+  assert.equal(zero['--sw-shadow'], '0 0 0 transparent');
+  assert.equal(zero['--sw-dock-shadow'], '0 0 0 transparent');
 
   const mid = computeThemeCssVars({
     themeId: 'midnight-obsidian',
@@ -781,7 +783,9 @@ test('computeThemeCssVars outputs none when cardShadow is 0 and scaled shadow ot
     wallpaperDim: 0,
     cardRadius: 18,
     cardShadow: 50,
+    dockShadow: 60,
     fontScale: 'standard',
   });
-  assert.ok(mid['--sw-shadow'] && mid['--sw-shadow'] !== 'none');
+  assert.ok(mid['--sw-shadow'] && mid['--sw-shadow'] !== '0 0 0 transparent');
+  assert.ok(mid['--sw-dock-shadow'] && mid['--sw-dock-shadow'] !== '0 0 0 transparent');
 });

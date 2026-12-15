@@ -2,6 +2,19 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.3.2] - 2026-12-15
+
+### Added
+- **高频星轨（Dock）开关与阴影可调**：
+  - 设置中心「常规设置」新增「显示高频星轨」开关（`showDock`）。
+  - 设置中心「外观与材质」新增「高频星轨阴影」滑块（`dockShadow`，0%–100%，0% 即无外部阴影且保留顶部 1px 镜面高光边）。
+
+### Fixed & Hardened
+- **工作台 AI 与插件系统健壮性加固**：
+  - `aiClient.ts` 增加 30 秒请求超时保护，防止网络/代理异常导致 AI 副驾永久卡死。
+  - `executeAgentActions` 对每条 AI 动作增加独立 `try / catch` 隔离，单步异常不崩溃主界面。
+  - `ExternalPluginWidget.vue` 增加卸载竞态保护与插件清理钩子，`pluginActionBus.invoke` 增加 15 秒超时保护。
+
 ## [1.3.1] - 2026-12-15
 
 ### Added
