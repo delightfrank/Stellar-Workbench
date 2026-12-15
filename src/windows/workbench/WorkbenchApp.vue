@@ -161,7 +161,6 @@ const quickLookPath = ref<string | null>(null);
 const peekDesktop = ref(false);
 const zenMode = ref(false);
 const monitors = ref<MonitorInfo[]>([]);
-const fetchingWebMeta = ref(false);
 const fetchedWebIcon = ref<string | null>(null);
 const workspaceBgImageUrl = ref<string | null>(null);
 const onboardingOpen = ref(false);
@@ -834,43 +833,14 @@ async function saveAliasModal(): Promise<void> {
 
 function openExternalModal(): void {
   addMenuOpen.value = false;
-  externalModal.value = {
-    open: true,
+  externalEntryDraft.value = {
     path: '',
     name: '',
     isDir: false,
     targetBoxId: allCategoryBoxes.value[0]?.id ?? '',
+    iconDataUrl: null,
   };
-}
-
-const isExternalUrl = computed(() => {
-  const p = externalModal.value.path.trim();
-  return p.startsWith('http://') || p.startsWith('https://');
-});
-
-async function pickCustomEntryIcon(): Promise<void> {
-  const picked = await tauriBridge.pickPathDialog(false);
-  if (!picked) return;
-  try {
-    fetchedWebIcon.value = await tauriBridge.readLocalImageDataUrl(picked);
-  } catch (err) {
-    showToast(`读取图标失败：${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-async function handleFetchWebMeta(): Promise<void> {
-  const url = externalModal.value.path.trim();
-  if (!isExternalUrl.value || fetchingWebMeta.value) return;
-  fetchingWebMeta.value = true;
-  try {
-    const meta = await tauriBridge.fetchWebEntryMeta(url);
-    if (!externalModal.value.name.trim() && meta.title) {
-      externalModal.value.name = meta.title;
-    }
-    fetchedWebIcon.value = meta.iconDataUrl ?? null;
-  } finally {
-    fetchingWebMeta.value = false;
-  }
+  externalEntryOpen.value = true;
 }
 
 async function handleCompleteOnboarding(payload: {
@@ -1431,14 +1401,6 @@ async function updateConfig(): Promise<void> {
   if (config.value) {
     applyThemeToRoot(config.value);
     await tauriBridge.saveConfig(config.value);
-  }
-}
-
-async function pickExternalPath(pickFolder: boolean): Promise<void> {
-  const picked = await tauriBridge.pickPathDialog(pickFolder);
-  if (picked) {
-    externalModal.value.path = picked;
-    externalModal.value.isDir = pickFolder;
   }
 }
 
@@ -2085,7 +2047,10 @@ onUnmounted(() => {
       >
         <div class="settings-modal" @click.stop>
           <aside class="settings-sidebar">
-            <div class="settings-brand">工作台设置</div>
+            <div class="settings-brand">
+              <MinimalIcon name="sparkle" :size="15" />
+              <span>工作台设置</span>
+            </div>
             <nav class="settings-nav">
               <button
                 type="button"
@@ -2093,7 +2058,8 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'general' }"
                 @click="settingsTab = 'general'"
               >
-                常规设置
+                <MinimalIcon name="sliders" :size="14" />
+                <span>常规设置</span>
               </button>
               <button
                 type="button"
@@ -2101,7 +2067,8 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'appearance' }"
                 @click="settingsTab = 'appearance'"
               >
-                外观与材质
+                <MinimalIcon name="palette" :size="14" />
+                <span>外观与材质</span>
               </button>
               <button
                 type="button"
@@ -2109,7 +2076,8 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'search' }"
                 @click="settingsTab = 'search'"
               >
-                文件检索
+                <MinimalIcon name="folder-search" :size="14" />
+                <span>文件检索</span>
               </button>
               <button
                 type="button"
@@ -2117,7 +2085,8 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'rules' }"
                 @click="settingsTab = 'rules'"
               >
-                分流与隐藏
+                <MinimalIcon name="filter" :size="14" />
+                <span>分流与隐藏</span>
               </button>
               <button
                 type="button"
@@ -2125,7 +2094,8 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'update' }"
                 @click="settingsTab = 'update'"
               >
-                检查更新
+                <MinimalIcon name="refresh" :size="14" />
+                <span>检查更新</span>
               </button>
               <button
                 type="button"
@@ -2133,9 +2103,14 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'about' }"
                 @click="settingsTab = 'about'"
               >
-                关于
+                <MinimalIcon name="info" :size="14" />
+                <span>关于</span>
               </button>
             </nav>
+            <div class="settings-sidebar-footer">
+              <span class="sidebar-app-name">Stellar Workbench</span>
+              <span class="sidebar-app-ver">v{{ appVersion }}</span>
+            </div>
           </aside>
 
           <main class="settings-main">
@@ -2304,28 +2279,55 @@ onUnmounted(() => {
                 <div class="settings-group">
                   <div class="rules-header">
                     <span>毛玻璃主题皮肤</span>
+                    <span class="group-sub">6 套深浅高对比商业级配色</span>
                   </div>
-                  <div class="theme-grid">
+                  <div class="theme-preview-grid">
                     <button
                       v-for="t in THEME_PRESETS"
                       :key="t.id"
                       type="button"
-                      class="theme-chip"
+                      class="theme-preview-card"
                       :class="{ active: (config.themeId ?? 'starlight-mist') === t.id }"
                       @click="config.themeId = t.id; updateConfig()"
                     >
-                      <span class="theme-dot" :style="{ background: t.previewColor }" />
-                      <span>{{ t.name }}</span>
+                      <div
+                        class="theme-mini-win"
+                        :style="{
+                          background: `rgb(${t.surfaceRgb})`,
+                          borderColor: t.border,
+                        }"
+                      >
+                        <div
+                          class="mini-win-side"
+                          :style="{
+                            background: t.isLight ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.05)',
+                            borderRightColor: t.border,
+                          }"
+                        >
+                          <span class="mini-dot" :style="{ background: t.accent }" />
+                          <span class="mini-line" :style="{ background: t.textMuted }" />
+                          <span class="mini-line short" :style="{ background: t.textMuted }" />
+                        </div>
+                        <div class="mini-win-body">
+                          <div class="mini-card" :style="{ background: `rgb(${t.elevatedRgb})`, borderColor: t.border }" />
+                          <div class="mini-card" :style="{ background: `rgb(${t.elevatedRgb})`, borderColor: t.border }" />
+                        </div>
+                        <span
+                          v-if="(config.themeId ?? 'starlight-mist') === t.id"
+                          class="theme-check-badge"
+                          :style="{ background: t.accent, color: t.isLight ? '#fff' : '#090d16' }"
+                        >
+                          ✓
+                        </span>
+                      </div>
+                      <span class="theme-preview-name">{{ t.name }}</span>
                     </button>
                   </div>
                 </div>
 
                 <div class="settings-group">
                   <label class="slider-row">
-                    <div class="slider-head">
-                      <span>卡片不透明度</span>
-                      <span>{{ config.glassOpacity ?? 48 }}%</span>
-                    </div>
+                    <span class="slider-label">卡片不透明度</span>
                     <input
                       v-model.number="config.glassOpacity"
                       class="sw-range"
@@ -2335,13 +2337,11 @@ onUnmounted(() => {
                       @input="applyThemeToRoot(config)"
                       @change="updateConfig"
                     />
+                    <span class="slider-val">{{ config.glassOpacity ?? 48 }}%</span>
                   </label>
 
                   <label class="slider-row">
-                    <div class="slider-head">
-                      <span>毛玻璃模糊度</span>
-                      <span>{{ config.glassBlur ?? 18 }}px</span>
-                    </div>
+                    <span class="slider-label">毛玻璃模糊度</span>
                     <input
                       v-model.number="config.glassBlur"
                       class="sw-range"
@@ -2351,13 +2351,11 @@ onUnmounted(() => {
                       @input="applyThemeToRoot(config)"
                       @change="updateConfig"
                     />
+                    <span class="slider-val">{{ config.glassBlur ?? 18 }}px</span>
                   </label>
 
                   <label class="slider-row">
-                    <div class="slider-head">
-                      <span>壁纸压暗柔光遮罩</span>
-                      <span>{{ config.wallpaperDim ?? 0 }}%</span>
-                    </div>
+                    <span class="slider-label">壁纸压暗柔光</span>
                     <input
                       v-model.number="config.wallpaperDim"
                       class="sw-range"
@@ -2367,13 +2365,11 @@ onUnmounted(() => {
                       @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
                       @change="updateConfig"
                     />
+                    <span class="slider-val">{{ config.wallpaperDim ?? 0 }}%</span>
                   </label>
 
                   <label class="slider-row">
-                    <div class="slider-head">
-                      <span>卡片圆角大小</span>
-                      <span>{{ config.cardRadius ?? 18 }}px</span>
-                    </div>
+                    <span class="slider-label">卡片圆角大小</span>
                     <input
                       v-model.number="config.cardRadius"
                       class="sw-range"
@@ -2383,12 +2379,11 @@ onUnmounted(() => {
                       @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
                       @change="updateConfig"
                     />
+                    <span class="slider-val">{{ config.cardRadius ?? 18 }}px</span>
                   </label>
+
                   <label class="slider-row">
-                    <div class="slider-meta">
-                      <span>分类盒边缘阴影</span>
-                      <span>{{ (config.cardShadow ?? 35) === 0 ? '无阴影' : `${config.cardShadow ?? 35}%` }}</span>
-                    </div>
+                    <span class="slider-label">分类盒边缘阴影</span>
                     <input
                       v-model.number="config.cardShadow"
                       class="sw-range"
@@ -2399,12 +2394,11 @@ onUnmounted(() => {
                       @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
                       @change="updateConfig"
                     />
+                    <span class="slider-val">{{ (config.cardShadow ?? 35) === 0 ? '无阴影' : `${config.cardShadow ?? 35}%` }}</span>
                   </label>
+
                   <label class="slider-row">
-                    <div class="slider-meta">
-                      <span>高频星轨阴影</span>
-                      <span>{{ (config.dockShadow ?? 35) === 0 ? '无阴影' : `${config.dockShadow ?? 35}%` }}</span>
-                    </div>
+                    <span class="slider-label">高频星轨阴影</span>
                     <input
                       v-model.number="config.dockShadow"
                       class="sw-range"
@@ -2415,6 +2409,7 @@ onUnmounted(() => {
                       @input="applyThemeToRoot(config, activeWorkspace?.accentColor)"
                       @change="updateConfig"
                     />
+                    <span class="slider-val">{{ (config.dockShadow ?? 35) === 0 ? '无阴影' : `${config.dockShadow ?? 35}%` }}</span>
                   </label>
                 </div>
 
@@ -2687,68 +2682,6 @@ onUnmounted(() => {
         <div class="modal-actions">
           <button class="pill-btn" type="button" @click="aliasModal = null">取消</button>
           <button class="pill-btn primary" type="button" @click="saveAliasModal">保存</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- External Entry Modal -->
-    <div v-if="externalModal.open" class="modal-mask" @click.self="externalModal.open = false">
-      <div class="modal-card">
-        <h3>添加外部快捷入口</h3>
-        <p class="modal-hint">支持任意磁盘软件/文档路径、文件夹路径或 https:// 网址（只保存引用）。</p>
-        <input
-          v-model="externalModal.path"
-          class="modal-input"
-          type="text"
-          placeholder="路径或网址 (如 D:\Tools\app.exe 或 https://github.com)"
-        />
-        <div class="browse-row">
-          <button class="mini-pill" type="button" @click="pickExternalPath(false)">浏览文件…</button>
-          <button class="mini-pill" type="button" @click="pickExternalPath(true)">浏览文件夹…</button>
-          <button class="mini-pill" type="button" @click="pickCustomEntryIcon">选择本地图标…</button>
-          <button
-            v-if="isExternalUrl"
-            class="mini-pill"
-            type="button"
-            :disabled="fetchingWebMeta"
-            @click="handleFetchWebMeta"
-          >
-            {{ fetchingWebMeta ? '抓取中…' : '自动获取标题与图标' }}
-          </button>
-          <img
-            v-if="fetchedWebIcon"
-            :src="fetchedWebIcon"
-            alt="favicon"
-            style="width: 20px; height: 20px; border-radius: 4px; object-fit: contain;"
-          />
-          <button
-            v-if="fetchedWebIcon"
-            class="mini-pill"
-            type="button"
-            @click="fetchedWebIcon = null"
-          >
-            清除
-          </button>
-        </div>
-        <input
-          v-model="externalModal.name"
-          class="modal-input"
-          type="text"
-          placeholder="显示名称 (可选)"
-        />
-        <label class="setting-row">
-          <span>这是文件夹</span>
-          <input v-model="externalModal.isDir" type="checkbox" />
-        </label>
-        <select v-model="externalModal.targetBoxId" class="modal-input">
-          <option value="">放入星尘收件箱</option>
-          <option v-for="box in allCategoryBoxes" :key="box.id" :value="box.id">
-            {{ box.label }}
-          </option>
-        </select>
-        <div class="modal-actions">
-          <button class="pill-btn" type="button" @click="externalModal.open = false">取消</button>
-          <button class="pill-btn primary" type="button" @click="saveExternalModal">添加</button>
         </div>
       </div>
     </div>
@@ -3236,26 +3169,36 @@ onUnmounted(() => {
 .settings-sidebar {
   display: flex;
   flex-direction: column;
-  padding: 20px 12px;
-  background: rgba(0, 0, 0, 0.24);
+  padding: 18px 12px 14px;
+  background: var(--sw-panel-inset);
   border-right: 1px solid var(--sw-hairline);
 }
 
 .settings-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 10px 16px;
   font-size: 13.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: var(--sw-starlight);
+}
+
+.settings-brand :deep(.minimal-icon) {
+  color: var(--sw-accent);
 }
 
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .settings-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   padding: 8px 12px;
   border-radius: 8px;
   border: none;
@@ -3277,7 +3220,30 @@ onUnmounted(() => {
   background: var(--sw-accent-soft);
   color: var(--sw-starlight);
   font-weight: 600;
-  box-shadow: inset 2.5px 0 0 var(--sw-accent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: inset 3px 0 0 var(--sw-accent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.settings-nav-btn.active :deep(.minimal-icon) {
+  color: var(--sw-accent);
+}
+
+.settings-sidebar-footer {
+  margin-top: auto;
+  padding: 12px 10px 2px;
+  border-top: 1px solid var(--sw-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--sw-text-muted);
+}
+
+.sidebar-app-ver {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-hairline);
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-main {
@@ -3320,12 +3286,120 @@ onUnmounted(() => {
 .settings-group {
   padding: 14px 16px;
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
+  background: var(--sw-panel-inset);
   border: 1px solid var(--sw-hairline);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.settings-group > .setting-row + .setting-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--sw-hairline);
+}
+
+.group-sub {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--sw-text-muted);
+}
+
+.theme-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.theme-preview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1.5px solid var(--sw-hairline);
+  background: var(--sw-surface);
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+
+.theme-preview-card:hover {
+  border-color: var(--sw-border-strong);
+  transform: translateY(-1px);
+}
+
+.theme-preview-card.active {
+  border-color: var(--sw-accent);
+  box-shadow: 0 0 0 2px var(--sw-accent-soft);
+}
+
+.theme-mini-win {
+  position: relative;
+  width: 100%;
+  height: 54px;
+  border-radius: 6px;
+  border: 1px solid;
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  overflow: hidden;
+}
+
+.mini-win-side {
+  padding: 6px 5px;
+  border-right: 1px solid;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.mini-line {
+  height: 3px;
+  width: 100%;
+  border-radius: 2px;
+  opacity: 0.45;
+}
+
+.mini-line.short {
+  width: 68%;
+}
+
+.mini-win-body {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mini-card {
+  flex: 1;
+  border-radius: 3px;
+  border: 1px solid;
+}
+
+.theme-check-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.theme-preview-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sw-text);
 }
 
 .sw-range {
@@ -3420,19 +3494,40 @@ onUnmounted(() => {
 }
 
 .slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 116px 1fr 52px;
+  align-items: center;
+  gap: 12px;
   font-size: 12px;
+  padding: 2px 0;
 }
 
-.slider-head {
-  display: flex;
-  justify-content: space-between;
+.slider-row + .slider-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--sw-hairline);
+}
+
+.slider-label {
+  color: var(--sw-text);
+  white-space: nowrap;
+}
+
+.slider-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   color: var(--sw-text-muted);
+  font-size: 11.5px;
 }
 
-.density-row,
+.density-row {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--sw-input-bg);
+  border: 1px solid var(--sw-hairline);
+}
+
 .browse-row {
   display: flex;
   gap: 8px;

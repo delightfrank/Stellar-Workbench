@@ -7,6 +7,7 @@ import {
   parseWebSearchQuery,
 } from '@/core/search/superCommand';
 import { tauriBridge } from '@/core/tauri-bridge';
+import MinimalIcon from '@/core/ui/MinimalIcon.vue';
 import type { DesktopItem, IndexedFile, IndexStats, WorkflowScene } from '@/core/plugin-host/types';
 
 const props = defineProps<{
@@ -287,7 +288,7 @@ onMounted(() => {
   <div v-if="open" class="palette-mask" @click.self="emit('close')">
     <div class="palette-card" @keydown="onKeydown">
       <div class="palette-search-row">
-        <span class="palette-icon">✦</span>
+        <MinimalIcon name="search" :size="17" class="palette-icon" />
         <input
           ref="inputRef"
           v-model="query"
@@ -295,7 +296,10 @@ onMounted(() => {
           type="text"
           placeholder="搜索软件、拼音首字母、文档或文件夹..."
         />
-        <button class="palette-close" type="button" @click="emit('close')">Esc</button>
+        <button v-if="query" class="palette-clear" type="button" title="清空" @click="query = ''">
+          <MinimalIcon name="close" :size="12" />
+        </button>
+        <button class="palette-close kbd-cap" type="button" @click="emit('close')">Esc</button>
       </div>
 
       <div class="palette-filters">
@@ -329,12 +333,15 @@ onMounted(() => {
           @mouseenter="activeIndex = idx"
           @click="executeResult(res, false)"
         >
-          <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
-          <span v-else class="result-glyph">{{ res.isDir ? '📁' : res.category === 'app' ? '✦' : '📄' }}</span>
+          <div class="result-icon-box">
+            <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
+            <span v-else class="result-glyph">{{ res.isDir ? '📁' : res.category === 'app' ? '✦' : '📄' }}</span>
+          </div>
           <div class="result-meta">
             <div class="result-name">{{ res.name }}</div>
             <div class="result-sub">{{ res.subtitle }}</div>
           </div>
+          <kbd v-if="idx === activeIndex" class="result-enter-kbd">↵ 打开</kbd>
           <span class="result-badge">{{ res.sourceBadge }}</span>
         </button>
       </div>
@@ -343,7 +350,9 @@ onMounted(() => {
         <span>
           {{ stats.indexing ? '正在更新本地文件索引...' : `已离线索引 ${stats.totalFiles.toLocaleString()} 个本地文件` }}
         </span>
-        <span>↑↓ 选择 · Enter 打开 · Ctrl+Enter 定位</span>
+        <span class="footer-hints">
+          <kbd class="kbd-cap">↑↓</kbd> 选择 · <kbd class="kbd-cap">Enter</kbd> 打开 · <kbd class="kbd-cap">Ctrl+Enter</kbd> 定位
+        </span>
       </footer>
     </div>
   </div>
@@ -392,46 +401,75 @@ onMounted(() => {
   flex: 1;
   border: none;
   background: transparent;
-  font-size: 16px;
+  color: var(--sw-text);
+  font-size: 16.5px;
   font-weight: 400;
   letter-spacing: -0.01em;
   outline: none;
 }
 
+.palette-clear {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--sw-panel-inset);
+  color: var(--sw-text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.palette-clear:hover {
+  color: var(--sw-text);
+}
+
+.kbd-cap,
 .palette-close {
-  padding: 3px 8px;
+  padding: 2px 7px;
   font-size: 11px;
+  font-family: inherit;
   border-radius: 6px;
   border: 1px solid var(--sw-border);
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--sw-panel-inset);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--sw-text-muted);
+}
+
+.palette-close {
   cursor: pointer;
 }
 
 .palette-filters {
   display: flex;
-  gap: 6px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 9px 16px;
   border-bottom: 1px solid var(--sw-hairline);
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--sw-panel-inset);
 }
 
 .filter-pill {
-  padding: 4px 10px;
+  padding: 4px 12px;
   font-size: 11.5px;
   font-weight: 500;
-  border-radius: 7px;
-  border: 1px solid transparent;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
   background: transparent;
   color: var(--sw-text-muted);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.filter-pill:hover {
+  color: var(--sw-text);
+  border-color: var(--sw-border-strong);
 }
 
 .filter-pill.active {
-  color: var(--sw-starlight);
-  background: var(--sw-accent-soft);
-  border-color: var(--sw-border-strong);
+  color: var(--sw-accent-contrast);
+  background: var(--sw-accent);
+  border-color: var(--sw-accent);
+  font-weight: 600;
 }
 
 .palette-results {
@@ -452,9 +490,10 @@ onMounted(() => {
 .result-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   padding: 9px 12px;
   border: 1px solid transparent;
+  border-bottom-color: var(--sw-hairline);
   border-radius: 9px;
   background: transparent;
   text-align: left;
@@ -462,26 +501,36 @@ onMounted(() => {
   transition: background-color 110ms ease, border-color 110ms ease;
 }
 
+.result-row:last-child {
+  border-bottom-color: transparent;
+}
+
 .result-row.active {
   background: var(--sw-accent-soft);
   border-color: var(--sw-border);
-  box-shadow: inset 2.5px 0 0 var(--sw-accent);
+  box-shadow: inset 3px 0 0 var(--sw-accent);
+}
+
+.result-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--sw-panel-inset);
+  border: 1px solid var(--sw-hairline);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 
 .result-icon {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   object-fit: contain;
-  flex-shrink: 0;
 }
 
 .result-glyph {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
   font-size: 16px;
-  flex-shrink: 0;
+  line-height: 1;
 }
 
 .result-meta {
@@ -505,11 +554,23 @@ onMounted(() => {
   text-overflow: ellipsis;
 }
 
+.result-enter-kbd {
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-family: inherit;
+  border-radius: 5px;
+  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-surface);
+  color: var(--sw-starlight);
+  flex-shrink: 0;
+}
+
 .result-badge {
   padding: 2px 8px;
   font-size: 11px;
   border-radius: 999px;
-  background: rgba(180, 206, 255, 0.12);
+  background: var(--sw-panel-inset);
+  border: 1px solid var(--sw-hairline);
   color: var(--sw-text-muted);
   flex-shrink: 0;
 }
@@ -517,9 +578,17 @@ onMounted(() => {
 .palette-footer {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   padding: 8px 16px;
   font-size: 11px;
   color: var(--sw-text-muted);
-  border-top: 1px solid rgba(180, 206, 255, 0.1);
+  background: var(--sw-panel-inset);
+  border-top: 1px solid var(--sw-hairline);
+}
+
+.footer-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 </style>

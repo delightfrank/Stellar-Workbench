@@ -213,6 +213,7 @@ export function computeThemeCssVars(
     '--sw-surface-elevated': `rgba(${preset.elevatedRgb}, ${elevatedOpacity.toFixed(2)})`,
     '--sw-surface-hover': `rgba(${preset.hoverRgb}, 0.44)`,
     '--sw-accent': accent,
+    '--sw-accent-contrast': isLight ? '#ffffff' : '#090d16',
     '--sw-accent-soft': preset.accentSoft,
     '--sw-text': preset.text,
     '--sw-text-muted': preset.textMuted,
