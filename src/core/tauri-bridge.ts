@@ -960,4 +960,22 @@ export const tauriBridge = {
     }
     return 0;
   },
+
+  async exportMigrationBundle(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invokeTauri<string>('export_migration_bundle');
+    }
+    throw new Error('仅支持桌面端导出迁移包');
+  },
+
+  async importMigrationBundle(rawJson: string): Promise<{
+    workspacesCount: number;
+    keptWebEntries: number;
+    filteredLocalPaths: number;
+  }> {
+    if (isTauriRuntime()) {
+      return invokeTauri('import_migration_bundle', { rawJson });
+    }
+    throw new Error('仅支持桌面端导入迁移包');
+  },
 };
