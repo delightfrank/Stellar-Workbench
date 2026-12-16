@@ -867,3 +867,37 @@ test('extractReleaseAssets matches NSIS setup exe and portable zip', async () =>
   assert.ok(assets.installerUrl?.endsWith('setup.exe'));
   assert.ok(assets.portableUrl?.endsWith('portable.zip'));
 });
+
+test('topologyLayout builds stable keys and saves/restores per-topology widget bounds', async () => {
+  const {
+    buildTopologyKey,
+    capturePageTopologySnapshot,
+    applyPageTopologySnapshot,
+  } = await import('../src/core/workspace/topologyLayout.ts');
+
+  const keySingle = buildTopologyKey([{ width: 1920, height: 1080, isPrimary: true }]);
+  assert.equal(keySingle, '1:1920x1080*');
+
+  const keyDualA = buildTopologyKey([
+    { width: 1920, height: 1080, isPrimary: false },
+    { width: 2560, height: 1440, isPrimary: true },
+  ]);
+  const keyDualB = buildTopologyKey([
+    { width: 2560, height: 1440, isPrimary: true },
+    { width: 1920, height: 1080, isPrimary: false },
+  ]);
+  assert.equal(keyDualA, '2:2560x1440*+1920x1080');
+  assert.equal(keyDualA, keyDualB);
+
+  const page = makeWorkspaces().workspaces[0];
+  capturePageTopologySnapshot(page, keySingle);
+  page.widgets[0].col = 9;
+  page.widgets[0].row = 5;
+  capturePageTopologySnapshot(page, keyDualA);
+
+  assert.equal(applyPageTopologySnapshot(page, keySingle), true);
+  assert.equal(page.widgets[0].col, 1);
+  assert.equal(page.widgets[0].row, 1);
+
+  assert.equal(applyPageTopologySnapshot(page, '1:3840x2160*'), false);
+});

@@ -959,3 +959,48 @@ pub fn update_global_hotkey(
 ) -> Result<(), String> {
     apply_global_hotkey(&app, enabled, &hotkey)
 }
+
+#[tauri::command]
+pub fn heal_window_bounds(app: AppHandle) -> Result<(), String> {
+    let cfg = crate::storage::load_config().unwrap_or_default();
+    if let Some(main_win) = app.get_webview_window("main") {
+        let target = if let Some(idx) = cfg.preferred_monitor_index {
+            main_win
+                .available_monitors()
+                .ok()
+                .and_then(|list| list.into_iter().nth(idx))
+                .or_else(|| main_win.primary_monitor().ok().flatten())
+        } else {
+            main_win.primary_monitor().ok().flatten()
+        };
+        if let Some(m) = target {
+            let area = m.work_area();
+            let _ = main_win.set_position(area.position);
+            let _ = main_win.set_size(area.size);
+        }
+    }
+
+    if let Some(orb) = app.get_webview_window("floating-ball") {
+        let (bw, bh) = enforce_orb_exact_size(&orb);
+        if let Some(monitor) = orb
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| orb.primary_monitor().ok().flatten())
+        {
+            let area = monitor.work_area();
+            if let Ok(pos) = orb.outer_position() {
+                let min_x = area.position.x - (bw * 56 / 100);
+                let max_x = area.position.x + area.size.width as i32 - (bw * 44 / 100);
+                let min_y = area.position.y + 8;
+                let max_y = (area.position.y + area.size.height as i32 - bh - 8).max(min_y);
+                let clamped_x = pos.x.clamp(min_x, max_x.max(min_x));
+                let clamped_y = pos.y.clamp(min_y, max_y);
+                if clamped_x != pos.x || clamped_y != pos.y {
+                    let _ = orb.set_position(PhysicalPosition::new(clamped_x, clamped_y));
+                }
+            }
+        }
+    }
+    Ok(())
+}

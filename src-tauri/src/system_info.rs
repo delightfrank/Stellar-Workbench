@@ -407,3 +407,414 @@ $img.Dispose()
         Err("仅支持 Windows".to_string())
     }
 }
+
+pub fn detect_process_elevated() -> bool {
+    #[cfg(windows)]
+    {
+        use core::ffi::c_void;
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{
+            GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        unsafe {
+            let mut token = HANDLE::default();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+                return false;
+            }
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut ret_len = 0u32;
+            let ok = GetTokenInformation(
+                token,
+                TokenElevation,
+                Some(&mut elevation as *mut _ as *mut c_void),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut ret_len,
+            )
+            .is_ok();
+            let _ = CloseHandle(token);
+            ok && elevation.TokenIsElevated != 0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+pub fn is_process_elevated() -> bool {
+    detect_process_elevated()
+}
+
+#[tauri::command]
+pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {e}"))?;
+    #[cfg(windows)]
+    {
+        let mut launched = false;
+        unsafe {
+            use std::os::windows::ffi::OsStrExt;
+            use windows::core::{PCWSTR, PWSTR};
+            use windows::Win32::Foundation::{CloseHandle, HANDLE};
+            use windows::Win32::Security::{
+                DuplicateTokenEx, SecurityImpersonation, TokenPrimary, TOKEN_ASSIGN_PRIMARY,
+                TOKEN_DUPLICATE, TOKEN_QUERY,
+            };
+            use windows::Win32::System::Threading::{
+                OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+                STARTUPINFOW,
+            };
+            use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+
+            #[link(name = "advapi32")]
+            extern "system" {
+                fn CreateProcessWithTokenW(
+                    hToken: HANDLE,
+                    dwLogonFlags: u32,
+                    lpApplicationName: PCWSTR,
+                    lpCommandLine: PWSTR,
+                    dwCreationFlags: u32,
+                    lpEnvironment: *const core::ffi::c_void,
+                    lpCurrentDirectory: PCWSTR,
+                    lpStartupInfo: *const STARTUPINFOW,
+                    lpProcessInformation: *mut PROCESS_INFORMATION,
+                ) -> windows::Win32::Foundation::BOOL;
+            }
+
+            let shell_hwnd = GetShellWindow();
+            if !shell_hwnd.0.is_null() {
+                let mut shell_pid = 0u32;
+                GetWindowThreadProcessId(shell_hwnd, Some(&mut shell_pid));
+                if shell_pid != 0 {
+                    if let Ok(proc_handle) =
+                        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, shell_pid)
+                    {
+                        let mut shell_token = HANDLE::default();
+                        if OpenProcessToken(
+                            proc_handle,
+                            TOKEN_DUPLICATE | TOKEN_QUERY,
+                            &mut shell_token,
+                        )
+                        .is_ok()
+                        {
+                            let mut primary_token = HANDLE::default();
+                            if DuplicateTokenEx(
+                                shell_token,
+                                TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY,
+                                None,
+                                SecurityImpersonation,
+                                TokenPrimary,
+                                &mut primary_token,
+                            )
+                            .is_ok()
+                            {
+                                let cmd_str = format!("\"{}\" --replace", exe.to_string_lossy());
+                                let mut cmd_wide: Vec<u16> = std::ffi::OsStr::new(&cmd_str)
+                                    .encode_wide()
+                                    .chain(std::iter::once(0))
+                                    .collect();
+                                let si = STARTUPINFOW {
+                                    cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+                                    ..Default::default()
+                                };
+                                let mut pi = PROCESS_INFORMATION::default();
+                                if CreateProcessWithTokenW(
+                                    primary_token,
+                                    0,
+                                    PCWSTR::null(),
+                                    PWSTR(cmd_wide.as_mut_ptr()),
+                                    0,
+                                    core::ptr::null(),
+                                    PCWSTR::null(),
+                                    &si,
+                                    &mut pi,
+                                )
+                                .as_bool()
+                                {
+                                    launched = true;
+                                    let _ = CloseHandle(pi.hThread);
+                                    let _ = CloseHandle(pi.hProcess);
+                                }
+                                let _ = CloseHandle(primary_token);
+                            }
+                            let _ = CloseHandle(shell_token);
+                        }
+                        let _ = CloseHandle(proc_handle);
+                    }
+                }
+            }
+        }
+        if !launched {
+            std::process::Command::new("explorer.exe")
+                .arg(&exe)
+                .spawn()
+                .map_err(|e| format!("降权启动失败: {e}"))?;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+    }
+
+    if let Ok(cfg) = crate::storage::load_config() {
+        if cfg.restore_native_icons_on_exit {
+            crate::desktop_visibility::restore_native_desktop_icons_if_hidden();
+        }
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::process::exit(0);
+    });
+    app.exit(0);
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SanitizedMonitor {
+    pub index: usize,
+    pub width: u32,
+    pub height: u32,
+    pub is_primary: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticConfigSummary {
+    pub schema_version: u32,
+    pub theme_id: String,
+    pub glass_opacity: u32,
+    pub glass_blur: u32,
+    pub card_radius: u32,
+    pub card_shadow: u32,
+    pub dock_shadow: u32,
+    pub icon_size: String,
+    pub font_scale: String,
+    pub orb_style: String,
+    pub floating_ball_enabled: bool,
+    pub hotkey_enabled: bool,
+    pub auto_start: bool,
+    pub auto_route_enabled: bool,
+    pub auto_route_rule_count: usize,
+    pub show_clock: bool,
+    pub show_dock: bool,
+    pub ai_enabled: bool,
+    pub has_privacy_pin: bool,
+    pub preferred_monitor_index: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticWorkspaceSummary {
+    pub schema_version: u32,
+    pub workspace_count: usize,
+    pub total_widgets: usize,
+    pub total_mapped_folder_boxes: usize,
+    pub total_tab_grouped_boxes: usize,
+    pub total_topology_snapshots: usize,
+    pub total_item_refs: usize,
+    pub total_external_entries: usize,
+    pub total_workflows: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticMemorySummary {
+    pub mem_used_gb: f32,
+    pub mem_total_gb: f32,
+    pub mem_percent: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticBundle {
+    pub app_version: String,
+    pub exported_at_unix: u64,
+    pub os: String,
+    pub arch: String,
+    pub is_portable: bool,
+    pub is_elevated: bool,
+    pub monitors: Vec<SanitizedMonitor>,
+    pub memory: DiagnosticMemorySummary,
+    pub config_summary: DiagnosticConfigSummary,
+    pub workspace_summary: DiagnosticWorkspaceSummary,
+}
+
+pub fn build_sanitized_diagnostic_bundle(
+    cfg: &crate::storage::WorkbenchConfig,
+    ws: &crate::storage::WorkspacesData,
+    is_portable: bool,
+    is_elevated: bool,
+    monitors: Vec<SanitizedMonitor>,
+    memory: DiagnosticMemorySummary,
+) -> DiagnosticBundle {
+    let exported_at_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let total_widgets: usize = ws.workspaces.iter().map(|w| w.widgets.len()).sum();
+    let total_mapped_folder_boxes: usize = ws
+        .workspaces
+        .iter()
+        .flat_map(|w| w.widgets.iter())
+        .filter(|b| b.mapped_folder_path.is_some())
+        .count();
+    let total_tab_grouped_boxes: usize = ws
+        .workspaces
+        .iter()
+        .flat_map(|w| w.widgets.iter())
+        .filter(|b| b.tab_group_id.is_some())
+        .count();
+    let total_topology_snapshots: usize = ws
+        .workspaces
+        .iter()
+        .map(|w| w.topology_layouts.len())
+        .sum();
+    let total_item_refs: usize = ws
+        .workspaces
+        .iter()
+        .flat_map(|w| w.widgets.iter())
+        .map(|b| b.item_paths.len())
+        .sum();
+
+    DiagnosticBundle {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        exported_at_unix,
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        is_portable,
+        is_elevated,
+        monitors,
+        memory,
+        config_summary: DiagnosticConfigSummary {
+            schema_version: cfg.schema_version,
+            theme_id: cfg.theme_id.clone(),
+            glass_opacity: cfg.glass_opacity,
+            glass_blur: cfg.glass_blur,
+            card_radius: cfg.card_radius,
+            card_shadow: cfg.card_shadow,
+            dock_shadow: cfg.dock_shadow,
+            icon_size: cfg.icon_size.clone(),
+            font_scale: cfg.font_scale.clone(),
+            orb_style: cfg.orb_style.clone(),
+            floating_ball_enabled: cfg.floating_ball_enabled,
+            hotkey_enabled: cfg.hotkey_enabled,
+            auto_start: cfg.auto_start,
+            auto_route_enabled: cfg.auto_route_enabled,
+            auto_route_rule_count: cfg.auto_route_rules.len(),
+            show_clock: cfg.show_clock,
+            show_dock: cfg.show_dock,
+            ai_enabled: cfg.ai_enabled,
+            has_privacy_pin: cfg.privacy_pin.as_ref().is_some_and(|p| !p.is_empty()),
+            preferred_monitor_index: cfg.preferred_monitor_index,
+        },
+        workspace_summary: DiagnosticWorkspaceSummary {
+            schema_version: ws.schema_version,
+            workspace_count: ws.workspaces.len(),
+            total_widgets,
+            total_mapped_folder_boxes,
+            total_tab_grouped_boxes,
+            total_topology_snapshots,
+            total_item_refs,
+            total_external_entries: ws.external_entries.len(),
+            total_workflows: ws.workflows.len(),
+        },
+    }
+}
+
+#[tauri::command]
+pub fn export_diagnostic_bundle(
+    app: tauri::AppHandle,
+    state: State<'_, CpuSnapshotState>,
+) -> Result<String, String> {
+    let (data_dir, is_portable) = crate::storage::ensure_data_dirs()?;
+    let cfg = crate::storage::load_config().unwrap_or_default();
+    let ws = crate::storage::load_workspaces().unwrap_or_default();
+    let is_elevated = detect_process_elevated();
+    let metrics = get_system_metrics(state);
+    let monitors = crate::window_manager::list_monitors(app.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| SanitizedMonitor {
+            index: m.index,
+            width: m.width,
+            height: m.height,
+            is_primary: m.is_primary,
+        })
+        .collect();
+
+    let bundle = build_sanitized_diagnostic_bundle(
+        &cfg,
+        &ws,
+        is_portable,
+        is_elevated,
+        monitors,
+        DiagnosticMemorySummary {
+            mem_used_gb: metrics.mem_used_gb,
+            mem_total_gb: metrics.mem_total_gb,
+            mem_percent: metrics.mem_percent,
+        },
+    );
+
+    let out_path = data_dir.join("backups").join(format!(
+        "diagnostic-v{}-{}.json",
+        bundle.app_version, bundle.exported_at_unix
+    ));
+    let json = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+    std::fs::write(&out_path, json).map_err(|e| format!("写入诊断包失败: {e}"))?;
+
+    let out_str = out_path.to_string_lossy().to_string();
+    let _ = crate::launcher::reveal_in_explorer(out_str.clone());
+    Ok(out_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{WorkbenchConfig, WorkspacesData};
+
+    #[test]
+    fn diagnostic_bundle_strips_all_sensitive_fields() {
+        let mut cfg = WorkbenchConfig::default();
+        cfg.privacy_pin = Some("123456".to_string());
+        cfg.search_dirs = vec!["C:\\Users\\SecretUser\\Desktop".to_string()];
+
+        let mut ws = WorkspacesData::default();
+        ws.item_aliases
+            .insert("C:\\Secret\\app.exe".to_string(), "PrivateAlias".to_string());
+        if let Some(page) = ws.workspaces.first_mut() {
+            if let Some(widget) = page.widgets.first_mut() {
+                widget.mapped_folder_path = Some("D:\\PrivateDocs".to_string());
+                widget.item_paths.push("C:\\Users\\SecretUser\\note.txt".to_string());
+            }
+        }
+
+        let bundle = build_sanitized_diagnostic_bundle(
+            &cfg,
+            &ws,
+            false,
+            true,
+            vec![SanitizedMonitor {
+                index: 0,
+                width: 1920,
+                height: 1080,
+                is_primary: true,
+            }],
+            DiagnosticMemorySummary {
+                mem_used_gb: 8.0,
+                mem_total_gb: 16.0,
+                mem_percent: 50,
+            },
+        );
+        let json = serde_json::to_string(&bundle).expect("serialize diagnostic bundle");
+        assert!(!json.contains("SecretUser"));
+        assert!(!json.contains("PrivateDocs"));
+        assert!(!json.contains("PrivateAlias"));
+        assert!(!json.contains("123456"));
+        assert!(json.contains("\"hasPrivacyPin\":true"));
+        assert!(json.contains("\"isElevated\":true"));
+    }
+}

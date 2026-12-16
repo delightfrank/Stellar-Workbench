@@ -88,6 +88,8 @@ export interface GridWidgetPlacement {
   locked?: boolean;
   mappedFolderPath?: string;
   tabGroupId?: string;
+  customOpacity?: number;
+  boxIcon?: string;
   itemPaths: string[];
 }
 
@@ -109,11 +111,19 @@ export interface WorkspaceBackground {
   dim?: number;
 }
 
+export interface WidgetBoundsSnapshot {
+  col: number;
+  row: number;
+  w: number;
+  h: number;
+}
+
 export interface WorkspacePage {
   id: string;
   name: string;
   accentColor?: string;
   background?: WorkspaceBackground;
+  topologyLayouts?: Record<string, Record<string, WidgetBoundsSnapshot>>;
   widgets: GridWidgetPlacement[];
 }
 

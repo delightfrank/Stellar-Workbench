@@ -283,6 +283,10 @@ pub struct GridWidgetPlacement {
     pub mapped_folder_path: Option<String>,
     #[serde(default)]
     pub tab_group_id: Option<String>,
+    #[serde(default)]
+    pub custom_opacity: Option<u32>,
+    #[serde(default)]
+    pub box_icon: Option<String>,
     pub item_paths: Vec<String>,
 }
 
@@ -309,6 +313,15 @@ pub struct WorkspaceBackground {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WidgetBoundsSnapshot {
+    pub col: u32,
+    pub row: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkspacePage {
     pub id: String,
     pub name: String,
@@ -316,6 +329,8 @@ pub struct WorkspacePage {
     pub accent_color: Option<String>,
     #[serde(default)]
     pub background: Option<WorkspaceBackground>,
+    #[serde(default)]
+    pub topology_layouts: HashMap<String, HashMap<String, WidgetBoundsSnapshot>>,
     pub widgets: Vec<GridWidgetPlacement>,
 }
 
@@ -368,6 +383,8 @@ fn make_box(
         locked: Some(false),
         mapped_folder_path: None,
         tab_group_id: None,
+        custom_opacity: None,
+        box_icon: None,
         item_paths: vec![],
     }
 }
@@ -391,6 +408,7 @@ impl Default for WorkspacesData {
                     name: "星穹首页".to_string(),
                     accent_color: None,
                     background: None,
+                    topology_layouts: HashMap::new(),
                     widgets: vec![
                         make_box("box-daily", "日常与 AI", 1, 1, 6, 4, false),
                         make_box("box-quick-files", "常用目录与文件", 7, 1, 6, 4, false),
@@ -402,6 +420,7 @@ impl Default for WorkspacesData {
                     name: "工程星域".to_string(),
                     accent_color: None,
                     background: None,
+                    topology_layouts: HashMap::new(),
                     widgets: vec![
                         make_box("box-coding", "编程与 AI 开发", 1, 1, 6, 4, false),
                         make_box("box-embedded", "嵌入式与硬件 EDA", 7, 1, 6, 4, false),
@@ -414,6 +433,7 @@ impl Default for WorkspacesData {
                     name: "娱乐星域".to_string(),
                     accent_color: None,
                     background: None,
+                    topology_layouts: HashMap::new(),
                     widgets: vec![
                         make_box("box-games", "游戏与启动器", 1, 1, 7, 5, false),
                         make_box("box-media", "影音与辅助", 8, 1, 5, 5, false),
@@ -424,6 +444,7 @@ impl Default for WorkspacesData {
                     name: "资料星域".to_string(),
                     accent_color: None,
                     background: None,
+                    topology_layouts: HashMap::new(),
                     widgets: vec![
                         make_box("box-folders", "文件夹直达", 1, 1, 6, 5, false),
                         make_box("box-docs", "文档与工程文件", 7, 1, 6, 5, false),

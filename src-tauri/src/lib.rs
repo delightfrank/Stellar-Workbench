@@ -22,7 +22,7 @@ mod window_manager;
 
 use file_indexer::FileIndexState;
 use system_info::CpuSnapshotState;
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 use window_manager::WorkbenchRuntimeState;
 
 #[tauri::command]
@@ -59,6 +59,11 @@ pub fn run() {
         .manage(desktop_watcher::MappedFolderWatcherState::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|window, event| {
+            if let WindowEvent::ScaleFactorChanged { .. } = event {
+                if window.label() == "main" || window.label() == "floating-ball" {
+                    let _ = window.emit("stellar://display-topology-changed", ());
+                }
+            }
             if let WindowEvent::Resized(_) = event {
                 let label = window.label();
                 if label == "main" || label == "floating-ball" {
@@ -124,6 +129,9 @@ pub fn run() {
             system_info::write_clipboard_text,
             system_info::read_clipboard_image,
             system_info::write_clipboard_image,
+            system_info::is_process_elevated,
+            system_info::relaunch_non_elevated,
+            system_info::export_diagnostic_bundle,
             plugins_host::list_external_plugins,
             plugins_host::load_external_plugin_code,
             plugins_host::plugin_storage_get,
@@ -144,6 +152,7 @@ pub fn run() {
             window_manager::is_cursor_over_orb,
             window_manager::list_monitors,
             window_manager::move_workbench_to_monitor,
+            window_manager::heal_window_bounds,
             window_manager::update_global_hotkey,
             autostart::get_autostart,
             autostart::set_autostart,
