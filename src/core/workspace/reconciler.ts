@@ -141,6 +141,27 @@ export function reconcileWorkspaceState(
   const availablePaths = new Set(mergedItems.map((i) => i.path));
   const itemLookup = new Map(mergedItems.map((i) => [i.path, i]));
 
+  // Recover any items accidentally dropped into mapped folder boxes back to inbox.
+  const recoveredFromMapped: string[] = [];
+  for (const ws of next.workspaces) {
+    for (const w of ws.widgets) {
+      if (w.mappedFolderPath && w.itemPaths.length > 0) {
+        recoveredFromMapped.push(...w.itemPaths);
+        w.itemPaths = [];
+      }
+    }
+  }
+  if (recoveredFromMapped.length > 0) {
+    const inbox = next.workspaces.flatMap((ws) => ws.widgets).find((w) => w.isInbox);
+    if (inbox) {
+      for (const p of recoveredFromMapped) {
+        if (!inbox.itemPaths.includes(p)) {
+          inbox.itemPaths.push(p);
+        }
+      }
+    }
+  }
+
   let prunedCount = 0;
   for (const ws of next.workspaces) {
     for (const w of ws.widgets) {

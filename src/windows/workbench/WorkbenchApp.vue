@@ -512,6 +512,13 @@ async function handleReveal(path: string): Promise<void> {
 
 async function handleMoveItems(itemPaths: string[], targetWidgetId: string): Promise<void> {
   if (!workspacesData.value) return;
+  const targetBox = workspacesData.value.workspaces
+    .flatMap((ws) => ws.widgets)
+    .find((w) => w.id === targetWidgetId);
+  if (targetBox?.mappedFolderPath) {
+    showToast('映射文件夹盒仅支持从外部资源管理器拖入文件，不支持拖入工作台内图标');
+    return;
+  }
   pushUndo('移动图标');
   workspacesData.value = moveItemsToBox(workspacesData.value, itemPaths, targetWidgetId);
   selectedPaths.value = new Set();

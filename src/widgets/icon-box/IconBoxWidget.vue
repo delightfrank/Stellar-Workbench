@@ -578,7 +578,13 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           {{ widget.title }}
         </h3>
         <span class="box-count">{{ displayItems.length }}</span>
-        <span v-if="widget.mappedFolderPath" class="mapped-badge" :title="widget.mappedFolderPath">映射</span>
+        <span
+          v-if="widget.mappedFolderPath"
+          class="mapped-badge"
+          :title="`${widget.mappedFolderPath}（仅支持从外部资源管理器拖入文件，不支持拖入工作台内图标）`"
+        >
+          映射
+        </span>
       </div>
       <div class="box-actions">
         <button
