@@ -2,6 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.12.2] - 2026-12-16
+
+### 修复
+- **卸载确认框与全弹窗输入框高对比度统一**：为卸载确认输入框补齐 `.modal-input` 样式，并将 `.modal-card` 与输入框统一升级为护眼高对比度 `--sw-modal-bg` / `--sw-modal-card` / `--sw-modal-text` 与聚焦高亮边框，确保深浅主题下输入文字锐利清晰。
+
 ## [1.12.1] - 2026-12-16
 
 ### 交互精修

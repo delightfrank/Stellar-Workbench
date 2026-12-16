@@ -3608,7 +3608,7 @@ onUnmounted(() => {
           <p class="modal-hint" style="margin-bottom: 6px; color: var(--sw-danger);">
             请输入 <strong>卸载</strong> 二字以确认连同用户数据一并清理：
           </p>
-          <input v-model="uninstallConfirmInput" type="text" placeholder="请输入：卸载" />
+          <input v-model="uninstallConfirmInput" class="modal-input" type="text" placeholder="请输入：卸载" />
         </div>
         <div class="modal-actions">
           <button type="button" class="pill-btn" @click="closeUninstallModal">取消</button>
@@ -4135,8 +4135,9 @@ onUnmounted(() => {
   gap: 10px;
   padding: 7px 16px;
   border-radius: 999px;
-  background: var(--sw-surface-elevated);
-  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-bg);
+  color: var(--sw-modal-text);
+  border: 1px solid var(--sw-modal-border);
   box-shadow: var(--sw-shadow);
   font-size: 12px;
 }
@@ -4836,8 +4837,9 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: var(--sw-surface-elevated);
-  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-bg);
+  color: var(--sw-modal-text);
+  border: 1px solid var(--sw-modal-border);
   border-radius: var(--sw-radius);
   box-shadow: var(--sw-shadow);
 }
@@ -4853,14 +4855,29 @@ onUnmounted(() => {
   color: var(--sw-text-muted);
 }
 
-.modal-input {
+.modal-input,
+.modal-card input[type='text'] {
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 11px;
   border-radius: var(--sw-radius-sm);
-  border: 1px solid var(--sw-border);
-  background: var(--sw-input-bg);
-  color: var(--sw-text);
+  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
+  caret-color: var(--sw-accent);
+  font-size: 13px;
   outline: none;
+}
+
+.modal-input:focus,
+.modal-card input[type='text']:focus {
+  border-color: var(--sw-accent);
+  box-shadow: 0 0 0 2px var(--sw-accent-soft);
+}
+
+.modal-input::placeholder,
+.modal-card input[type='text']::placeholder {
+  color: var(--sw-modal-sub);
+  opacity: 0.78;
 }
 
 .modal-input:focus {
