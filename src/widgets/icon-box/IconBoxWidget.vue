@@ -78,8 +78,19 @@ const BOX_ICON_OPTIONS: Array<{ id: string; label: string; icon?: MinimalIconNam
   { id: 'zen', label: '月牙', icon: 'zen' },
 ];
 
+const OPACITY_PRESETS: Array<{ label: string; value: number | null }> = [
+  { label: '通透 30%', value: 30 },
+  { label: '标准 55%', value: 55 },
+  { label: '压暗 75%', value: 75 },
+  { label: '深暗 90%', value: 90 },
+  { label: '跟随全局', value: null },
+];
+
+const draftOpacity = ref<number | null>(null);
+const effectiveOpacity = computed(() => draftOpacity.value ?? props.widget.customOpacity ?? null);
+
 const boxCustomStyle = computed(() => {
-  const op = props.widget.customOpacity;
+  const op = effectiveOpacity.value;
   if (op == null) return undefined;
   const clamped = Math.max(25, Math.min(95, op)) / 100;
   return {
@@ -90,6 +101,18 @@ const boxCustomStyle = computed(() => {
 function onBoxOpacityInput(e: Event): void {
   const val = Number((e.target as HTMLInputElement).value);
   if (!Number.isFinite(val)) return;
+  draftOpacity.value = val;
+}
+
+function onBoxOpacityCommit(e: Event): void {
+  const val = Number((e.target as HTMLInputElement).value);
+  draftOpacity.value = null;
+  if (!Number.isFinite(val)) return;
+  emit('setBoxAppearance', props.widget.id, { customOpacity: val });
+}
+
+function selectOpacityPreset(val: number | null): void {
+  draftOpacity.value = null;
   emit('setBoxAppearance', props.widget.id, { customOpacity: val });
 }
 
@@ -469,6 +492,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             @click.stop
             @mousedown.stop
           >
+            <div class="ap-title-row">
+              <span class="ap-title">分类盒外观</span>
+              <button type="button" class="ap-close-btn" title="关闭" @click="colorPickerOpen = false">×</button>
+            </div>
             <div class="ap-section">
               <span class="ap-label">星标色</span>
               <div class="ap-row">
@@ -477,6 +504,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
                   :key="c.id"
                   type="button"
                   class="color-swatch"
+                  :class="{ active: widget.accentColor === c.color }"
                   :style="{ background: c.color }"
                   :title="c.label"
                   @click="emit('setBoxColor', widget.id, c.color); emit('setBoxAppearance', widget.id, { accentColor: c.color })"
@@ -503,7 +531,19 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             <div class="ap-section">
               <div class="ap-head">
                 <span class="ap-label">独立压暗 / 不透明度</span>
-                <span class="ap-val">{{ widget.customOpacity != null ? `${widget.customOpacity}%` : '跟随全局' }}</span>
+                <span class="ap-val">{{ effectiveOpacity != null ? `${effectiveOpacity}%` : '跟随全局' }}</span>
+              </div>
+              <div class="ap-presets">
+                <button
+                  v-for="preset in OPACITY_PRESETS"
+                  :key="preset.label"
+                  type="button"
+                  class="ap-preset-pill"
+                  :class="{ active: (effectiveOpacity ?? null) === preset.value }"
+                  @click="selectOpacityPreset(preset.value)"
+                >
+                  {{ preset.label }}
+                </button>
               </div>
               <div class="ap-slider-row">
                 <input
@@ -511,17 +551,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
                   min="25"
                   max="95"
                   step="5"
-                  :value="widget.customOpacity ?? 55"
+                  :value="effectiveOpacity ?? 55"
                   @input="onBoxOpacityInput"
+                  @change="onBoxOpacityCommit"
                 />
-                <button
-                  v-if="widget.customOpacity != null"
-                  type="button"
-                  class="ap-reset-btn"
-                  @click="emit('setBoxAppearance', widget.id, { customOpacity: null })"
-                >
-                  重置
-                </button>
               </div>
             </div>
           </div>
@@ -1136,13 +1169,65 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   cursor: pointer;
 }
 
-.color-swatch {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
+.ap-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--sw-hairline);
+}
+
+.ap-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sw-menu-text);
+}
+
+.ap-close-btn {
   border: none;
+  background: transparent;
+  color: var(--sw-text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.ap-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ap-preset-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-panel-inset);
+  color: var(--sw-menu-text);
+  cursor: pointer;
+}
+
+.ap-preset-pill.active {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  font-weight: 600;
+}
+
+.color-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid transparent;
   padding: 0;
   cursor: pointer;
+}
+
+.color-swatch.active {
+  border-color: var(--sw-menu-text);
+  box-shadow: 0 0 0 1px var(--sw-accent);
 }
 
 .box-dot.inbox {
