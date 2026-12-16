@@ -913,3 +913,19 @@ test('compactLayoutWidgets eliminates vertical gaps while preserving order', asy
   assert.equal(compacted[1].row, 1);
   assert.equal(compacted[1].col, 7);
 });
+
+test('reconcileWorkspaceState recovers items accidentally stored in mapped folder boxes', () => {
+  const ws = makeWorkspaces();
+  ws.workspaces[0].widgets[1].mappedFolderPath = 'D:\\Downloads';
+  ws.workspaces[0].widgets[1].itemPaths = ['C:\\Users\\Demo\\Desktop\\微信.lnk'];
+  const items: DesktopItem[] = [
+    { path: 'C:\\Users\\Demo\\Desktop\\微信.lnk', name: '微信', extension: 'lnk', source: 'user_desktop', isDir: false, modifiedMs: 1 },
+  ];
+  const cfg = makeConfig();
+  const res = reconcileWorkspaceState(ws, items, cfg);
+  assert.equal(res.data.workspaces[0].widgets[1].itemPaths.length, 0);
+  const recovered = res.data.workspaces
+    .flatMap((page) => page.widgets)
+    .some((w) => !w.mappedFolderPath && w.itemPaths.includes('C:\\Users\\Demo\\Desktop\\微信.lnk'));
+  assert.ok(recovered);
+});
