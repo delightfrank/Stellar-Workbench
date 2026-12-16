@@ -38,6 +38,7 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
   hotkey: 'Alt+Space',
   floatingBallEnabled: true,
   autoStart: false,
+  hideNativeIconsOnStart: true,
   restoreNativeIconsOnExit: true,
   autoRouteEnabled: true,
   showClock: true,

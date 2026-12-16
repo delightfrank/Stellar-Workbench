@@ -81,6 +81,8 @@ pub struct WorkbenchConfig {
     pub hotkey: String,
     pub floating_ball_enabled: bool,
     pub auto_start: bool,
+    #[serde(default = "default_true")]
+    pub hide_native_icons_on_start: bool,
     pub restore_native_icons_on_exit: bool,
     pub auto_route_enabled: bool,
     pub auto_route_rules: Vec<AutoRouteRule>,
@@ -134,6 +136,7 @@ impl Default for WorkbenchConfig {
             hotkey: "Alt+Space".to_string(),
             floating_ball_enabled: true,
             auto_start: false,
+            hide_native_icons_on_start: true,
             restore_native_icons_on_exit: true,
             auto_route_enabled: true,
             auto_route_rules: default_auto_route_rules(),

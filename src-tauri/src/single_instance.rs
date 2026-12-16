@@ -49,7 +49,7 @@ mod win_impl {
     }
 
     pub struct SingleInstanceGuard {
-        mutex: HANDLE,
+        mutex: std::sync::Mutex<usize>,
         event: HANDLE,
         stop: Arc<AtomicBool>,
     }
@@ -62,6 +62,24 @@ mod win_impl {
         pub fn listener_handles(&self) -> (usize, Arc<AtomicBool>) {
             (self.event.0 as usize, self.stop.clone())
         }
+
+        pub fn release_for_relaunch(&self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Ok(mut guard) = self.mutex.lock() {
+                let raw = *guard;
+                if raw != 0 {
+                    unsafe {
+                        let _ = CloseHandle(HANDLE(raw as *mut core::ffi::c_void));
+                    }
+                    *guard = 0;
+                }
+            }
+            unsafe {
+                if !self.event.is_invalid() {
+                    let _ = SetEvent(self.event);
+                }
+            }
+        }
     }
 
     impl Drop for SingleInstanceGuard {
@@ -72,8 +90,12 @@ mod win_impl {
                     let _ = SetEvent(self.event);
                     let _ = CloseHandle(self.event);
                 }
-                if !self.mutex.is_invalid() {
-                    let _ = CloseHandle(self.mutex);
+                if let Ok(mut guard) = self.mutex.lock() {
+                    let raw = *guard;
+                    if raw != 0 {
+                        let _ = CloseHandle(HANDLE(raw as *mut core::ffi::c_void));
+                        *guard = 0;
+                    }
                 }
             }
         }
@@ -100,7 +122,7 @@ mod win_impl {
                 .unwrap_or_default();
 
             Some(SingleInstanceGuard {
-                mutex,
+                mutex: std::sync::Mutex::new(mutex.0 as usize),
                 event,
                 stop: Arc::new(AtomicBool::new(false)),
             })
@@ -176,6 +198,9 @@ mod win_impl {
 mod win_impl {
     use super::AppHandle;
     pub struct SingleInstanceGuard;
+    impl SingleInstanceGuard {
+        pub fn release_for_relaunch(&self) {}
+    }
     pub fn acquire_or_notify_existing() -> Option<SingleInstanceGuard> {
         Some(SingleInstanceGuard)
     }

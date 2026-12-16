@@ -75,3 +75,12 @@ pub fn restore_native_desktop_icons_if_hidden() {
         }
     }
 }
+
+pub fn hide_native_desktop_icons_if_visible() {
+    #[cfg(windows)]
+    {
+        if let Some(true) = is_native_desktop_icons_visible() {
+            let _ = toggle_native_desktop_icons();
+        }
+    }
+}

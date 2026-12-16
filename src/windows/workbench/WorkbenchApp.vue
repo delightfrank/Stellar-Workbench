@@ -2688,6 +2688,10 @@ onUnmounted(() => {
                     <ToggleSwitch v-model="config.floatingBallEnabled" @change="toggleFloatingBall" />
                   </div>
                   <div class="setting-row">
+                    <span>启动时自动隐藏原生桌面图标</span>
+                    <ToggleSwitch v-model="config.hideNativeIconsOnStart" @change="updateConfig" />
+                  </div>
+                  <div class="setting-row">
                     <span>退出时恢复原生桌面图标</span>
                     <ToggleSwitch v-model="config.restoreNativeIconsOnExit" @change="updateConfig" />
                   </div>
