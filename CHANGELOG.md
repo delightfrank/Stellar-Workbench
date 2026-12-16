@@ -2,6 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.8.4] - 2026-12-16
+
+### 修复
+- **彻底修复「气泡预览文件夹」多文件时图标堆叠与文件名消失问题**：将 `.stack-pop-grid` 与外层 `.stack-pop-scroll` 滚动容器分离，并设置 `grid-auto-rows: max-content` 与显式最小行高，确保百余个文件也能整齐滚动展示。
+
 ## [1.8.3] - 2026-12-16
 
 ### 修复
