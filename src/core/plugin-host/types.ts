@@ -1,4 +1,4 @@
-export type DesktopSource = 'user_desktop' | 'public_desktop' | 'external_ref';
+export type DesktopSource = 'user_desktop' | 'public_desktop' | 'external_ref' | 'folder_map';
 
 export interface DesktopItem {
   /** Canonical path or URL used as stable unique key */
@@ -86,7 +86,16 @@ export interface GridWidgetPlacement {
   isInbox?: boolean;
   accentColor?: string;
   locked?: boolean;
+  mappedFolderPath?: string;
+  tabGroupId?: string;
   itemPaths: string[];
+}
+
+export interface MediaSessionInfo {
+  title: string;
+  artist: string;
+  status: string;
+  sourceApp: string;
 }
 
 export interface WorkspaceBackground {

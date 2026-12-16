@@ -1036,6 +1036,59 @@ async function handleMoveBoxToNewWorkspace(widgetId: string): Promise<void> {
   }
 }
 
+async function handleCreateMappedFolderBox(): Promise<void> {
+  if (!activeWorkspace.value) return;
+  const picked = await tauriBridge.pickPathDialog(true);
+  if (!picked) return;
+  const folderName = picked.split(/[\\/]/).filter(Boolean).pop() || '映射目录';
+  pushUndo(`映射文件夹「${folderName}」`);
+  const slot = findNextOpenSlot(activeWorkspace.value.widgets, 4, 4);
+  activeWorkspace.value.widgets.push({
+    id: `box-map-${Date.now().toString(36)}`,
+    pluginId: 'com.stellar.icon-box',
+    title: folderName,
+    col: slot.col,
+    row: slot.row,
+    w: 4,
+    h: 4,
+    collapsed: false,
+    mappedFolderPath: picked,
+    itemPaths: [],
+  });
+  await persistWorkspaces();
+  showToast(`已映射真实文件夹「${folderName}」（只读同步）`, true);
+}
+
+async function handleMergeBoxes(widgetId: string, targetWidgetId: string): Promise<void> {
+  if (!activeWorkspace.value) return;
+  const src = activeWorkspace.value.widgets.find((w) => w.id === widgetId);
+  const dst = activeWorkspace.value.widgets.find((w) => w.id === targetWidgetId);
+  if (!src || !dst || src.isInbox || dst.isInbox) return;
+  pushUndo(`合并「${src.title}」到标签组`);
+  const groupId = dst.tabGroupId || `tg-${Date.now().toString(36)}`;
+  dst.tabGroupId = groupId;
+  src.tabGroupId = groupId;
+  src.col = dst.col;
+  src.row = dst.row;
+  src.w = dst.w;
+  src.h = dst.h;
+  await persistWorkspaces();
+  showToast(`已将「${src.title}」合并至「${dst.title}」标签组`, true);
+}
+
+async function handleUngroupBox(widgetId: string): Promise<void> {
+  if (!activeWorkspace.value) return;
+  const box = activeWorkspace.value.widgets.find((w) => w.id === widgetId);
+  if (!box?.tabGroupId) return;
+  pushUndo(`拆分「${box.title}」`);
+  const slot = findNextOpenSlot(activeWorkspace.value.widgets, box.w, box.h);
+  delete box.tabGroupId;
+  box.col = slot.col;
+  box.row = slot.row;
+  await persistWorkspaces();
+  showToast(`已将「${box.title}」从标签组拆分`, true);
+}
+
 async function handleApplyLayoutPreset(preset: LayoutPresetId): Promise<void> {
   if (!activeWorkspace.value) return;
   pushUndo('一键美学排版');
@@ -2145,6 +2198,8 @@ onUnmounted(() => {
       @delete-box="handleDeleteBox"
       @move-box-to-workspace="handleMoveBoxToWorkspace"
       @move-box-to-new-workspace="handleMoveBoxToNewWorkspace"
+      @merge-into-box="handleMergeBoxes"
+      @ungroup-box="handleUngroupBox"
       @smart-organize="handleSmartOrganize"
       @ai-categorize-inbox="handleAiCategorizeInbox"
       @set-box-color="handleSetBoxColor"
@@ -2166,6 +2221,7 @@ onUnmounted(() => {
       :open="hubOpen"
       @close="hubOpen = false"
       @create-box="createCategoryBox"
+      @create-mapped-folder-box="handleCreateMappedFolderBox"
       @open-external="openExternalModal"
       @add-widget="handleAddWidget"
       @apply-layout="handleApplyLayoutPreset"

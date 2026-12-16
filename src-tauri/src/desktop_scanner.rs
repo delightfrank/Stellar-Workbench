@@ -375,6 +375,65 @@ pub fn inspect_external_paths(paths: Vec<String>) -> Vec<DesktopItem> {
     out
 }
 
+#[tauri::command]
+pub fn list_directory_entries(dir_path: String) -> Result<Vec<DesktopItem>, String> {
+    let dir = Path::new(&dir_path);
+    if !dir.exists() || !dir.is_dir() {
+        return Err("目标目录不存在或不是文件夹".to_string());
+    }
+    let mut out = Vec::new();
+    let entries = fs::read_dir(dir).map_err(|e| format!("无法读取目录: {e}"))?;
+    for entry in entries.flatten() {
+        if out.len() >= 150 {
+            break;
+        }
+        let path = entry.path();
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if file_name.is_empty()
+            || file_name.starts_with('.')
+            || file_name.eq_ignore_ascii_case("desktop.ini")
+            || file_name.eq_ignore_ascii_case("thumbs.db")
+        {
+            continue;
+        }
+        let is_dir = path.is_dir();
+        let ext = if is_dir {
+            String::new()
+        } else {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let modified_ms = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        out.push(DesktopItem {
+            path: path.to_string_lossy().to_string(),
+            name: clean_display_name(file_name),
+            extension: ext,
+            source: "folder_map".to_string(),
+            is_dir,
+            modified_ms,
+            target_path: None,
+            icon_data_url: None,
+        });
+    }
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean_display_name;

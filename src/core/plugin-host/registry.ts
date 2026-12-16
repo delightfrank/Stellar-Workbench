@@ -120,4 +120,14 @@ export const BUILTIN_WIDGET_CATALOG: BuiltinWidgetDescriptor[] = [
     defaultH: 4,
     badge: '硬件/开发',
   },
+  {
+    pluginId: 'com.stellar.media-control',
+    name: '黑胶媒体控制',
+    description: '自动识别 QQ音乐 / 网易云 / 浏览器播放状态，黑胶唱片动效与一键切歌。',
+    category: 'system',
+    offlineCapable: true,
+    defaultW: 4,
+    defaultH: 3,
+    badge: '媒体',
+  },
 ];

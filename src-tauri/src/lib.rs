@@ -6,6 +6,7 @@ mod file_indexer;
 mod file_preview;
 mod icon_extractor;
 mod launcher;
+mod media_control;
 mod memory_optimizer;
 mod native_dialogs;
 mod plugins_host;
@@ -99,6 +100,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             desktop_scanner::scan_desktop_items,
             desktop_scanner::inspect_external_paths,
+            desktop_scanner::list_directory_entries,
             icon_extractor::get_item_icons,
             icon_extractor::fetch_web_entry_meta,
             icon_extractor::read_local_image_data_url,
@@ -106,6 +108,8 @@ pub fn run() {
             launcher::reveal_in_explorer,
             launcher::run_system_action,
             launcher::move_to_recycle_bin,
+            media_control::get_media_session,
+            media_control::send_media_command,
             file_indexer::rebuild_file_index,
             file_indexer::search_indexed_files,
             file_indexer::get_index_stats,

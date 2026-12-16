@@ -279,6 +279,10 @@ pub struct GridWidgetPlacement {
     pub accent_color: Option<String>,
     #[serde(default)]
     pub locked: Option<bool>,
+    #[serde(default)]
+    pub mapped_folder_path: Option<String>,
+    #[serde(default)]
+    pub tab_group_id: Option<String>,
     pub item_paths: Vec<String>,
 }
 
@@ -362,6 +366,8 @@ fn make_box(
         is_inbox: Some(is_inbox),
         accent_color: None,
         locked: Some(false),
+        mapped_folder_path: None,
+        tab_group_id: None,
         item_paths: vec![],
     }
 }
