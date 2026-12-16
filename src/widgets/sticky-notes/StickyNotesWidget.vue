@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import WidgetCardShell from '@/core/plugin-host/WidgetCardShell.vue';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { tauriBridge } from '@/core/tauri-bridge';
@@ -9,6 +9,7 @@ interface TodoItem {
   id: string;
   text: string;
   done: boolean;
+  priority?: 'high' | 'medium' | 'normal';
 }
 
 const props = defineProps<{ widget: GridWidgetPlacement }>();
@@ -20,9 +21,32 @@ const emit = defineEmits<{
 }>();
 
 const mode = ref<'note' | 'todo'>('todo');
+const todoFilter = ref<'all' | 'active' | 'done'>('all');
+const newPriority = ref<'high' | 'medium' | 'normal'>('normal');
 const noteText = ref('');
 const todos = ref<TodoItem[]>([]);
 const newTodo = ref('');
+
+const PRIORITY_COLORS: Record<'high' | 'medium' | 'normal', string> = {
+  high: '#fb7185',
+  medium: '#fbbf24',
+  normal: '#60a5fa',
+};
+
+const filteredTodos = computed(() => {
+  if (todoFilter.value === 'active') return todos.value.filter((t) => !t.done);
+  if (todoFilter.value === 'done') return todos.value.filter((t) => t.done);
+  return todos.value;
+});
+
+function cycleNewPriority(): void {
+  newPriority.value =
+    newPriority.value === 'normal'
+      ? 'medium'
+      : newPriority.value === 'medium'
+        ? 'high'
+        : 'normal';
+}
 
 const storageId = () => `notes_${props.widget.id}`;
 
@@ -37,7 +61,7 @@ async function saveState(): Promise<void> {
 function addTodo(): void {
   const t = newTodo.value.trim();
   if (!t) return;
-  todos.value.unshift({ id: String(Date.now()), text: t, done: false });
+  todos.value.unshift({ id: String(Date.now()), text: t, done: false, priority: newPriority.value });
   newTodo.value = '';
   void saveState();
 }
@@ -99,13 +123,30 @@ onUnmounted(() => {
     @start-resize="(id, ev) => emit('startResize', id, ev)"
   >
     <template #header-extra>
-      <button
-        class="mode-switch"
-        type="button"
-        @click.stop="mode = mode === 'todo' ? 'note' : 'todo'; void saveState()"
-      >
-        {{ mode === 'todo' ? '切至便签' : '切至待办' }}
-      </button>
+      <div class="tab-pills">
+        <button
+          v-for="tab in ([
+            ['all', '全部'],
+            ['active', '待办'],
+            ['done', '已完成'],
+          ] as const)"
+          :key="tab[0]"
+          type="button"
+          class="tab-pill"
+          :class="{ active: mode === 'todo' && todoFilter === tab[0] }"
+          @click.stop="mode = 'todo'; todoFilter = tab[0]; void saveState()"
+        >
+          {{ tab[1] }}
+        </button>
+        <button
+          type="button"
+          class="tab-pill"
+          :class="{ active: mode === 'note' }"
+          @click.stop="mode = 'note'; void saveState()"
+        >
+          随记
+        </button>
+      </div>
     </template>
 
     <div v-if="mode === 'note'" class="note-wrap">
@@ -119,6 +160,13 @@ onUnmounted(() => {
 
     <div v-else class="todo-wrap">
       <div class="todo-input-row">
+        <button
+          type="button"
+          class="prio-dot-btn"
+          :style="{ background: PRIORITY_COLORS[newPriority] }"
+          title="点击切换优先级（蓝:普通 / 黄:重要 / 红:紧急）"
+          @click="cycleNewPriority"
+        />
         <input
           v-model="newTodo"
           type="text"
@@ -129,14 +177,18 @@ onUnmounted(() => {
           清已完成
         </button>
       </div>
-      <div v-if="todos.length === 0" class="empty-tip">暂无待办，保持专注 ✦</div>
+      <div v-if="filteredTodos.length === 0" class="empty-tip">暂无待办，保持专注 ✦</div>
       <label
-        v-for="item in todos"
+        v-for="item in filteredTodos"
         :key="item.id"
         class="todo-row"
         :class="{ 'is-done': item.done }"
       >
         <input type="checkbox" :checked="item.done" @change="toggleTodo(item.id)" />
+        <span
+          class="prio-dot"
+          :style="{ background: PRIORITY_COLORS[item.priority ?? 'normal'] }"
+        />
         <span>{{ item.text }}</span>
       </label>
     </div>
@@ -144,14 +196,47 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.mode-switch {
+.tab-pills {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--sw-input-bg);
+  border: 1px solid var(--sw-hairline);
+}
+
+.tab-pill {
   padding: 2px 7px;
   font-size: 10px;
   border-radius: 999px;
-  border: 1px solid var(--sw-border);
+  border: none;
+  background: transparent;
+  color: var(--sw-text-muted);
+  cursor: pointer;
+}
+
+.tab-pill.active {
   background: var(--sw-accent-soft);
   color: var(--sw-starlight);
+  font-weight: 600;
+}
+
+.prio-dot-btn {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
   cursor: pointer;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.prio-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .note-wrap,

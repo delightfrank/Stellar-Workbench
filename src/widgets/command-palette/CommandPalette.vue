@@ -24,12 +24,13 @@ const emit = defineEmits<{
   iconsLoaded: [icons: Record<string, string>];
   runWorkflow: [scene: WorkflowScene];
   askAi: [prompt: string];
+  quickCapture: [payload: { kind: 'todo' | 'note'; text: string }];
 }>();
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';
 
 interface PaletteResult {
-  kind: 'file' | 'math' | 'system' | 'web' | 'workflow' | 'ai';
+  kind: 'file' | 'math' | 'system' | 'web' | 'workflow' | 'ai' | 'quick-todo' | 'quick-note';
   path: string;
   name: string;
   subtitle: string;
@@ -50,12 +51,20 @@ const stats = ref<IndexStats>({ totalFiles: 0, indexing: false, version: 0 });
 const resultsContainerRef = ref<HTMLElement | null>(null);
 
 const QUICK_CHIPS = [
+  { label: '+ 待办', fill: '+ ' },
+  { label: '; 便签', fill: '; ' },
   { label: '= 算式秒算', fill: '= ' },
   { label: '? AI 提问', fill: '? ' },
   { label: 'bd 百度直搜', fill: 'bd ' },
   { label: 'gh GitHub', fill: 'gh ' },
   { label: '> 锁屏', fill: '>锁屏' },
 ];
+
+const launchpadItems = computed(() =>
+  props.desktopItems
+    .filter((i) => !i.isDir)
+    .slice(0, 12),
+);
 
 function applyQuickChip(fill: string): void {
   query.value = fill;
@@ -79,6 +88,34 @@ const combinedResults = computed<PaletteResult[]>(() => {
   const out: PaletteResult[] = [];
 
   if (q) {
+    const todoMatch = q.match(/^\+\s+(.+)$/);
+    if (todoMatch) {
+      out.push({
+        kind: 'quick-todo',
+        path: '__quick_todo__',
+        name: `添加待办：${todoMatch[1]}`,
+        subtitle: '回车立即写入星笺待办清单',
+        category: 'app',
+        isDir: false,
+        sourceBadge: '速记待办',
+        payload: todoMatch[1],
+      });
+    }
+
+    const noteMatch = q.match(/^[;；]\s*(.+)$/);
+    if (noteMatch) {
+      out.push({
+        kind: 'quick-note',
+        path: '__quick_note__',
+        name: `记录便签：${noteMatch[1]}`,
+        subtitle: '回车立即追加到星笺便签',
+        category: 'app',
+        isDir: false,
+        sourceBadge: '速记便签',
+        payload: noteMatch[1],
+      });
+    }
+
     const aiMatch = q.match(/^(?:\?|ai)\s+(.+)$/i);
     if (aiMatch) {
       out.push({
@@ -220,6 +257,16 @@ async function executeResult(target: PaletteResult, ctrlKey = false): Promise<vo
   if (target.kind === 'ai') {
     emit('close');
     emit('askAi', String(target.payload ?? ''));
+    return;
+  }
+  if (target.kind === 'quick-todo') {
+    emit('quickCapture', { kind: 'todo', text: String(target.payload ?? '') });
+    emit('close');
+    return;
+  }
+  if (target.kind === 'quick-note') {
+    emit('quickCapture', { kind: 'note', text: String(target.payload ?? '') });
+    emit('close');
     return;
   }
   if (target.kind === 'system') {
@@ -377,6 +424,28 @@ onMounted(() => {
         </div>
 
         <div ref="resultsContainerRef" class="palette-results">
+          <div v-if="!query.trim() && category === 'all' && launchpadItems.length > 0" class="launchpad-section">
+            <div class="launchpad-title">常用启动台</div>
+            <div class="launchpad-grid">
+              <button
+                v-for="item in launchpadItems"
+                :key="item.path"
+                type="button"
+                class="launchpad-tile"
+                @click="emit('launch', item.path, false); emit('close')"
+              >
+                <img
+                  v-if="iconCache[item.path] || item.iconDataUrl"
+                  class="launchpad-icon"
+                  :src="iconCache[item.path] || item.iconDataUrl"
+                  :alt="item.alias || item.name"
+                />
+                <span v-else class="launchpad-glyph">✦</span>
+                <span class="launchpad-name">{{ item.alias || item.name }}</span>
+              </button>
+            </div>
+          </div>
+
           <div v-if="combinedResults.length === 0" class="palette-empty">
             未找到匹配的软件或本地文件
           </div>
@@ -583,6 +652,68 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.launchpad-section {
+  padding: 6px 6px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--sw-hairline);
+}
+
+.launchpad-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sw-text-muted);
+  margin: 0 0 8px 4px;
+}
+
+.launchpad-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.launchpad-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--sw-panel-inset);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+}
+
+.launchpad-tile:hover {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+  transform: translateY(-1px);
+}
+
+.launchpad-icon {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.launchpad-glyph {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+}
+
+.launchpad-name {
+  width: 100%;
+  font-size: 11px;
+  color: var(--sw-text);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .palette-empty {

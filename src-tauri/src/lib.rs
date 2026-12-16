@@ -31,6 +31,10 @@ fn quit_app(app: tauri::AppHandle) {
             desktop_visibility::restore_native_desktop_icons_if_hidden();
         }
     }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(2000));
+        std::process::exit(0);
+    });
     app.exit(0);
 }
 
