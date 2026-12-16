@@ -138,8 +138,8 @@ async function openFolderStack(e: MouseEvent, folderPath: string, folderName: st
   const prevHistory = pushHistory && stackPopover.value
     ? [...stackPopover.value.history, { path: stackPopover.value.path, name: stackPopover.value.name }]
     : [];
-  const x = stackPopover.value ? stackPopover.value.x : Math.min(e.clientX, Math.max(12, window.innerWidth - 336));
-  const y = stackPopover.value ? stackPopover.value.y : Math.min(e.clientY + 8, Math.max(12, window.innerHeight - 310));
+  const x = stackPopover.value ? stackPopover.value.x : Math.max(12, Math.min(e.clientX, window.innerWidth - 416));
+  const y = stackPopover.value ? stackPopover.value.y : Math.max(12, Math.min(e.clientY + 8, window.innerHeight - 376));
   stackPopover.value = {
     path: folderPath,
     name: folderName,
@@ -740,6 +740,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
                 ←
               </button>
               <span>📁 {{ stackPopover.name }}</span>
+              <span v-if="!stackPopover.loading" class="stack-count">{{ stackPopover.entries.length }}</span>
             </div>
             <div class="stack-pop-actions">
               <button
@@ -938,8 +939,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .folder-stack-popover {
   position: fixed;
-  width: 320px;
-  max-height: 290px;
+  width: min(400px, 90vw);
+  max-height: 360px;
   display: flex;
   flex-direction: column;
   background: var(--sw-menu-bg);
@@ -954,7 +955,8 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--sw-hairline);
   font-size: 12px;
   font-weight: 600;
@@ -965,12 +967,29 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1;
+}
+
+.stack-pop-title > span:first-of-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stack-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: var(--sw-panel-inset);
+  color: var(--sw-text-muted);
+  flex-shrink: 0;
 }
 
 .stack-pop-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .stack-back-btn,
@@ -993,14 +1012,16 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .stack-pop-grid {
-  padding: 8px;
+  padding: 10px;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 6px;
 }
 
 .stack-pop-item {
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1019,23 +1040,28 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .stack-pop-icon {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   object-fit: contain;
+  flex-shrink: 0;
 }
 
 .stack-pop-glyph {
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 22px;
+  line-height: 30px;
+  flex-shrink: 0;
 }
 
 .stack-pop-name {
   width: 100%;
   font-size: 10.5px;
+  line-height: 1.3;
   text-align: center;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-all;
 }
 
 .box-actions {
