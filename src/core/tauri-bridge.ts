@@ -881,4 +881,48 @@ export const tauriBridge = {
     }
     return 0;
   },
+
+  async getInstallMode(): Promise<{
+    mode: 'installed' | 'portable' | 'standalone';
+    exeDir: string;
+    dataDir: string;
+    hasUninstaller: boolean;
+  }> {
+    if (isTauriRuntime()) {
+      return invokeTauri('get_install_mode');
+    }
+    return { mode: 'standalone', exeDir: '.', dataDir: '.', hasUninstaller: false };
+  },
+
+  async uninstallWorkbench(deleteUserData: boolean): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('uninstall_workbench', { deleteUserData });
+    }
+  },
+
+  async listSnapshotBackups(): Promise<
+    Array<{ filename: string; createdAtMs: number; sizeBytes: number }>
+  > {
+    if (isTauriRuntime()) {
+      return invokeTauri('list_snapshot_backups');
+    }
+    return [];
+  },
+
+  async createSnapshotBackup(): Promise<{
+    filename: string;
+    createdAtMs: number;
+    sizeBytes: number;
+  }> {
+    if (isTauriRuntime()) {
+      return invokeTauri('create_snapshot_backup');
+    }
+    throw new Error('仅支持桌面端创建快照');
+  },
+
+  async restoreSnapshotBackup(filename: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('restore_snapshot_backup', { filename });
+    }
+  },
 };

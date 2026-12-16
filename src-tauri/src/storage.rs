@@ -825,4 +825,132 @@ mod cache_tests {
 
         let _ = fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn test_validate_snapshot_filename_blocks_traversal() {
+        assert!(super::validate_snapshot_filename("backup-1700000000000.json"));
+        assert!(!super::validate_snapshot_filename("../config.json"));
+        assert!(!super::validate_snapshot_filename("backup-123/evil.json"));
+        assert!(!super::validate_snapshot_filename("other.json"));
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotInfo {
+    pub filename: String,
+    pub created_at_ms: u64,
+    pub size_bytes: u64,
+}
+
+pub(crate) fn validate_snapshot_filename(filename: &str) -> bool {
+    !filename.is_empty()
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && !filename.contains("..")
+        && filename.starts_with("backup-")
+        && filename.ends_with(".json")
+}
+
+#[tauri::command]
+pub fn list_snapshot_backups() -> Result<Vec<SnapshotInfo>, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let backups_dir = dir.join("backups");
+    let Ok(rd) = fs::read_dir(&backups_dir) else {
+        return Ok(Vec::new());
+    };
+    let mut items = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !validate_snapshot_filename(&name) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let ts_from_name = name
+            .strip_prefix("backup-")
+            .and_then(|s| s.strip_suffix(".json"))
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or_else(|| {
+                meta.modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0)
+            });
+        items.push(SnapshotInfo {
+            filename: name,
+            created_at_ms: ts_from_name,
+            size_bytes: meta.len(),
+        });
+    }
+    items.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+    items.truncate(10);
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn create_snapshot_backup() -> Result<SnapshotInfo, String> {
+    let _ = export_backup_json()?;
+    let (dir, _) = ensure_data_dirs()?;
+    let backups_dir = dir.join("backups");
+    let mut all = list_snapshot_backups_all(&backups_dir);
+    if all.len() > 10 {
+        for old in all.drain(10..) {
+            let _ = fs::remove_file(backups_dir.join(&old.filename));
+        }
+    }
+    all.into_iter()
+        .next()
+        .ok_or_else(|| "创建快照失败".to_string())
+}
+
+fn list_snapshot_backups_all(backups_dir: &Path) -> Vec<SnapshotInfo> {
+    let Ok(rd) = fs::read_dir(backups_dir) else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !validate_snapshot_filename(&name) {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            let ts = name
+                .strip_prefix("backup-")
+                .and_then(|s| s.strip_suffix(".json"))
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            items.push(SnapshotInfo {
+                filename: name,
+                created_at_ms: ts,
+                size_bytes: meta.len(),
+            });
+        }
+    }
+    items.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+    items
+}
+
+#[tauri::command]
+pub fn restore_snapshot_backup(filename: String) -> Result<(), String> {
+    if !validate_snapshot_filename(&filename) {
+        return Err("非法快照文件名".to_string());
+    }
+    let (dir, _) = ensure_data_dirs()?;
+    let target = dir.join("backups").join(&filename);
+    if !target.exists() {
+        return Err("快照文件不存在".to_string());
+    }
+    let raw = fs::read_to_string(&target).map_err(|e| format!("读取快照失败: {e}"))?;
+    import_backup_json(raw)
 }
