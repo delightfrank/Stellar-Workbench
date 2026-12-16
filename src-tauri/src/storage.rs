@@ -85,6 +85,8 @@ pub struct WorkbenchConfig {
     pub hide_native_icons_on_start: bool,
     #[serde(default = "default_true")]
     pub fullscreen_quiet_mode: bool,
+    #[serde(default = "default_true")]
+    pub daily_auto_snapshot: bool,
     pub restore_native_icons_on_exit: bool,
     pub auto_route_enabled: bool,
     pub auto_route_rules: Vec<AutoRouteRule>,
@@ -140,6 +142,7 @@ impl Default for WorkbenchConfig {
             auto_start: false,
             hide_native_icons_on_start: true,
             fullscreen_quiet_mode: true,
+            daily_auto_snapshot: true,
             restore_native_icons_on_exit: true,
             auto_route_enabled: true,
             auto_route_rules: default_auto_route_rules(),
@@ -543,6 +546,11 @@ fn read_or_init_json<T: Serialize + for<'de> Deserialize<'de> + Default>(
             .unwrap_or("config");
         let corrupt_path = path.with_file_name(format!("{stem}.corrupt.{ts}.json"));
         let _ = fs::rename(path, corrupt_path);
+        if let Some(parent) = path.parent() {
+            let backups_dir = parent.join("backups");
+            let _ = fs::create_dir_all(&backups_dir);
+            let _ = fs::write(backups_dir.join("recovery-needed.flag"), b"1");
+        }
     }
 
     let default_val = T::default();
@@ -966,4 +974,49 @@ pub fn delete_snapshot_backup(filename: String) -> Result<(), String> {
         fs::remove_file(&target).map_err(|e| format!("删除快照失败: {e}"))?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn check_recovery_prompt() -> Result<Option<SnapshotInfo>, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let flag = dir.join("backups").join("recovery-needed.flag");
+    if !flag.exists() {
+        return Ok(None);
+    }
+    let list = list_snapshot_backups()?;
+    Ok(list.into_iter().next())
+}
+
+#[tauri::command]
+pub fn dismiss_recovery_prompt() -> Result<(), String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let flag = dir.join("backups").join("recovery-needed.flag");
+    if flag.exists() {
+        let _ = fs::remove_file(flag);
+    }
+    Ok(())
+}
+
+pub fn maybe_create_daily_snapshot() {
+    let Ok(cfg) = load_config() else {
+        return;
+    };
+    if !cfg.daily_auto_snapshot {
+        return;
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let twenty_hours_ms = 20 * 3600 * 1000;
+    let should_create = match list_snapshot_backups() {
+        Ok(list) => list
+            .first()
+            .map(|latest| now_ms.saturating_sub(latest.created_at_ms) >= twenty_hours_ms)
+            .unwrap_or(true),
+        Err(_) => true,
+    };
+    if should_create {
+        let _ = create_snapshot_backup();
+    }
 }
