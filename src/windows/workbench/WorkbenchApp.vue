@@ -1500,6 +1500,94 @@ async function dismissRecoveryModal(): Promise<void> {
   await tauriBridge.dismissRecoveryPrompt().catch(() => {});
 }
 
+const privacyShieldActive = ref(false);
+const privacyShieldPrevUnlockedIds = ref<string[]>([]);
+
+async function handleTogglePrivacyShield(): Promise<void> {
+  if (!workspacesData.value) return;
+  if (!privacyShieldActive.value) {
+    const unlockedIds: string[] = [];
+    for (const ws of workspacesData.value.workspaces) {
+      for (const w of ws.widgets) {
+        if (!w.isInbox && !w.locked) {
+          unlockedIds.push(w.id);
+          w.locked = true;
+        }
+      }
+    }
+    privacyShieldPrevUnlockedIds.value = unlockedIds;
+    privacyShieldActive.value = true;
+    await persistWorkspaces();
+    showToast('已开启一键隐私保护，所有分类盒已遮罩上锁');
+  } else {
+    const restoreSet = new Set(privacyShieldPrevUnlockedIds.value);
+    for (const ws of workspacesData.value.workspaces) {
+      for (const w of ws.widgets) {
+        if (restoreSet.has(w.id)) {
+          w.locked = false;
+        }
+      }
+    }
+    privacyShieldPrevUnlockedIds.value = [];
+    privacyShieldActive.value = false;
+    await persistWorkspaces();
+    showToast('已解除一键隐私保护');
+  }
+}
+
+const migrationBusy = ref(false);
+const migrationFileInputRef = ref<HTMLInputElement | null>(null);
+
+async function handleExportMigrationBundle(): Promise<void> {
+  if (migrationBusy.value) return;
+  migrationBusy.value = true;
+  try {
+    const outPath = await tauriBridge.exportMigrationBundle();
+    showToast(`已导出换机迁移包：${outPath}`);
+  } catch (err) {
+    showToast(`导出迁移包失败：${String(err)}`);
+  } finally {
+    migrationBusy.value = false;
+  }
+}
+
+async function onMigrationFileChange(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  migrationBusy.value = true;
+  try {
+    const raw = await file.text();
+    const report = await tauriBridge.importMigrationBundle(raw);
+    const [loadedConfig, loadedWs] = await Promise.all([
+      tauriBridge.loadConfig(),
+      tauriBridge.loadWorkspaces(),
+    ]);
+    config.value = loadedConfig;
+    workspacesData.value = loadedWs;
+    applyThemeToRoot(loadedConfig, activeWorkspace.value?.accentColor);
+    await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
+    await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
+    await refreshDesktopItems();
+    showToast(
+      `已导入 ${report.workspacesCount} 个星域（保留 ${report.keptWebEntries} 个网址，过滤 ${report.filteredLocalPaths} 条本机死链）`,
+    );
+  } catch (err) {
+    showToast(`导入迁移包失败：${String(err)}`);
+  } finally {
+    migrationBusy.value = false;
+    input.value = '';
+  }
+}
+
+function onBatchMoveSelect(e: Event): void {
+  const sel = e.target as HTMLSelectElement;
+  const targetId = sel.value;
+  sel.value = '';
+  if (!targetId || selectedPaths.value.size === 0) return;
+  void handleMoveItems(Array.from(selectedPaths.value), targetId);
+}
+
 async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
   switch (actionId) {
     case 'compact-align':
@@ -1528,6 +1616,9 @@ async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
       break;
     case 'toggle-native-icons':
       await tauriBridge.toggleNativeDesktopIcons();
+      break;
+    case 'toggle-privacy-shield':
+      await handleTogglePrivacyShield();
       break;
   }
 }
@@ -2565,6 +2656,15 @@ onUnmounted(() => {
             @click.stop="zenMode = !zenMode"
           >
             <MinimalIcon name="zen" :size="14" />
+          </button>
+          <button
+            class="icon-pill-btn"
+            :class="{ active: privacyShieldActive }"
+            type="button"
+            title="一键隐私保护（投屏 / 离席防社死）"
+            @click.stop="handleTogglePrivacyShield"
+          >
+            <MinimalIcon :name="privacyShieldActive ? 'lock' : 'unlock'" :size="14" />
           </button>
           <button
             class="icon-pill-btn"
@@ -3633,6 +3733,42 @@ onUnmounted(() => {
                   </div>
                 </div>
 
+                <div class="settings-group update-status-card" style="margin-top: 12px;">
+                  <div class="update-header-row">
+                    <div>
+                      <div class="update-version-title">跨机迁移包（智能过滤死链）</div>
+                      <div class="update-version-sub">
+                        仅迁移主题外观、分流规则、星域结构与网址快捷方式，新电脑导入时自动过滤不存在的本机路径。
+                      </div>
+                    </div>
+                  </div>
+                  <div class="update-actions-row">
+                    <button
+                      type="button"
+                      class="pill-btn primary"
+                      :disabled="migrationBusy"
+                      @click="handleExportMigrationBundle"
+                    >
+                      {{ migrationBusy ? '处理中…' : '导出换机迁移包' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="pill-btn"
+                      :disabled="migrationBusy"
+                      @click="migrationFileInputRef?.click()"
+                    >
+                      导入换机迁移包
+                    </button>
+                    <input
+                      ref="migrationFileInputRef"
+                      type="file"
+                      accept=".json"
+                      style="display: none;"
+                      @change="onMigrationFileChange"
+                    />
+                  </div>
+                </div>
+
                 <div class="settings-group update-status-card" style="margin-top: 12px; border-color: rgba(255, 123, 138, 0.28);">
                   <div class="update-header-row">
                     <div>
@@ -3723,6 +3859,36 @@ onUnmounted(() => {
         </div>
       </div>
     </Transition>
+
+    <!-- Multi-select Batch Action Bar -->
+    <div v-if="selectedPaths.size >= 2" class="batch-action-bar" @click.stop>
+      <span class="batch-count">已选 {{ selectedPaths.size }} 项</span>
+      <select class="batch-select" @change="onBatchMoveSelect">
+        <option value="">移至分类盒…</option>
+        <option
+          v-for="b in allCategoryBoxes.filter((x) => !activeWorkspace?.widgets.find((w) => w.id === x.id)?.mappedFolderPath)"
+          :key="b.id"
+          :value="b.id"
+        >
+          {{ b.label }}
+        </option>
+      </select>
+      <button
+        type="button"
+        class="mini-pill"
+        @click="handlePinDropPaths(Array.from(selectedPaths)); selectedPaths = new Set()"
+      >
+        固定到星轨
+      </button>
+      <button
+        type="button"
+        class="mini-pill danger"
+        @click="handleHideItems(Array.from(selectedPaths))"
+      >
+        批量隐藏
+      </button>
+      <button type="button" class="mini-pill" @click="selectedPaths = new Set()">取消选择</button>
+    </div>
 
     <!-- Mapped Folder Drop Modal -->
     <div v-if="mappedDropModal" class="modal-mask" @click.self="mappedDropModal = null">
@@ -3992,6 +4158,40 @@ onUnmounted(() => {
 
 .uninstall-confirm-btn.is-ready:hover {
   background: #b91c1c;
+}
+
+.batch-action-bar {
+  position: fixed;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--sw-menu-bg);
+  color: var(--sw-menu-text);
+  border: 1px solid var(--sw-border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.batch-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sw-accent);
+  padding-right: 4px;
+}
+
+.batch-select {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
+  font-size: 12px;
+  outline: none;
 }
 
 .topbar {

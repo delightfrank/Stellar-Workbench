@@ -841,6 +841,49 @@ mod cache_tests {
         assert!(!super::validate_snapshot_filename("backup-123/evil.json"));
         assert!(!super::validate_snapshot_filename("other.json"));
     }
+
+    #[test]
+    fn test_build_migration_bundle_strips_local_paths_and_keeps_web_entries() {
+        let mut cfg = super::WorkbenchConfig::default();
+        cfg.privacy_pin = Some("9999".to_string());
+        cfg.search_dirs = vec!["D:\\Secret".to_string()];
+
+        let mut ws = super::WorkspacesData::default();
+        ws.external_entries.push(crate::desktop_scanner::DesktopItem {
+            path: "https://github.com".to_string(),
+            name: "GitHub".to_string(),
+            extension: "url".to_string(),
+            source: "external_ref".to_string(),
+            is_dir: false,
+            modified_ms: 0,
+            target_path: None,
+            icon_data_url: None,
+        });
+        ws.external_entries.push(crate::desktop_scanner::DesktopItem {
+            path: "C:\\Local\\app.exe".to_string(),
+            name: "LocalApp".to_string(),
+            extension: "exe".to_string(),
+            source: "external_ref".to_string(),
+            is_dir: false,
+            modified_ms: 0,
+            target_path: None,
+            icon_data_url: None,
+        });
+        ws.workspaces[0].widgets[0].item_paths = vec![
+            "https://github.com".to_string(),
+            "C:\\Local\\app.exe".to_string(),
+        ];
+
+        let bundle = super::build_migration_bundle(&cfg, &ws);
+        assert!(bundle.config.privacy_pin.is_none());
+        assert!(bundle.config.search_dirs.is_empty());
+        assert_eq!(bundle.workspaces.external_entries.len(), 1);
+        assert_eq!(bundle.workspaces.external_entries[0].path, "https://github.com");
+        assert_eq!(
+            bundle.workspaces.workspaces[0].widgets[0].item_paths,
+            vec!["https://github.com".to_string()]
+        );
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1019,4 +1062,129 @@ pub fn maybe_create_daily_snapshot() {
     if should_create {
         let _ = create_snapshot_backup();
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationBundle {
+    pub schema_version: u32,
+    pub app_version: String,
+    pub exported_at_ms: u64,
+    pub config: WorkbenchConfig,
+    pub workspaces: WorkspacesData,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationImportReport {
+    pub workspaces_count: usize,
+    pub kept_web_entries: usize,
+    pub filtered_local_paths: usize,
+}
+
+fn is_web_url(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+pub(crate) fn build_migration_bundle(cfg: &WorkbenchConfig, ws: &WorkspacesData) -> MigrationBundle {
+    let mut next_cfg = cfg.clone();
+    next_cfg.privacy_pin = None;
+    next_cfg.search_dirs = Vec::new();
+    next_cfg.orb_x = None;
+    next_cfg.orb_y = None;
+    next_cfg.preferred_monitor_index = None;
+
+    let mut next_ws = ws.clone();
+    next_ws.external_entries.retain(|e| is_web_url(&e.path));
+    next_ws.seen_paths.clear();
+    next_ws.hidden_paths.clear();
+    next_ws.launch_counts.clear();
+    next_ws.custom_icons.clear();
+    next_ws.item_aliases.clear();
+    for page in &mut next_ws.workspaces {
+        page.topology_layouts.clear();
+        for w in &mut page.widgets {
+            w.mapped_folder_path = None;
+            w.item_paths.retain(|p| is_web_url(p));
+        }
+    }
+
+    let exported_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+
+    MigrationBundle {
+        schema_version: 1,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        exported_at_ms,
+        config: next_cfg,
+        workspaces: next_ws,
+    }
+}
+
+#[tauri::command]
+pub fn export_migration_bundle() -> Result<String, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let cfg = load_config()?;
+    let ws = load_workspaces()?;
+    let bundle = build_migration_bundle(&cfg, &ws);
+    let out_path = dir.join("backups").join(format!(
+        "migration-v{}-{}.json",
+        bundle.app_version, bundle.exported_at_ms
+    ));
+    let json = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+    fs::write(&out_path, json).map_err(|e| format!("写入迁移包失败: {e}"))?;
+    let out_str = out_path.to_string_lossy().to_string();
+    let _ = crate::launcher::reveal_in_explorer(out_str.clone());
+    Ok(out_str)
+}
+
+#[tauri::command]
+pub fn import_migration_bundle(raw_json: String) -> Result<MigrationImportReport, String> {
+    let mut bundle: MigrationBundle =
+        serde_json::from_str(raw_json.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("无效的迁移包 JSON: {e}"))?;
+
+    let _ = export_backup_json();
+
+    let current_cfg = load_config().unwrap_or_default();
+    bundle.config.search_dirs = current_cfg.search_dirs;
+
+    let mut filtered_local_paths = 0usize;
+    let mut kept_web_entries = 0usize;
+    bundle.workspaces.external_entries.retain(|e| {
+        if is_web_url(&e.path) || Path::new(&e.path).exists() {
+            if is_web_url(&e.path) {
+                kept_web_entries += 1;
+            }
+            true
+        } else {
+            filtered_local_paths += 1;
+            false
+        }
+    });
+    for page in &mut bundle.workspaces.workspaces {
+        for w in &mut page.widgets {
+            w.item_paths.retain(|p| {
+                if is_web_url(p) || Path::new(p).exists() {
+                    true
+                } else {
+                    filtered_local_paths += 1;
+                    false
+                }
+            });
+        }
+    }
+
+    let (dir, _) = ensure_data_dirs()?;
+    atomic_write_json(&dir.join("config.json"), &bundle.config)?;
+    atomic_write_json(&dir.join("workspaces.json"), &bundle.workspaces)?;
+
+    Ok(MigrationImportReport {
+        workspaces_count: bundle.workspaces.workspaces.len(),
+        kept_web_entries,
+        filtered_local_paths,
+    })
 }

@@ -203,6 +203,8 @@ pub fn run() {
             storage::delete_snapshot_backup,
             storage::check_recovery_prompt,
             storage::dismiss_recovery_prompt,
+            storage::export_migration_bundle,
+            storage::import_migration_bundle,
             tray::show_orb_context_menu,
             window_control::list_external_windows,
             window_control::control_external_window,
