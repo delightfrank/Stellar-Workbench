@@ -827,4 +827,38 @@ export const tauriBridge = {
     }
     return () => {};
   },
+
+  async isProcessElevated(): Promise<boolean> {
+    if (isTauriRuntime()) {
+      return invokeTauri<boolean>('is_process_elevated');
+    }
+    return false;
+  },
+
+  async relaunchNonElevated(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('relaunch_non_elevated');
+    }
+  },
+
+  async healWindowBounds(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('heal_window_bounds');
+    }
+  },
+
+  async onDisplayTopologyChanged(cb: () => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen<void>('stellar://display-topology-changed', () => cb());
+    }
+    return () => {};
+  },
+
+  async exportDiagnosticBundle(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invokeTauri<string>('export_diagnostic_bundle');
+    }
+    throw new Error('仅支持桌面端导出诊断包');
+  },
 };

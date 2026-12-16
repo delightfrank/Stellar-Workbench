@@ -209,6 +209,7 @@ export function computeThemeCssVars(
   const dockShadow = buildShadowCss(config.dockShadow);
 
   return {
+    '--sw-surface-rgb': preset.surfaceRgb,
     '--sw-surface': `rgba(${preset.surfaceRgb}, ${opacity.toFixed(2)})`,
     '--sw-surface-elevated': `rgba(${preset.elevatedRgb}, ${elevatedOpacity.toFixed(2)})`,
     '--sw-surface-hover': `rgba(${preset.hoverRgb}, 0.44)`,

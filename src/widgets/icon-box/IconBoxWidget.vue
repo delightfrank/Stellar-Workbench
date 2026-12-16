@@ -6,7 +6,7 @@ import {
   wasRecentlyDragged,
 } from '@/core/canvas/usePointerItemDrag';
 import { BOX_ACCENT_COLORS } from '@/core/theme/themes';
-import MinimalIcon from '@/core/ui/MinimalIcon.vue';
+import MinimalIcon, { type MinimalIconName } from '@/core/ui/MinimalIcon.vue';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
@@ -49,6 +49,10 @@ const emit = defineEmits<{
   smartOrganize: [];
   aiCategorizeInbox: [];
   setBoxColor: [widgetId: string, color: string];
+  setBoxAppearance: [
+    widgetId: string,
+    patch: { accentColor?: string; boxIcon?: string; customOpacity?: number | null },
+  ];
   editAlias: [item: DesktopItem];
   changeIcon: [path: string];
   resetIcon: [path: string];
@@ -61,6 +65,33 @@ const emit = defineEmits<{
   startMove: [widgetId: string, event: MouseEvent];
   startResize: [widgetId: string, event: MouseEvent];
 }>();
+
+const BOX_ICON_OPTIONS: Array<{ id: string; label: string; icon?: MinimalIconName }> = [
+  { id: 'dot', label: '默认圆点' },
+  { id: 'box', label: '收纳盒', icon: 'box' },
+  { id: 'sparkle', label: '星芒', icon: 'sparkle' },
+  { id: 'globe', label: '网络', icon: 'globe' },
+  { id: 'layout', label: '矩阵', icon: 'layout' },
+  { id: 'sliders', label: '工具', icon: 'sliders' },
+  { id: 'folder-search', label: '目录', icon: 'folder-search' },
+  { id: 'workflow', label: '闪电', icon: 'workflow' },
+  { id: 'zen', label: '月牙', icon: 'zen' },
+];
+
+const boxCustomStyle = computed(() => {
+  const op = props.widget.customOpacity;
+  if (op == null) return undefined;
+  const clamped = Math.max(25, Math.min(95, op)) / 100;
+  return {
+    '--sw-surface': `rgba(var(--sw-surface-rgb), ${clamped.toFixed(2)})`,
+  };
+});
+
+function onBoxOpacityInput(e: Event): void {
+  const val = Number((e.target as HTMLInputElement).value);
+  if (!Number.isFinite(val)) return;
+  emit('setBoxAppearance', props.widget.id, { customOpacity: val });
+}
 
 const isHovered = ref(false);
 const editingTitle = ref(false);
@@ -381,6 +412,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       'is-curtain-hovered': widget.autoRollup && isHovered,
     }"
     :data-drop-box="widget.id"
+    :style="boxCustomStyle"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
     @click="onBoxClick"
@@ -392,23 +424,81 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       @contextmenu.prevent.stop="!widget.isInbox && (wsMoveMenuOpen = !wsMoveMenuOpen)"
     >
       <div class="box-title-group">
-        <span
-          class="box-dot"
-          :class="{ inbox: widget.isInbox }"
-          :style="widget.accentColor ? { background: widget.accentColor } : undefined"
-          title="点击切换星标色"
+        <button
+          type="button"
+          class="box-badge-trigger"
+          :title="'点击自定义星标色、盒图标与独立不透明度'"
           @click.stop="colorPickerOpen = !colorPickerOpen"
-        />
-        <div v-if="colorPickerOpen" class="color-popover" @click.stop>
-          <button
-            v-for="c in BOX_ACCENT_COLORS"
-            :key="c.id"
-            type="button"
-            class="color-swatch"
-            :style="{ background: c.color }"
-            :title="c.label"
-            @click="emit('setBoxColor', widget.id, c.color); colorPickerOpen = false"
+        >
+          <MinimalIcon
+            v-if="widget.boxIcon && widget.boxIcon !== 'dot'"
+            :name="(widget.boxIcon as MinimalIconName)"
+            :size="14"
+            :style="{ color: widget.accentColor || 'var(--sw-accent)' }"
           />
+          <span
+            v-else
+            class="box-dot"
+            :class="{ inbox: widget.isInbox }"
+            :style="widget.accentColor ? { background: widget.accentColor } : undefined"
+          />
+        </button>
+        <div v-if="colorPickerOpen" class="appearance-popover" @click.stop @mousedown.stop>
+          <div class="ap-section">
+            <span class="ap-label">星标色</span>
+            <div class="ap-row">
+              <button
+                v-for="c in BOX_ACCENT_COLORS"
+                :key="c.id"
+                type="button"
+                class="color-swatch"
+                :style="{ background: c.color }"
+                :title="c.label"
+                @click="emit('setBoxColor', widget.id, c.color); emit('setBoxAppearance', widget.id, { accentColor: c.color })"
+              />
+            </div>
+          </div>
+          <div class="ap-section">
+            <span class="ap-label">盒图标</span>
+            <div class="ap-row">
+              <button
+                v-for="opt in BOX_ICON_OPTIONS"
+                :key="opt.id"
+                type="button"
+                class="ap-icon-btn"
+                :class="{ active: (widget.boxIcon || 'dot') === opt.id }"
+                :title="opt.label"
+                @click="emit('setBoxAppearance', widget.id, { boxIcon: opt.id })"
+              >
+                <MinimalIcon v-if="opt.icon" :name="opt.icon" :size="13" />
+                <span v-else class="ap-dot-mini" />
+              </button>
+            </div>
+          </div>
+          <div class="ap-section">
+            <div class="ap-head">
+              <span class="ap-label">独立压暗 / 不透明度</span>
+              <span class="ap-val">{{ widget.customOpacity != null ? `${widget.customOpacity}%` : '跟随全局' }}</span>
+            </div>
+            <div class="ap-slider-row">
+              <input
+                type="range"
+                min="25"
+                max="95"
+                step="5"
+                :value="widget.customOpacity ?? 55"
+                @input="onBoxOpacityInput"
+              />
+              <button
+                v-if="widget.customOpacity != null"
+                type="button"
+                class="ap-reset-btn"
+                @click="emit('setBoxAppearance', widget.id, { customOpacity: null })"
+              >
+                重置
+              </button>
+            </div>
+          </div>
         </div>
         <input
           v-if="editingTitle"
@@ -901,14 +991,117 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   cursor: pointer;
 }
 
-.color-popover {
+.box-badge-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.box-badge-trigger:hover {
+  background: var(--sw-surface-hover);
+}
+
+.appearance-popover {
+  position: absolute;
+  top: 34px;
+  left: 10px;
+  z-index: 60;
+  width: 224px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sw-menu-bg);
+  color: var(--sw-menu-text);
+  border: 1px solid var(--sw-border-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ap-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ap-head {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 6px;
-  border-radius: 999px;
-  background: var(--sw-surface-elevated);
-  border: 1px solid var(--sw-border-strong);
+  justify-content: space-between;
+}
+
+.ap-label {
+  font-size: 11px;
+  color: var(--sw-text-muted);
+}
+
+.ap-val {
+  font-size: 11px;
+  color: var(--sw-accent);
+  font-weight: 600;
+}
+
+.ap-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.ap-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-panel-inset);
+  color: var(--sw-menu-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ap-icon-btn.active {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+}
+
+.ap-dot-mini {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sw-accent);
+}
+
+.ap-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-slider-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--sw-accent);
+}
+
+.ap-reset-btn {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-panel-inset);
+  color: var(--sw-menu-text);
+  cursor: pointer;
 }
 
 .color-swatch {

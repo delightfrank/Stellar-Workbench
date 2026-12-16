@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { initWorkbenchVisibilityListener } from '@/core/ui/useWindowVisibility';
+import {
+  applyPageTopologySnapshot,
+  buildTopologyKey,
+  capturePageTopologySnapshot,
+} from '@/core/workspace/topologyLayout';
 import GridCanvas from '@/core/canvas/GridCanvas.vue';
 import { findNextOpenSlot, moveWidgetToCell, resizeWidgetSpan } from '@/core/canvas/layoutMath';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
@@ -605,6 +610,10 @@ async function confirmRecycleBin(): Promise<void> {
       workspacesData.value = moveItemsToBox(workspacesData.value, [item.path], 'box-inbox');
     }
     await refreshDesktopItems();
+    isElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
+    await syncTopologySnapshot(true);
+    window.addEventListener('resize', scheduleTopologyHeal);
+    unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
     showToast(`已将「${item.alias || item.name}」移入 Windows 回收站`);
   } catch (err) {
     showToast(`移入回收站失败：${err instanceof Error ? err.message : String(err)}`);
@@ -718,6 +727,89 @@ async function handleSetBoxColor(widgetId: string, color: string): Promise<void>
   if (!widget) return;
   widget.accentColor = color;
   await persistWorkspaces();
+}
+
+async function handleSetBoxAppearance(
+  widgetId: string,
+  patch: { accentColor?: string; boxIcon?: string; customOpacity?: number | null },
+): Promise<void> {
+  const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
+  if (!widget) return;
+  if (patch.accentColor !== undefined) widget.accentColor = patch.accentColor;
+  if (patch.boxIcon !== undefined) widget.boxIcon = patch.boxIcon;
+  if (patch.customOpacity !== undefined) {
+    widget.customOpacity = patch.customOpacity === null ? undefined : patch.customOpacity;
+  }
+  await persistWorkspaces();
+}
+
+const elevatedBannerDismissed = ref(false);
+const currentTopologyKey = ref('');
+const exportingDiagnostic = ref(false);
+let topologyTimer: ReturnType<typeof setTimeout> | null = null;
+let unlistenTopology: (() => void) | null = null;
+
+async function handleRelaunchNonElevated(): Promise<void> {
+  try {
+    await tauriBridge.relaunchNonElevated();
+  } catch (err) {
+    showToast(`降权重启失败：${String(err)}`);
+  }
+}
+
+async function handleExportDiagnosticBundle(): Promise<void> {
+  if (exportingDiagnostic.value) return;
+  exportingDiagnostic.value = true;
+  try {
+    const outPath = await tauriBridge.exportDiagnosticBundle();
+    showToast(`已导出脱敏诊断包：${outPath}`);
+  } catch (err) {
+    showToast(`导出诊断包失败：${String(err)}`);
+  } finally {
+    exportingDiagnostic.value = false;
+  }
+}
+
+async function syncTopologySnapshot(initial = false): Promise<void> {
+  if (!workspacesData.value) return;
+  const list = await tauriBridge.listMonitors().catch(() => []);
+  const nextKey = buildTopologyKey(list);
+  if (!currentTopologyKey.value) {
+    currentTopologyKey.value = nextKey;
+    for (const ws of workspacesData.value.workspaces) {
+      if (!ws.topologyLayouts?.[nextKey]) {
+        capturePageTopologySnapshot(ws, nextKey);
+      }
+    }
+    if (!initial) await persistWorkspaces();
+    return;
+  }
+  if (nextKey === currentTopologyKey.value) return;
+
+  const prevKey = currentTopologyKey.value;
+  for (const ws of workspacesData.value.workspaces) {
+    capturePageTopologySnapshot(ws, prevKey);
+  }
+  currentTopologyKey.value = nextKey;
+  await tauriBridge.healWindowBounds().catch(() => {});
+
+  let restoredAny = false;
+  for (const ws of workspacesData.value.workspaces) {
+    if (applyPageTopologySnapshot(ws, nextKey)) {
+      restoredAny = true;
+    } else {
+      capturePageTopologySnapshot(ws, nextKey);
+    }
+  }
+  await persistWorkspaces();
+  showToast(restoredAny ? `已切换至屏幕拓扑布局（${nextKey}）` : `已记忆新屏幕拓扑（${nextKey}）`);
+}
+
+function scheduleTopologyHeal(): void {
+  if (topologyTimer) clearTimeout(topologyTimer);
+  topologyTimer = setTimeout(() => {
+    void syncTopologySnapshot(false);
+  }, 450);
 }
 
 async function handleAddWidget(payload: {
@@ -1660,6 +1752,10 @@ async function handleImportBackup(e: Event): Promise<void> {
     await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
     await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
     await refreshDesktopItems();
+    isElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
+    await syncTopologySnapshot(true);
+    window.addEventListener('resize', scheduleTopologyHeal);
+    unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
     showToast('已成功恢复配置与星域布局');
   } catch (err) {
     showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
@@ -1969,6 +2065,10 @@ onMounted(async () => {
     dataPaths.value = paths;
     indexStats.value = stats;
     await refreshDesktopItems();
+    isElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
+    await syncTopologySnapshot(true);
+    window.addEventListener('resize', scheduleTopologyHeal);
+    unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
     unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
       void refreshDesktopItems();
     });
@@ -2044,6 +2144,8 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   if (unlistenDesktopChanged) unlistenDesktopChanged();
+  if (unlistenTopology) unlistenTopology();
+  window.removeEventListener('resize', scheduleTopologyHeal);
   if (unlistenElevationChanged) unlistenElevationChanged();
   if (unlistenOpenAi) unlistenOpenAi();
   if (unlistenUpdateProgress) unlistenUpdateProgress();
@@ -2179,6 +2281,17 @@ onUnmounted(() => {
           </button>
         </div>
       </header>
+      <div v-if="isElevated && !elevatedBannerDismissed" class="elevation-banner" @click.stop>
+        <span>当前以管理员权限运行，Windows UIPI 会拦截来自资源管理器/微信/浏览器的文件拖放。</span>
+        <div class="elevation-actions">
+          <button type="button" class="mini-pill" @click="handleRelaunchNonElevated">
+            一键以普通权限重启
+          </button>
+          <button type="button" class="mini-pill ghost" @click="elevatedBannerDismissed = true">
+            暂不提示
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Workspace Tab Right-Click Menu -->
@@ -2312,6 +2425,7 @@ onUnmounted(() => {
       @smart-organize="handleSmartOrganize"
       @ai-categorize-inbox="handleAiCategorizeInbox"
       @set-box-color="handleSetBoxColor"
+      @set-box-appearance="handleSetBoxAppearance"
       @edit-alias="openAliasModal"
       @change-icon="handleChangeItemIcon"
       @reset-icon="handleResetItemIcon"
@@ -2511,6 +2625,17 @@ onUnmounted(() => {
                 </button>
               </div>
             </header>
+      <div v-if="isElevated && !elevatedBannerDismissed" class="elevation-banner" @click.stop>
+        <span>当前以管理员权限运行，Windows UIPI 会拦截来自资源管理器/微信/浏览器的文件拖放。</span>
+        <div class="elevation-actions">
+          <button type="button" class="mini-pill" @click="handleRelaunchNonElevated">
+            一键以普通权限重启
+          </button>
+          <button type="button" class="mini-pill ghost" @click="elevatedBannerDismissed = true">
+            暂不提示
+          </button>
+        </div>
+      </div>
 
             <div class="settings-main-body">
               <template v-if="settingsTab === 'general'">
@@ -3112,6 +3237,36 @@ onUnmounted(() => {
                 </div>
 
                 <div class="settings-group">
+                  <div class="about-section-title">运行状态与诊断</div>
+                  <div class="about-diag-row">
+                    <span class="about-text">
+                      当前权限：{{ isElevated ? '管理员权限（Windows UIPI 可能拦截外部拖放）' : '普通用户权限（拖放正常）' }}
+                    </span>
+                    <div class="about-diag-actions">
+                      <button
+                        v-if="isElevated"
+                        type="button"
+                        class="mini-pill"
+                        @click="handleRelaunchNonElevated"
+                      >
+                        一键以普通权限重启
+                      </button>
+                      <button
+                        type="button"
+                        class="mini-pill"
+                        :disabled="exportingDiagnostic"
+                        @click="handleExportDiagnosticBundle"
+                      >
+                        {{ exportingDiagnostic ? '导出中...' : '导出脱敏诊断包' }}
+                      </button>
+                    </div>
+                  </div>
+                  <p class="about-text" style="margin-top: 6px; opacity: 0.78;">
+                    诊断包仅包含版本、屏幕拓扑、内存与结构统计，绝不包含个人路径、别名、便签、剪贴板或 API 密钥。
+                  </p>
+                </div>
+
+                <div class="settings-group">
                   <div class="about-section-title">免责声明</div>
                   <ul class="about-disclaimer-list">
                     <li>本软件为开源免费项目，按「现状」提供，不对其在特定环境下的适用性作任何明示或暗示担保。</li>
@@ -3257,6 +3412,41 @@ onUnmounted(() => {
   border: 1px solid var(--sw-border);
   box-shadow: var(--sw-specular);
   cursor: pointer;
+}
+
+.elevation-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  margin: 0 18px 6px;
+  border-radius: 10px;
+  background: var(--sw-menu-bg);
+  color: var(--sw-menu-text);
+  border: 1px solid var(--sw-border-strong);
+  font-size: 12px;
+}
+
+.elevation-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.about-diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.about-diag-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .topbar {
