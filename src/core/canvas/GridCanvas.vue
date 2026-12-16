@@ -15,6 +15,7 @@ import WindowManagerWidget from '@/widgets/window-ctrl/WindowManagerWidget.vue';
 import DropShelfWidget from '@/widgets/drop-shelf/DropShelfWidget.vue';
 import ScriptDeckWidget from '@/widgets/script-deck/ScriptDeckWidget.vue';
 import PortProcessWidget from '@/widgets/port-process/PortProcessWidget.vue';
+import MediaControlWidget from '@/widgets/media-control/MediaControlWidget.vue';
 import ExternalPluginWidget from '@/widgets/external-plugin/ExternalPluginWidget.vue';
 import { clampWidgetBounds } from './layoutMath';
 
@@ -47,6 +48,8 @@ const emit = defineEmits<{
   deleteBox: [widgetId: string];
   moveBoxToWorkspace: [widgetId: string, targetWorkspaceId: string];
   moveBoxToNewWorkspace: [widgetId: string];
+  mergeIntoBox: [widgetId: string, targetWidgetId: string];
+  ungroupBox: [widgetId: string];
   smartOrganize: [];
   setBoxColor: [widgetId: string, color: string];
   editAlias: [item: DesktopItem];
@@ -80,6 +83,31 @@ const dragState = ref<{
   previewW: number;
   previewH: number;
 } | null>(null);
+
+const sameWorkspaceBoxes = computed<BoxTargetOption[]>(() =>
+  props.widgets
+    .filter((w) => w.pluginId === 'com.stellar.icon-box' && !w.isInbox)
+    .map((w) => ({ id: w.id, label: w.title })),
+);
+
+const activeTabByGroup = ref<Record<string, string>>({});
+
+function isGroupHiddenMember(widget: GridWidgetPlacement): boolean {
+  if (!widget.tabGroupId) return false;
+  const members = visibleWidgets.value.filter((w) => w.tabGroupId === widget.tabGroupId);
+  if (members.length <= 1) return false;
+  const activeId = activeTabByGroup.value[widget.tabGroupId] ?? members[0].id;
+  return widget.id !== activeId;
+}
+
+function getGroupMembers(widget: GridWidgetPlacement): GridWidgetPlacement[] {
+  if (!widget.tabGroupId) return [];
+  return visibleWidgets.value.filter((w) => w.tabGroupId === widget.tabGroupId);
+}
+
+function switchGroupTab(groupId: string, widgetId: string): void {
+  activeTabByGroup.value = { ...activeTabByGroup.value, [groupId]: widgetId };
+}
 
 const visibleWidgets = computed(() =>
   props.widgets.filter((w) => {
@@ -206,12 +234,27 @@ onUnmounted(() => {
 <template>
   <div ref="canvasRef" class="grid-canvas" @dblclick.self="emit('dblclickEmpty')">
     <div v-if="ghostStyle" class="grid-ghost" :style="ghostStyle" />
-    <div
+    <template
       v-for="widget in visibleWidgets"
       :key="widget.id"
-      class="grid-cell"
-      :style="cellStyle(widget)"
     >
+      <div
+        v-if="!isGroupHiddenMember(widget)"
+        class="grid-cell"
+        :style="cellStyle(widget)"
+      >
+        <div v-if="widget.tabGroupId && getGroupMembers(widget).length > 1" class="tab-group-bar">
+          <button
+            v-for="member in getGroupMembers(widget)"
+            :key="member.id"
+            type="button"
+            class="tab-group-pill"
+            :class="{ active: member.id === widget.id }"
+            @click.stop="switchGroupTab(widget.tabGroupId!, member.id)"
+          >
+            {{ member.title }}
+          </button>
+        </div>
       <WidgetErrorBoundary :widget-title="widget.title">
         <IconBoxWidget
           v-if="widget.pluginId === 'com.stellar.icon-box'"
@@ -221,6 +264,7 @@ onUnmounted(() => {
           :selected-paths="selectedPaths"
           :pinned-paths="pinnedPaths"
           :all-boxes="allBoxes"
+          :same-workspace-boxes="sameWorkspaceBoxes"
           :other-workspaces="otherWorkspaces"
           :external-hover-box-id="externalHoverBoxId"
           @launch="(p: string, admin: boolean) => emit('launch', p, admin)"
@@ -239,6 +283,8 @@ onUnmounted(() => {
           @delete-box="(id) => emit('deleteBox', id)"
           @move-box-to-workspace="(id, wsId) => emit('moveBoxToWorkspace', id, wsId)"
           @move-box-to-new-workspace="(id) => emit('moveBoxToNewWorkspace', id)"
+          @merge-into-box="(id, targetId) => emit('mergeIntoBox', id, targetId)"
+          @ungroup-box="(id) => emit('ungroupBox', id)"
           @smart-organize="emit('smartOrganize')"
           @set-box-color="(id, color) => emit('setBoxColor', id, color)"
           @edit-alias="(item) => emit('editAlias', item)"
@@ -346,6 +392,14 @@ onUnmounted(() => {
           @start-move="(id, ev) => beginDrag('move', id, ev)"
           @start-resize="(id, ev) => beginDrag('resize', id, ev)"
         />
+        <MediaControlWidget
+          v-else-if="widget.pluginId === 'com.stellar.media-control'"
+          :widget="widget"
+          @toggle-collapse="(id) => emit('toggleCollapse', id)"
+          @delete-widget="(id) => emit('deleteBox', id)"
+          @start-move="(id, ev) => beginDrag('move', id, ev)"
+          @start-resize="(id, ev) => beginDrag('resize', id, ev)"
+        />
         <ExternalPluginWidget
           v-else
           :widget="widget"
@@ -355,7 +409,8 @@ onUnmounted(() => {
           @start-resize="(id, ev) => beginDrag('resize', id, ev)"
         />
       </WidgetErrorBoundary>
-    </div>
+      </div>
+    </template>
   </div>
 </template>
 

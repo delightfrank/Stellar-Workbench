@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   beginItemPointerDrag,
   pointerDragState,
@@ -7,6 +7,7 @@ import {
 } from '@/core/canvas/usePointerItemDrag';
 import { BOX_ACCENT_COLORS } from '@/core/theme/themes';
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
+import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
 export interface BoxTargetOption {
@@ -21,6 +22,7 @@ const props = defineProps<{
   selectedPaths?: Set<string>;
   pinnedPaths?: string[];
   allBoxes?: BoxTargetOption[];
+  sameWorkspaceBoxes?: BoxTargetOption[];
   otherWorkspaces?: Array<{ id: string; name: string }>;
   externalHoverBoxId?: string | null;
 }>();
@@ -42,6 +44,8 @@ const emit = defineEmits<{
   deleteBox: [widgetId: string];
   moveBoxToWorkspace: [widgetId: string, targetWorkspaceId: string];
   moveBoxToNewWorkspace: [widgetId: string];
+  mergeIntoBox: [widgetId: string, targetWidgetId: string];
+  ungroupBox: [widgetId: string];
   smartOrganize: [];
   aiCategorizeInbox: [];
   setBoxColor: [widgetId: string, color: string];
@@ -67,6 +71,112 @@ const wsMoveMenuOpen = ref(false);
 const moveSubmenuOpen = ref(false);
 const moveSubmenuPinned = ref(false);
 let submenuCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Real-folder mapped box state (strictly read-only)
+const mappedItems = ref<DesktopItem[]>([]);
+const mappedIcons = ref<Record<string, string>>({});
+const loadingMapped = ref(false);
+
+async function refreshMappedFolder(): Promise<void> {
+  const dir = props.widget.mappedFolderPath;
+  if (!dir) return;
+  loadingMapped.value = true;
+  try {
+    const entries = await tauriBridge.listDirectoryEntries(dir);
+    mappedItems.value = entries;
+    const iconReq = entries.slice(0, 36).map((e) => ({ path: e.path, modifiedMs: e.modifiedMs }));
+    if (iconReq.length > 0) {
+      const icons = await tauriBridge.getItemIcons(iconReq);
+      mappedIcons.value = { ...mappedIcons.value, ...icons };
+    }
+  } catch {
+    mappedItems.value = [];
+  } finally {
+    loadingMapped.value = false;
+  }
+}
+
+const displayItems = computed<DesktopItem[]>(() => {
+  if (props.widget.mappedFolderPath) {
+    return mappedItems.value.map((i) => ({
+      ...i,
+      iconDataUrl: mappedIcons.value[i.path] || i.iconDataUrl,
+    }));
+  }
+  return props.items;
+});
+
+watch(
+  () => props.widget.mappedFolderPath,
+  (dir) => {
+    if (dir) void refreshMappedFolder();
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  if (props.widget.mappedFolderPath) {
+    void refreshMappedFolder();
+  }
+});
+
+// Folder Stack Popover state (strictly read-only preview)
+const stackPopover = ref<{
+  path: string;
+  name: string;
+  history: Array<{ path: string; name: string }>;
+  entries: DesktopItem[];
+  icons: Record<string, string>;
+  x: number;
+  y: number;
+  loading: boolean;
+} | null>(null);
+
+async function openFolderStack(e: MouseEvent, folderPath: string, folderName: string, pushHistory = false): Promise<void> {
+  e.stopPropagation();
+  const prevHistory = pushHistory && stackPopover.value
+    ? [...stackPopover.value.history, { path: stackPopover.value.path, name: stackPopover.value.name }]
+    : [];
+  const x = stackPopover.value ? stackPopover.value.x : Math.min(e.clientX, Math.max(12, window.innerWidth - 336));
+  const y = stackPopover.value ? stackPopover.value.y : Math.min(e.clientY + 8, Math.max(12, window.innerHeight - 310));
+  stackPopover.value = {
+    path: folderPath,
+    name: folderName,
+    history: prevHistory,
+    entries: [],
+    icons: {},
+    x,
+    y,
+    loading: true,
+  };
+  try {
+    const entries = await tauriBridge.listDirectoryEntries(folderPath);
+    if (!stackPopover.value || stackPopover.value.path !== folderPath) return;
+    stackPopover.value.entries = entries;
+    stackPopover.value.loading = false;
+    const iconReq = entries.slice(0, 24).map((it) => ({ path: it.path, modifiedMs: it.modifiedMs }));
+    if (iconReq.length > 0) {
+      const icons = await tauriBridge.getItemIcons(iconReq);
+      if (stackPopover.value && stackPopover.value.path === folderPath) {
+        stackPopover.value.icons = icons;
+      }
+    }
+  } catch {
+    if (stackPopover.value && stackPopover.value.path === folderPath) {
+      stackPopover.value.loading = false;
+    }
+  }
+}
+
+async function navigateStackBack(): Promise<void> {
+  if (!stackPopover.value || stackPopover.value.history.length === 0) return;
+  const hist = [...stackPopover.value.history];
+  const prev = hist.pop()!;
+  stackPopover.value.history = hist;
+  const fakeEvent = { stopPropagation: () => {}, clientX: stackPopover.value.x, clientY: stackPopover.value.y } as MouseEvent;
+  await openFolderStack(fakeEvent, prev.path, prev.name, false);
+  if (stackPopover.value) stackPopover.value.history = hist;
+}
 
 function openMoveSubmenu(): void {
   if (submenuCloseTimer) {
@@ -286,9 +396,19 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
         >
           {{ widget.title }}
         </h3>
-        <span class="box-count">{{ items.length }}</span>
+        <span class="box-count">{{ displayItems.length }}</span>
+        <span v-if="widget.mappedFolderPath" class="mapped-badge" :title="widget.mappedFolderPath">映射</span>
       </div>
       <div class="box-actions">
+        <button
+          v-if="widget.mappedFolderPath"
+          class="icon-btn"
+          type="button"
+          title="刷新映射目录"
+          @click.stop="refreshMappedFolder"
+        >
+          ↻
+        </button>
         <button
           v-if="widget.isInbox && items.length > 0"
           class="mini-action-btn"
@@ -330,6 +450,24 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             @click="emit('moveBoxToNewWorkspace', widget.id); wsMoveMenuOpen = false"
           >
             ＋ 新建星域并移入
+          </button>
+          <template v-if="(sameWorkspaceBoxes ?? []).filter((b) => b.id !== widget.id).length > 0">
+            <div class="menu-divider" />
+            <button
+              v-for="b in (sameWorkspaceBoxes ?? []).filter((x) => x.id !== widget.id)"
+              :key="`merge-${b.id}`"
+              type="button"
+              @click="emit('mergeIntoBox', widget.id, b.id); wsMoveMenuOpen = false"
+            >
+              合并进「{{ b.label }}」标签组
+            </button>
+          </template>
+          <button
+            v-if="widget.tabGroupId"
+            type="button"
+            @click="emit('ungroupBox', widget.id); wsMoveMenuOpen = false"
+          >
+            从标签组拆分出来
           </button>
         </div>
         <button
@@ -395,15 +533,15 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
     <div v-if="bodyVisible && widget.locked" class="privacy-mask" @click.stop="emit('toggleLock', widget.id)">
       <span class="privacy-icon">🔒</span>
-      <span class="privacy-text">已开启隐私保护 · 点击解锁 ({{ items.length }} 项)</span>
+      <span class="privacy-text">已开启隐私保护 · 点击解锁 ({{ displayItems.length }} 项)</span>
     </div>
 
     <div v-else-if="bodyVisible" class="box-body" :class="viewMode">
-      <div v-if="items.length === 0" class="empty-hint">
-        {{ widget.isInbox ? '拖入此处移回星尘收件箱' : '拖拽图标到此处进行收纳' }}
+      <div v-if="displayItems.length === 0" class="empty-hint">
+        {{ widget.mappedFolderPath ? (loadingMapped ? '正在读取目录…' : '该文件夹为空') : widget.isInbox ? '拖入此处移回星尘收件箱' : '拖拽图标到此处进行收纳' }}
       </div>
       <button
-        v-for="item in items"
+        v-for="item in displayItems"
         :key="item.path"
         class="desktop-item"
         :class="{
@@ -424,6 +562,14 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
         @contextmenu="openContextMenu($event, item)"
       >
         <span v-if="isNewItem(item.path)" class="new-badge" title="新发现图标">NEW</span>
+        <span
+          v-if="item.isDir"
+          class="stack-peek-btn"
+          title="气泡预览文件夹内容"
+          @click.stop="openFolderStack($event, item.path, item.alias || item.name)"
+        >
+          ▾
+        </span>
         <img
           v-if="item.iconDataUrl"
           class="native-icon"
@@ -454,6 +600,13 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           @click="emit('launch', contextItem.item.path, true); closeContextMenu()"
         >
           以管理员身份运行
+        </button>
+        <button
+          v-if="contextItem.item.isDir"
+          type="button"
+          @click="openFolderStack($event, contextItem.item.path, contextItem.item.alias || contextItem.item.name); closeContextMenu()"
+        >
+          气泡预览文件夹
         </button>
         <button
           v-if="!isHttpUrl(contextItem.item.path)"
@@ -546,6 +699,65 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       </div>
     </Teleport>
 
+    <Teleport to="body">
+      <div
+        v-if="stackPopover"
+        class="folder-stack-mask"
+        @click.self="stackPopover = null"
+      >
+        <div
+          class="folder-stack-popover"
+          :style="{ left: `${stackPopover.x}px`, top: `${stackPopover.y}px` }"
+          @click.stop
+        >
+          <header class="stack-pop-head">
+            <div class="stack-pop-title">
+              <button
+                v-if="stackPopover.history.length > 0"
+                type="button"
+                class="stack-back-btn"
+                @click="navigateStackBack"
+              >
+                ←
+              </button>
+              <span>📁 {{ stackPopover.name }}</span>
+            </div>
+            <div class="stack-pop-actions">
+              <button
+                type="button"
+                class="stack-open-btn"
+                @click="emit('launch', stackPopover.path, false); stackPopover = null"
+              >
+                打开目录
+              </button>
+              <button type="button" class="stack-close-btn" @click="stackPopover = null">✕</button>
+            </div>
+          </header>
+          <div v-if="stackPopover.loading" class="stack-pop-empty">正在读取…</div>
+          <div v-else-if="stackPopover.entries.length === 0" class="stack-pop-empty">空文件夹</div>
+          <div v-else class="stack-pop-grid">
+            <button
+              v-for="sub in stackPopover.entries"
+              :key="sub.path"
+              type="button"
+              class="stack-pop-item"
+              :title="sub.name"
+              @click="sub.isDir ? openFolderStack($event, sub.path, sub.name, true) : (emit('launch', sub.path, false), (stackPopover = null))"
+            >
+              <img
+                v-if="stackPopover.icons[sub.path]"
+                class="stack-pop-icon"
+                :src="stackPopover.icons[sub.path]"
+                :alt="sub.name"
+              />
+              <span v-else class="stack-pop-glyph">{{ sub.isDir ? '📁' : '📄' }}</span>
+              <span class="stack-pop-name">{{ sub.name }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <div
       v-if="bodyVisible"
       class="resize-handle"
@@ -574,9 +786,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .icon-box.is-curtain-hovered {
-  z-index: 35;
+  z-index: 45;
   background: var(--sw-surface-elevated);
   border-color: var(--sw-border-strong);
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
 }
 
 .icon-box.is-drag-over {
@@ -665,6 +878,144 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border-radius: 999px;
   background: rgba(180, 206, 255, 0.12);
   color: var(--sw-text-muted);
+}
+
+.mapped-badge {
+  padding: 1px 6px;
+  font-size: 10px;
+  border-radius: 999px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  border: 1px solid var(--sw-border);
+}
+
+.stack-peek-btn {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sw-surface-elevated);
+  border: 1px solid var(--sw-border);
+  color: var(--sw-text);
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.desktop-item:hover .stack-peek-btn {
+  opacity: 1;
+}
+
+.folder-stack-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+}
+
+.folder-stack-popover {
+  position: fixed;
+  width: 320px;
+  max-height: 290px;
+  display: flex;
+  flex-direction: column;
+  background: var(--sw-menu-bg);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 14px;
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  overflow: hidden;
+  color: var(--sw-menu-text);
+}
+
+.stack-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--sw-hairline);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stack-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stack-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stack-back-btn,
+.stack-open-btn,
+.stack-close-btn {
+  border: 1px solid var(--sw-hairline);
+  background: var(--sw-panel-inset);
+  color: var(--sw-menu-text);
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.stack-pop-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--sw-text-muted);
+}
+
+.stack-pop-grid {
+  padding: 8px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.stack-pop-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sw-menu-text);
+  cursor: pointer;
+}
+
+.stack-pop-item:hover {
+  background: var(--sw-accent-soft);
+  border-color: var(--sw-border);
+}
+
+.stack-pop-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.stack-pop-glyph {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.stack-pop-name {
+  width: 100%;
+  font-size: 10.5px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .box-actions {

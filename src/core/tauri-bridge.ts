@@ -14,6 +14,7 @@ import type {
   SystemMetrics,
   WorkbenchConfig,
   WorkspacesData,
+  MediaSessionInfo,
 } from '@/core/plugin-host/types';
 
 declare global {
@@ -731,6 +732,26 @@ export const tauriBridge = {
   async quitApp(): Promise<void> {
     if (isTauriRuntime()) {
       await invokeTauri<void>('quit_app');
+    }
+  },
+
+  async listDirectoryEntries(dirPath: string): Promise<DesktopItem[]> {
+    if (isTauriRuntime()) {
+      return invokeTauri<DesktopItem[]>('list_directory_entries', { dirPath });
+    }
+    return [];
+  },
+
+  async getMediaSession(): Promise<MediaSessionInfo | null> {
+    if (isTauriRuntime()) {
+      return invokeTauri<MediaSessionInfo | null>('get_media_session');
+    }
+    return null;
+  },
+
+  async sendMediaCommand(action: 'play_pause' | 'next' | 'prev'): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('send_media_command', { action });
     }
   },
 

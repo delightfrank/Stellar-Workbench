@@ -10,6 +10,7 @@ defineProps<{ open: boolean }>();
 const emit = defineEmits<{
   close: [];
   createBox: [];
+  createMappedFolderBox: [];
   openExternal: [];
   addWidget: [payload: { pluginId: string; title: string; w: number; h: number }];
   applyLayout: [preset: 'hero-left' | 'three-col' | 'compact-grid'];
@@ -93,6 +94,13 @@ onMounted(() => {
           <div class="action-meta">
             <strong>新建图标分类盒</strong>
             <span>在当前星域新增空白分类容器</span>
+          </div>
+        </button>
+        <button class="primary-action-card" type="button" @click="emit('createMappedFolderBox'); emit('close')">
+          <span class="action-icon-box"><MinimalIcon name="folder-search" :size="16" /></span>
+          <div class="action-meta">
+            <strong>映射真实文件夹盒</strong>
+            <span>原地只读同步磁盘目录，不搬文件</span>
           </div>
         </button>
         <button class="primary-action-card" type="button" @click="emit('openExternal'); emit('close')">
