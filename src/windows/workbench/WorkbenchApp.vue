@@ -610,10 +610,6 @@ async function confirmRecycleBin(): Promise<void> {
       workspacesData.value = moveItemsToBox(workspacesData.value, [item.path], 'box-inbox');
     }
     await refreshDesktopItems();
-    isElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
-    await syncTopologySnapshot(true);
-    window.addEventListener('resize', scheduleTopologyHeal);
-    unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
     showToast(`已将「${item.alias || item.name}」移入 Windows 回收站`);
   } catch (err) {
     showToast(`移入回收站失败：${err instanceof Error ? err.message : String(err)}`);
@@ -652,12 +648,18 @@ async function handleRenameBox(widgetId: string, title: string): Promise<void> {
 async function handleMoveWidget(widgetId: string, col: number, row: number): Promise<void> {
   if (!activeWorkspace.value) return;
   activeWorkspace.value.widgets = moveWidgetToCell(activeWorkspace.value.widgets, widgetId, col, row);
+  if (currentTopologyKey.value) {
+    capturePageTopologySnapshot(activeWorkspace.value, currentTopologyKey.value);
+  }
   await persistWorkspaces();
 }
 
 async function handleResizeWidget(widgetId: string, w: number, h: number): Promise<void> {
   if (!activeWorkspace.value) return;
   activeWorkspace.value.widgets = resizeWidgetSpan(activeWorkspace.value.widgets, widgetId, w, h);
+  if (currentTopologyKey.value) {
+    capturePageTopologySnapshot(activeWorkspace.value, currentTopologyKey.value);
+  }
   await persistWorkspaces();
 }
 
@@ -743,6 +745,7 @@ async function handleSetBoxAppearance(
   await persistWorkspaces();
 }
 
+const isAdminElevated = ref(false);
 const elevatedBannerDismissed = ref(false);
 const currentTopologyKey = ref('');
 const exportingDiagnostic = ref(false);
@@ -1752,10 +1755,6 @@ async function handleImportBackup(e: Event): Promise<void> {
     await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
     await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
     await refreshDesktopItems();
-    isElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
-    await syncTopologySnapshot(true);
-    window.addEventListener('resize', scheduleTopologyHeal);
-    unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
     showToast('已成功恢复配置与星域布局');
   } catch (err) {
     showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
@@ -2065,7 +2064,7 @@ onMounted(async () => {
     dataPaths.value = paths;
     indexStats.value = stats;
     await refreshDesktopItems();
-    isElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
+    isAdminElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
     await syncTopologySnapshot(true);
     window.addEventListener('resize', scheduleTopologyHeal);
     unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
@@ -2281,7 +2280,7 @@ onUnmounted(() => {
           </button>
         </div>
       </header>
-      <div v-if="isElevated && !elevatedBannerDismissed" class="elevation-banner" @click.stop>
+      <div v-if="isAdminElevated && !elevatedBannerDismissed" class="elevation-banner" @click.stop>
         <span>当前以管理员权限运行，Windows UIPI 会拦截来自资源管理器/微信/浏览器的文件拖放。</span>
         <div class="elevation-actions">
           <button type="button" class="mini-pill" @click="handleRelaunchNonElevated">
@@ -2625,17 +2624,6 @@ onUnmounted(() => {
                 </button>
               </div>
             </header>
-      <div v-if="isElevated && !elevatedBannerDismissed" class="elevation-banner" @click.stop>
-        <span>当前以管理员权限运行，Windows UIPI 会拦截来自资源管理器/微信/浏览器的文件拖放。</span>
-        <div class="elevation-actions">
-          <button type="button" class="mini-pill" @click="handleRelaunchNonElevated">
-            一键以普通权限重启
-          </button>
-          <button type="button" class="mini-pill ghost" @click="elevatedBannerDismissed = true">
-            暂不提示
-          </button>
-        </div>
-      </div>
 
             <div class="settings-main-body">
               <template v-if="settingsTab === 'general'">
@@ -3244,11 +3232,11 @@ onUnmounted(() => {
                   <div class="about-section-title">运行状态与诊断</div>
                   <div class="about-diag-row">
                     <span class="about-text">
-                      当前权限：{{ isElevated ? '管理员权限（Windows UIPI 可能拦截外部拖放）' : '普通用户权限（拖放正常）' }}
+                      当前权限：{{ isAdminElevated ? '管理员权限（Windows UIPI 可能拦截外部拖放）' : '普通用户权限（拖放正常）' }}
                     </span>
                     <div class="about-diag-actions">
                       <button
-                        v-if="isElevated"
+                        v-if="isAdminElevated"
                         type="button"
                         class="mini-pill"
                         @click="handleRelaunchNonElevated"

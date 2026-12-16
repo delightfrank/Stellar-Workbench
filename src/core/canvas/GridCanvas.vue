@@ -52,6 +52,10 @@ const emit = defineEmits<{
   ungroupBox: [widgetId: string];
   smartOrganize: [];
   setBoxColor: [widgetId: string, color: string];
+  setBoxAppearance: [
+    widgetId: string,
+    patch: { accentColor?: string; boxIcon?: string; customOpacity?: number | null },
+  ];
   editAlias: [item: DesktopItem];
   togglePin: [path: string];
   returnToInbox: [itemPath: string];
@@ -287,6 +291,7 @@ onUnmounted(() => {
           @ungroup-box="(id) => emit('ungroupBox', id)"
           @smart-organize="emit('smartOrganize')"
           @set-box-color="(id, color) => emit('setBoxColor', id, color)"
+          @set-box-appearance="(id, patch) => emit('setBoxAppearance', id, patch)"
           @edit-alias="(item) => emit('editAlias', item)"
           @toggle-pin="(p) => emit('togglePin', p)"
           @return-to-inbox="(p) => emit('returnToInbox', p)"
