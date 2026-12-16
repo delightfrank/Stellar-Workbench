@@ -245,6 +245,13 @@ export function computeThemeCssVars(
     '--sw-wallpaper-dim': `rgba(6, 10, 22, ${dim.toFixed(2)})`,
     '--sw-icon-px': iconPreset.px,
     '--sw-cell-min': iconPreset.cell,
+    '--sw-modal-bg': isLight ? '#f6f7f9' : '#1c1e24',
+    '--sw-modal-sidebar': isLight ? '#eef0f4' : '#16181d',
+    '--sw-modal-card': isLight ? '#ffffff' : '#252830',
+    '--sw-modal-card-hover': isLight ? '#f0f3f8' : '#2d313b',
+    '--sw-modal-border': isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.075)',
+    '--sw-modal-text': isLight ? '#1e2430' : '#e6e8ee',
+    '--sw-modal-sub': isLight ? '#647084' : '#9aa1b2',
   };
 }
 

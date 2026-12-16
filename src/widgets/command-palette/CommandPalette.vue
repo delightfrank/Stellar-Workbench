@@ -63,7 +63,7 @@ const QUICK_CHIPS = [
 const launchpadItems = computed(() =>
   props.desktopItems
     .filter((i) => !i.isDir)
-    .slice(0, 12),
+    .slice(0, 18),
 );
 
 function applyQuickChip(fill: string): void {
@@ -446,6 +446,7 @@ onMounted(() => {
             </div>
           </div>
 
+          <template v-else>
           <div v-if="combinedResults.length === 0" class="palette-empty">
             未找到匹配的软件或本地文件
           </div>
@@ -469,6 +470,7 @@ onMounted(() => {
             <kbd v-if="idx === activeIndex" class="result-enter-kbd">↵ 打开</kbd>
             <span class="result-badge">{{ res.sourceBadge }}</span>
           </button>
+          </template>
         </div>
 
         <footer class="palette-footer">
@@ -499,15 +501,15 @@ onMounted(() => {
 }
 
 .palette-card {
-  width: min(680px, 92vw);
+  width: min(720px, 92vw);
   max-height: 78vh;
   display: flex;
   flex-direction: column;
-  background: var(--sw-card-sheen), var(--sw-surface-elevated);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-bg);
+  border: 1px solid var(--sw-modal-border);
   border-radius: 16px;
-  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  box-shadow: var(--sw-shadow-elevated);
+  color: var(--sw-modal-text);
   overflow: hidden;
 }
 
@@ -655,46 +657,44 @@ onMounted(() => {
 }
 
 .launchpad-section {
-  padding: 6px 6px 10px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--sw-hairline);
+  padding: 10px 8px 14px;
 }
 
 .launchpad-title {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--sw-text-muted);
-  margin: 0 0 8px 4px;
+  color: var(--sw-modal-sub);
+  margin: 0 0 12px 6px;
 }
 
 .launchpad-grid {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
+  gap: 10px;
 }
 
 .launchpad-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 8px 4px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 11px;
   border: 1px solid transparent;
-  background: var(--sw-panel-inset);
+  background: var(--sw-modal-card);
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
 }
 
 .launchpad-tile:hover {
   border-color: var(--sw-accent);
-  background: var(--sw-accent-soft);
+  background: var(--sw-modal-card-hover);
   transform: translateY(-1px);
 }
 
 .launchpad-icon {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
 }
 

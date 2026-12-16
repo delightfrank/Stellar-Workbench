@@ -17,6 +17,7 @@ const emit = defineEmits<{
   applyLayout: [preset: 'hero-left' | 'three-col' | 'compact-grid'];
 }>();
 
+const hubTab = ref<'quick' | 'widgets' | 'external'>('quick');
 const externalPlugins = ref<ExternalPluginMeta[]>([]);
 const showCreateTpl = ref(false);
 const tplId = ref('com.custom.my-plugin');
@@ -89,6 +90,34 @@ onMounted(() => {
         </button>
       </header>
 
+      <div class="hub-tabs">
+        <button
+          type="button"
+          class="hub-tab-btn"
+          :class="{ active: hubTab === 'quick' }"
+          @click="hubTab = 'quick'"
+        >
+          快捷新建 & 排版
+        </button>
+        <button
+          type="button"
+          class="hub-tab-btn"
+          :class="{ active: hubTab === 'widgets' }"
+          @click="hubTab = 'widgets'"
+        >
+          内置精品组件 ({{ BUILTIN_WIDGET_CATALOG.length }})
+        </button>
+        <button
+          type="button"
+          class="hub-tab-btn"
+          :class="{ active: hubTab === 'external' }"
+          @click="hubTab = 'external'"
+        >
+          外部插件 ({{ externalPlugins.length }})
+        </button>
+      </div>
+
+      <template v-if="hubTab === 'quick'">
       <div class="hub-primary-actions">
         <button class="primary-action-card" type="button" @click="emit('createBox'); emit('close')">
           <span class="action-icon-box"><MinimalIcon name="box" :size="16" /></span>
@@ -136,8 +165,9 @@ onMounted(() => {
           📂 打开 plugins/ 目录
         </button>
       </div>
+      </template>
 
-      <section class="hub-section">
+      <section v-if="hubTab === 'widgets'" class="hub-section">
         <div class="sec-title">内置精选组件</div>
         <div class="catalog-grid">
           <div v-for="w in BUILTIN_WIDGET_CATALOG" :key="w.pluginId" class="catalog-item">
@@ -157,7 +187,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="hub-section">
+      <section v-if="hubTab === 'external'" class="hub-section">
         <div class="sec-title-row">
           <span class="sec-title">外部插件 (plugins/)</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -246,18 +276,45 @@ onMounted(() => {
 }
 
 .hub-card {
-  width: min(740px, 92vw);
+  width: min(780px, 92vw);
   max-height: 84vh;
   overflow-y: auto;
-  padding: 20px 22px;
+  padding: 22px 26px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: var(--sw-card-sheen), var(--sw-surface-elevated);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-bg);
+  border: 1px solid var(--sw-modal-border);
   border-radius: 16px;
-  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  box-shadow: var(--sw-shadow-elevated);
+  color: var(--sw-modal-text);
+}
+
+.hub-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--sw-modal-sidebar);
+  border: 1px solid var(--sw-modal-border);
+}
+
+.hub-tab-btn {
+  flex: 1;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--sw-modal-sub);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hub-tab-btn.active {
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
+  font-weight: 600;
 }
 
 .hub-header {
@@ -437,18 +494,18 @@ onMounted(() => {
 
 .catalog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .catalog-item {
-  padding: 10px 12px;
-  border-radius: var(--sw-radius-sm);
-  border: 1px solid var(--sw-border);
-  background: var(--sw-panel-inset);
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--sw-modal-border);
+  background: var(--sw-modal-card);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .item-top {

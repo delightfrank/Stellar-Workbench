@@ -189,14 +189,14 @@ function submit(): void {
 }
 
 .ext-card {
-  width: min(460px, 92vw);
+  width: min(480px, 92vw);
   display: flex;
   flex-direction: column;
-  background: var(--sw-card-sheen), var(--sw-surface-elevated);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-modal-bg);
+  border: 1px solid var(--sw-modal-border);
   border-radius: 16px;
-  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  box-shadow: var(--sw-shadow-elevated);
+  color: var(--sw-modal-text);
   overflow: hidden;
 }
 
