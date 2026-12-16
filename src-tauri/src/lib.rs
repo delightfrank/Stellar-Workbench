@@ -15,6 +15,7 @@ mod single_instance;
 mod storage;
 mod system_info;
 mod tray;
+mod updater;
 mod window_control;
 mod window_manager;
 
@@ -149,6 +150,7 @@ pub fn run() {
             port_inspector::list_tcp_ports,
             port_inspector::list_com_ports,
             port_inspector::kill_process_by_pid,
+            updater::download_and_apply_update,
             quit_app,
         ])
         .run(tauri::generate_context!())

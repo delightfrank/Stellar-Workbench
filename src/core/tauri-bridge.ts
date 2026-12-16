@@ -733,4 +733,38 @@ export const tauriBridge = {
       await invokeTauri<void>('quit_app');
     }
   },
+
+  async downloadAndApplyUpdate(
+    urls: string[],
+    isPortable: boolean,
+    version: string,
+  ): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('download_and_apply_update', { urls, isPortable, version });
+    }
+  },
+
+  async onUpdateProgress(
+    cb: (payload: {
+      stage: string;
+      percent: number;
+      downloadedBytes: number;
+      totalBytes: number;
+      sourceLabel: string;
+      message: string;
+    }) => void,
+  ): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen<{
+        stage: string;
+        percent: number;
+        downloadedBytes: number;
+        totalBytes: number;
+        sourceLabel: string;
+        message: string;
+      }>('stellar://update-progress', (ev) => cb(ev.payload));
+    }
+    return () => {};
+  },
 };
