@@ -197,6 +197,7 @@ pub fn run() {
             storage::list_snapshot_backups,
             storage::create_snapshot_backup,
             storage::restore_snapshot_backup,
+            storage::delete_snapshot_backup,
             tray::show_orb_context_menu,
             window_control::list_external_windows,
             window_control::control_external_window,

@@ -954,3 +954,16 @@ pub fn restore_snapshot_backup(filename: String) -> Result<(), String> {
     let raw = fs::read_to_string(&target).map_err(|e| format!("读取快照失败: {e}"))?;
     import_backup_json(raw)
 }
+
+#[tauri::command]
+pub fn delete_snapshot_backup(filename: String) -> Result<(), String> {
+    if !validate_snapshot_filename(&filename) {
+        return Err("非法快照文件名".to_string());
+    }
+    let (dir, _) = ensure_data_dirs()?;
+    let target = dir.join("backups").join(&filename);
+    if target.exists() {
+        fs::remove_file(&target).map_err(|e| format!("删除快照失败: {e}"))?;
+    }
+    Ok(())
+}
