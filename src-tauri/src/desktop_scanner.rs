@@ -377,12 +377,25 @@ pub fn inspect_external_paths(paths: Vec<String>) -> Vec<DesktopItem> {
 
 #[tauri::command]
 pub fn list_directory_entries(dir_path: String) -> Result<Vec<DesktopItem>, String> {
-    let dir = Path::new(&dir_path);
+    #[cfg(windows)]
+    let _com = ComGuard::init();
+
+    let mut dir = PathBuf::from(&dir_path);
+    if dir
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+    {
+        if let Some(target) = resolve_item_target(&dir, "lnk") {
+            dir = PathBuf::from(target);
+        }
+    }
+
     if !dir.exists() || !dir.is_dir() {
         return Err("目标目录不存在或不是文件夹".to_string());
     }
     let mut out = Vec::new();
-    let entries = fs::read_dir(dir).map_err(|e| format!("无法读取目录: {e}"))?;
+    let entries = fs::read_dir(&dir).map_err(|e| format!("无法读取目录: {e}"))?;
     for entry in entries.flatten() {
         if out.len() >= 150 {
             break;
@@ -399,7 +412,7 @@ pub fn list_directory_entries(dir_path: String) -> Result<Vec<DesktopItem>, Stri
         {
             continue;
         }
-        let is_dir = path.is_dir();
+        let mut is_dir = path.is_dir();
         let ext = if is_dir {
             String::new()
         } else {
@@ -408,6 +421,10 @@ pub fn list_directory_entries(dir_path: String) -> Result<Vec<DesktopItem>, Stri
                 .unwrap_or_default()
                 .to_string()
         };
+        if !is_dir && ext.eq_ignore_ascii_case("lnk") && is_lnk_pointing_to_dir(&path) {
+            is_dir = true;
+        }
+        let target_path = resolve_item_target(&path, &ext);
         let modified_ms = entry
             .metadata()
             .ok()
@@ -422,7 +439,7 @@ pub fn list_directory_entries(dir_path: String) -> Result<Vec<DesktopItem>, Stri
             source: "folder_map".to_string(),
             is_dir,
             modified_ms,
-            target_path: None,
+            target_path,
             icon_data_url: None,
         });
     }

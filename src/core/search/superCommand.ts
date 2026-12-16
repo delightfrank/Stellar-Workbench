@@ -20,6 +20,7 @@ export interface WebSearchCommand {
 
 export const SYSTEM_COMMANDS: SystemCommandItem[] = [
   { id: 'lock_screen', label: '锁定电脑', hint: 'Windows 锁屏', keywords: ['锁屏', 'suoping', 'lock'] },
+  { id: 'open_this_pc', label: '打开此电脑', hint: '查看磁盘驱动器与系统设备', keywords: ['此电脑', '我的电脑', 'cdna', 'this pc', 'computer'] },
   { id: 'open_recycle_bin', label: '打开回收站', hint: '浏览已删除文件', keywords: ['回收站', 'huishouzhan', 'recycle'] },
   { id: 'task_manager', label: '打开任务管理器', hint: '查看进程与性能', keywords: ['任务管理器', 'rwglq', 'taskmgr'] },
   { id: 'system_settings', label: '打开系统设置', hint: 'Windows 设置', keywords: ['设置', 'shezhi', 'settings'] },
