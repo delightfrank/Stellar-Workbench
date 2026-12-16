@@ -135,6 +135,22 @@ fn enforce_orb_exact_size(_win: &WebviewWindow) -> (i32, i32) {
     (56, 56)
 }
 
+pub(crate) fn rect_overlap_ratio(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> f64 {
+    let aw = (a.2 - a.0).max(0) as i64;
+    let ah = (a.3 - a.1).max(0) as i64;
+    let a_area = aw * ah;
+    if a_area <= 0 {
+        return 0.0;
+    }
+    let ix1 = a.0.max(b.0);
+    let iy1 = a.1.max(b.1);
+    let ix2 = a.2.min(b.2);
+    let iy2 = a.3.min(b.3);
+    let iw = (ix2 - ix1).max(0) as i64;
+    let ih = (iy2 - iy1).max(0) as i64;
+    (iw * ih) as f64 / a_area as f64
+}
+
 #[cfg(windows)]
 fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -> bool {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
@@ -143,10 +159,32 @@ fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -
         GWL_EXSTYLE, WS_EX_TOOLWINDOW,
     };
 
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmGetWindowAttribute(
+            hwnd: HWND,
+            dwattribute: u32,
+            pvattribute: *mut core::ffi::c_void,
+            cbattribute: u32,
+        ) -> i32;
+    }
+    const DWMWA_CLOAKED: u32 = 14;
+    const WS_EX_NOACTIVATE_FLAG: u32 = 0x0800_0000;
+
     let Ok(raw_main) = main_win.hwnd() else {
         return false;
     };
     let main_hwnd = HWND(raw_main.0);
+    let mut main_rect = RECT::default();
+    if unsafe { GetWindowRect(main_hwnd, &mut main_rect) }.is_err() {
+        return false;
+    }
+    let main_bounds = (
+        main_rect.left,
+        main_rect.top,
+        main_rect.right,
+        main_rect.bottom,
+    );
     let orb_hwnd = app
         .get_webview_window("floating-ball")
         .and_then(|w| w.hwnd().ok())
@@ -154,6 +192,7 @@ fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -
 
     struct ScanCtx {
         main: HWND,
+        main_bounds: (i32, i32, i32, i32),
         orb: Option<HWND>,
         obscured: bool,
     }
@@ -172,8 +211,18 @@ fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -
         if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             return BOOL(1);
         }
+        let mut cloaked: u32 = 0;
+        let hr = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if hr == 0 && cloaked != 0 {
+            return BOOL(1);
+        }
         let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+        if (ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE_FLAG)) != 0 {
             return BOOL(1);
         }
         let mut rect = RECT::default();
@@ -182,7 +231,7 @@ fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -
         }
         let w = rect.right - rect.left;
         let h = rect.bottom - rect.top;
-        if w < 200 || h < 200 {
+        if w < 240 || h < 200 {
             return BOOL(1);
         }
         let mut buf = [0u16; 64];
@@ -202,12 +251,20 @@ fn is_main_obscured_by_other_window(app: &AppHandle, main_win: &WebviewWindow) -
                 return BOOL(1);
             }
         }
+        let overlap = rect_overlap_ratio(
+            ctx.main_bounds,
+            (rect.left, rect.top, rect.right, rect.bottom),
+        );
+        if overlap < 0.15 {
+            return BOOL(1);
+        }
         ctx.obscured = true;
         BOOL(0)
     }
 
     let mut ctx = ScanCtx {
         main: main_hwnd,
+        main_bounds,
         orb: orb_hwnd,
         obscured: false,
     };
@@ -958,6 +1015,22 @@ pub fn update_global_hotkey(
     hotkey: String,
 ) -> Result<(), String> {
     apply_global_hotkey(&app, enabled, &hotkey)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rect_overlap_ratio;
+
+    #[test]
+    fn test_rect_overlap_ratio_cases() {
+        let main = (0, 0, 1920, 1080);
+        // No overlap (secondary monitor)
+        assert_eq!(rect_overlap_ratio(main, (1920, 0, 3840, 1080)), 0.0);
+        // Small floating window (< 15%)
+        assert!(rect_overlap_ratio(main, (100, 100, 400, 300)) < 0.15);
+        // Large foreground app (>= 15%)
+        assert!(rect_overlap_ratio(main, (100, 100, 1200, 900)) >= 0.15);
+    }
 }
 
 #[tauri::command]

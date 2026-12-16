@@ -143,6 +143,19 @@ function onPointerMove(e: PointerEvent): void {
   }
 }
 
+let toggleBusy = false;
+async function handleToggleClick(): Promise<void> {
+  if (toggleBusy) return;
+  toggleBusy = true;
+  try {
+    await tauriBridge.toggleWorkbench();
+  } finally {
+    setTimeout(() => {
+      toggleBusy = false;
+    }, 180);
+  }
+}
+
 async function onPointerUp(e: PointerEvent): Promise<void> {
   if (activePointerId !== e.pointerId) return;
   activePointerId = null;
@@ -162,7 +175,7 @@ async function onPointerUp(e: PointerEvent): Promise<void> {
       menuOpen.value = false;
     } else {
       await ensureExpanded();
-      void tauriBridge.toggleWorkbench();
+      void handleToggleClick();
     }
   }
 }

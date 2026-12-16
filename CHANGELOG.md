@@ -2,6 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.10.3] - 2026-12-16
+
+### 修复与优化
+- **彻底修复悬浮球点击切换循环变暗 Bug**：在 `window_manager.rs` 引入 `DWMWA_CLOAKED` 幽灵窗口过滤、`WS_EX_NOACTIVATE` 过滤与主工作台 15% 面积重叠占比判定，消除误判遮挡导致的置顶暗幕循环；移除 `.workbench-shell.is-elevated` 残留 `backdrop-filter: blur(4px)` 并轻量化遮罩；为悬浮球点击增加 180ms 防抖锁。
+
 ## [1.10.2] - 2026-12-16
 
 ### 修复与精修
