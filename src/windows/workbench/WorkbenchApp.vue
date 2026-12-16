@@ -2594,10 +2594,10 @@ onUnmounted(() => {
                 type="button"
                 class="settings-nav-btn"
                 :class="{ active: settingsTab === 'update' }"
-                @click="settingsTab = 'update'"
+                @click="settingsTab = 'update'; void refreshCacheStats()"
               >
                 <FluentBadgeIcon name="update" :size="17" />
-                <span>检查更新</span>
+                <span>更新与维护</span>
               </button>
               <button
                 type="button"
@@ -2628,7 +2628,7 @@ onUnmounted(() => {
                         : settingsTab === 'rules'
                           ? '分流与隐藏'
                           : settingsTab === 'update'
-                            ? '检查更新'
+                            ? '更新与维护'
                             : '关于星空工作台'
                 }}
               </h2>
@@ -2711,22 +2711,6 @@ onUnmounted(() => {
                   <div class="setting-row">
                     <span>退出时恢复原生桌面图标</span>
                     <ToggleSwitch v-model="config.restoreNativeIconsOnExit" @change="updateConfig" />
-                  </div>
-                  <div class="setting-row">
-                    <span>
-                      本地图标与截图缓存
-                      <small v-if="cacheStats" style="opacity: 0.72; margin-left: 6px;">
-                        ({{ ((cacheStats.iconCacheBytes + cacheStats.clipboardCacheBytes) / (1024 * 1024)).toFixed(2) }} MB · {{ cacheStats.totalFiles }} 项)
-                      </small>
-                    </span>
-                    <button
-                      type="button"
-                      class="mini-pill"
-                      :disabled="clearingCache"
-                      @click="handleClearCaches"
-                    >
-                      {{ clearingCache ? '清理中...' : '一键清理缓存' }}
-                    </button>
                   </div>
                   <div v-if="monitors.length > 0" class="setting-row">
                     <span>显示所在屏幕</span>
@@ -3240,6 +3224,47 @@ onUnmounted(() => {
                     <span>{{ updateState.releaseName || `v${updateState.latestVersion}` }} 更新说明</span>
                   </div>
                   <pre class="update-notes-pre">{{ updateState.releaseNotes }}</pre>
+                </div>
+
+                <div class="settings-group update-status-card" style="margin-top: 12px;">
+                  <div class="update-header-row">
+                    <div>
+                      <div class="update-version-title">本地缓存与维护</div>
+                      <div class="update-version-sub">
+                        清理缓存仅删除本地缩略图与临时图标缓存，绝不影响你的桌面原文件、星域布局与配置。
+                      </div>
+                    </div>
+                    <span class="update-badge up-to-date">
+                      {{
+                        cacheStats
+                          ? `${((cacheStats.iconCacheBytes + cacheStats.clipboardCacheBytes) / (1024 * 1024)).toFixed(2)} MB`
+                          : '统计中'
+                      }}
+                    </span>
+                  </div>
+                  <div v-if="cacheStats" style="display: flex; gap: 16px; font-size: 12px; opacity: 0.85; margin: 8px 0 12px;">
+                    <span>图标缓存：{{ (cacheStats.iconCacheBytes / (1024 * 1024)).toFixed(2) }} MB</span>
+                    <span>截图缓存：{{ (cacheStats.clipboardCacheBytes / (1024 * 1024)).toFixed(2) }} MB</span>
+                    <span>文件总数：{{ cacheStats.totalFiles }} 项</span>
+                  </div>
+                  <div class="update-actions-row">
+                    <button
+                      type="button"
+                      class="pill-btn primary"
+                      :disabled="clearingCache"
+                      @click="handleClearCaches"
+                    >
+                      {{ clearingCache ? '清理中…' : '一键清理缓存' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="pill-btn"
+                      :disabled="exportingDiagnostic"
+                      @click="handleExportDiagnosticBundle"
+                    >
+                      {{ exportingDiagnostic ? '导出中…' : '导出脱敏诊断包' }}
+                    </button>
+                  </div>
                 </div>
               </template>
 
