@@ -56,6 +56,7 @@ pub fn run() {
         .manage(runtime_state)
         .manage(file_index_state.clone())
         .manage(cpu_snapshot_state)
+        .manage(desktop_watcher::MappedFolderWatcherState::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .on_window_event(|window, event| {
             if let WindowEvent::Resized(_) = event {
@@ -101,6 +102,7 @@ pub fn run() {
             desktop_scanner::scan_desktop_items,
             desktop_scanner::inspect_external_paths,
             desktop_scanner::list_directory_entries,
+            desktop_watcher::sync_watched_folders,
             icon_extractor::get_item_icons,
             icon_extractor::fetch_web_entry_meta,
             icon_extractor::read_local_image_data_url,
@@ -120,6 +122,8 @@ pub fn run() {
             system_info::get_system_metrics,
             system_info::read_clipboard_text,
             system_info::write_clipboard_text,
+            system_info::read_clipboard_image,
+            system_info::write_clipboard_image,
             plugins_host::list_external_plugins,
             plugins_host::load_external_plugin_code,
             plugins_host::plugin_storage_get,

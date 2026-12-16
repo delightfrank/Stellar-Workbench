@@ -761,6 +761,39 @@ export const tauriBridge = {
     }
   },
 
+  async syncWatchedFolders(paths: string[]): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('sync_watched_folders', { paths });
+    }
+  },
+
+  async onFolderChanged(cb: (dirPath: string) => void): Promise<() => void> {
+    if (isTauriRuntime()) {
+      const { listen } = await import('@tauri-apps/api/event');
+      return listen<string>('stellar://folder-changed', (ev) => cb(ev.payload));
+    }
+    return () => {};
+  },
+
+  async readClipboardImage(): Promise<{
+    seq: number;
+    filePath: string;
+    thumbDataUrl: string;
+  } | null> {
+    if (isTauriRuntime()) {
+      return invokeTauri<{ seq: number; filePath: string; thumbDataUrl: string } | null>(
+        'read_clipboard_image',
+      );
+    }
+    return null;
+  },
+
+  async writeClipboardImage(filePath: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('write_clipboard_image', { filePath });
+    }
+  },
+
   async downloadAndApplyUpdate(
     urls: string[],
     isPortable: boolean,

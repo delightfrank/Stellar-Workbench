@@ -249,3 +249,161 @@ pub fn write_clipboard_text(text: String) -> Result<(), String> {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardImageData {
+    pub seq: u32,
+    pub file_path: String,
+    pub thumb_data_url: String,
+}
+
+#[cfg(windows)]
+fn read_clipboard_image_win() -> Option<ClipboardImageData> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    use windows::Win32::System::DataExchange::{
+        GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+    };
+
+    const CF_DIB: u32 = 8;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let (has_img, seq) = unsafe {
+        (
+            IsClipboardFormatAvailable(CF_DIB).is_ok(),
+            GetClipboardSequenceNumber(),
+        )
+    };
+    if !has_img {
+        return None;
+    }
+
+    let (data_dir, _) = crate::storage::ensure_data_dirs().ok()?;
+    let clip_dir = data_dir.join("clip-images");
+    let _ = std::fs::create_dir_all(&clip_dir);
+    let out_png = clip_dir.join(format!("clip-{seq}.png"));
+
+    // Prune oldest images beyond 20 files
+    if let Ok(entries) = std::fs::read_dir(&clip_dir) {
+        let mut files: Vec<_> = entries
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "png"))
+            .collect();
+        if files.len() > 20 {
+            files.sort_by_key(|e| {
+                e.metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+            });
+            for old in files.iter().take(files.len() - 20) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+    }
+
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$img = [System.Windows.Forms.Clipboard]::GetImage()
+if ($null -eq $img) { exit 0 }
+$dest = $env:SW_CLIP_OUT
+if (-not (Test-Path $dest)) {
+  $img.Save($dest, [System.Drawing.Imaging.ImageFormat]::Png)
+}
+$maxW = 240
+$w = $img.Width
+$h = $img.Height
+if ($w -gt $maxW) {
+  $nh = [int][Math]::Max(1, [Math]::Round($h * ($maxW / [double]$w)))
+  $nw = $maxW
+} else {
+  $nw = $w; $nh = $h
+}
+$thumb = New-Object System.Drawing.Bitmap($nw, $nh)
+$g = [System.Drawing.Graphics]::FromImage($thumb)
+$g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$g.DrawImage($img, 0, 0, $nw, $nh)
+$ms = New-Object System.IO.MemoryStream
+$thumb.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+$b64 = [Convert]::ToBase64String($ms.ToArray())
+$ms.Dispose(); $g.Dispose(); $thumb.Dispose(); $img.Dispose()
+Write-Output ("data:image/png;base64," + $b64)
+"#;
+
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+        .env("SW_CLIP_OUT", &out_png)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let thumb_data_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !thumb_data_url.starts_with("data:image/png;base64,") || !out_png.exists() {
+        return None;
+    }
+    Some(ClipboardImageData {
+        seq,
+        file_path: out_png.to_string_lossy().to_string(),
+        thumb_data_url,
+    })
+}
+
+#[tauri::command]
+pub async fn read_clipboard_image() -> Option<ClipboardImageData> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(read_clipboard_image_win)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+#[tauri::command]
+pub async fn write_clipboard_image(file_path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if !std::path::Path::new(&file_path).exists() {
+            return Err("缓存图片文件不存在".to_string());
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$img = [System.Drawing.Image]::FromFile($env:SW_CLIP_IMG)
+[System.Windows.Forms.Clipboard]::SetImage($img)
+$img.Dispose()
+"#;
+            let status = Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+                .env("SW_CLIP_IMG", &file_path)
+                .creation_flags(CREATE_NO_WINDOW)
+                .status()
+                .map_err(|e| format!("回填剪贴板图片失败: {e}"))?;
+            if !status.success() {
+                return Err("写入剪贴板图片失败".to_string());
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("任务异常: {e}"))?
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = file_path;
+        Err("仅支持 Windows".to_string())
+    }
+}
