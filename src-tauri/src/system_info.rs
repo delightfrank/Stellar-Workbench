@@ -863,4 +863,126 @@ mod tests {
         assert!(json.contains("\"hasPrivacyPin\":true"));
         assert!(json.contains("\"isElevated\":true"));
     }
+
+    #[test]
+    fn classify_install_mode_handles_all_variants() {
+        assert_eq!(classify_install_mode(true, false), "installed");
+        assert_eq!(classify_install_mode(true, true), "installed");
+        assert_eq!(classify_install_mode(false, true), "portable");
+        assert_eq!(classify_install_mode(false, false), "standalone");
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallModeInfo {
+    pub mode: String,
+    pub exe_dir: String,
+    pub data_dir: String,
+    pub has_uninstaller: bool,
+}
+
+pub(crate) fn classify_install_mode(has_uninstaller: bool, has_portable_flag: bool) -> &'static str {
+    if has_uninstaller {
+        "installed"
+    } else if has_portable_flag {
+        "portable"
+    } else {
+        "standalone"
+    }
+}
+
+#[tauri::command]
+pub fn get_install_mode() -> InstallModeInfo {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let has_uninstaller = exe_dir.join("uninstall.exe").exists();
+    let has_portable_flag = exe_dir.join("portable.flag").exists();
+    let mode = classify_install_mode(has_uninstaller, has_portable_flag).to_string();
+    let (data_dir, _) = crate::storage::resolve_data_dir();
+    InstallModeInfo {
+        mode,
+        exe_dir: exe_dir.to_string_lossy().to_string(),
+        data_dir: data_dir.to_string_lossy().to_string(),
+        has_uninstaller,
+    }
+}
+
+#[tauri::command]
+pub fn uninstall_workbench(app: tauri::AppHandle, delete_user_data: bool) -> Result<(), String> {
+    use tauri::Manager;
+
+    let _ = crate::autostart::set_autostart(false);
+    crate::desktop_visibility::restore_native_desktop_icons_if_hidden();
+    app.state::<crate::single_instance::SingleInstanceGuard>()
+        .release_for_relaunch();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        let info = get_install_mode();
+        let exe_dir = std::path::PathBuf::from(&info.exe_dir);
+        let data_dir = info.data_dir.clone();
+
+        match info.mode.as_str() {
+            "installed" => {
+                let uninstaller = exe_dir.join("uninstall.exe");
+                let _ = std::process::Command::new(&uninstaller)
+                    .arg("/S")
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn();
+                if delete_user_data && !data_dir.is_empty() {
+                    let cmd = format!("ping -n 4 127.0.0.1 >nul & rmdir /s /q \"{data_dir}\"");
+                    let _ = std::process::Command::new("cmd.exe")
+                        .args(["/C", &cmd])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn();
+                }
+            }
+            "portable" => {
+                let exe_path = exe_dir.join("stellar-workbench.exe");
+                let flag_path = exe_dir.join("portable.flag");
+                let guide_path = exe_dir.join("使用与卸载说明.txt");
+                let mut parts = vec![
+                    "ping -n 3 127.0.0.1 >nul".to_string(),
+                    format!("del /f /q \"{}\"", exe_path.to_string_lossy()),
+                    format!("del /f /q \"{}\"", flag_path.to_string_lossy()),
+                    format!("del /f /q \"{}\"", guide_path.to_string_lossy()),
+                ];
+                if delete_user_data {
+                    let portable_data = exe_dir.join("data");
+                    parts.push(format!("rmdir /s /q \"{}\"", portable_data.to_string_lossy()));
+                }
+                parts.push(format!("rmdir \"{}\"", exe_dir.to_string_lossy()));
+                let cmd = parts.join(" & ");
+                let _ = std::process::Command::new("cmd.exe")
+                    .args(["/C", &cmd])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn();
+            }
+            _ => {
+                if delete_user_data && !data_dir.is_empty() {
+                    let cmd = format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{data_dir}\"");
+                    let _ = std::process::Command::new("cmd.exe")
+                        .args(["/C", &cmd])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn();
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    let _ = delete_user_data;
+
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::process::exit(0);
+    });
+    app.exit(0);
+    Ok(())
 }

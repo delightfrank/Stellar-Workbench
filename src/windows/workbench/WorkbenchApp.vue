@@ -748,6 +748,131 @@ async function handleSetBoxAppearance(
 
 const cacheStats = ref<{ iconCacheBytes: number; clipboardCacheBytes: number; totalFiles: number } | null>(null);
 const clearingCache = ref(false);
+const recordingHotkey = ref(false);
+const HOTKEY_PRESETS = ['Alt+Space', 'Alt+Q', 'Ctrl+Shift+Space', 'F7'];
+
+function onHotkeyRecordKeydown(e: KeyboardEvent): void {
+  if (!recordingHotkey.value) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === 'Escape') {
+    recordingHotkey.value = false;
+    return;
+  }
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  const raw = e.key;
+  if (['Control', 'Alt', 'Shift', 'Meta'].includes(raw)) return;
+  let mainKey = raw === ' ' ? 'Space' : raw.length === 1 ? raw.toUpperCase() : raw;
+  if (/^F\d{1,2}$/i.test(mainKey)) mainKey = mainKey.toUpperCase();
+  if (mods.length === 0 && !/^F\d{1,2}$/.test(mainKey)) {
+    showToast('组合键需包含 Ctrl / Alt / Shift 或使用 F1–F12');
+    return;
+  }
+  if (!config.value) return;
+  config.value.hotkey = [...mods, mainKey].join('+');
+  recordingHotkey.value = false;
+  void syncHotkey();
+}
+
+const snapshotBackups = ref<Array<{ filename: string; createdAtMs: number; sizeBytes: number }>>([]);
+const snapshotBusy = ref(false);
+
+async function refreshSnapshotBackups(): Promise<void> {
+  snapshotBackups.value = await tauriBridge.listSnapshotBackups().catch(() => []);
+}
+
+async function handleCreateSnapshot(): Promise<void> {
+  if (snapshotBusy.value) return;
+  snapshotBusy.value = true;
+  try {
+    await tauriBridge.createSnapshotBackup();
+    await refreshSnapshotBackups();
+    showToast('已创建配置快照');
+  } catch (err) {
+    showToast(`创建快照失败：${String(err)}`);
+  } finally {
+    snapshotBusy.value = false;
+  }
+}
+
+async function handleRestoreSnapshot(filename: string): Promise<void> {
+  if (snapshotBusy.value) return;
+  snapshotBusy.value = true;
+  try {
+    await tauriBridge.restoreSnapshotBackup(filename);
+    const [loadedConfig, loadedWs] = await Promise.all([
+      tauriBridge.loadConfig(),
+      tauriBridge.loadWorkspaces(),
+    ]);
+    config.value = loadedConfig;
+    workspacesData.value = loadedWs;
+    applyThemeToRoot(loadedConfig, activeWorkspace.value?.accentColor);
+    await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
+    await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
+    await refreshDesktopItems();
+    await refreshSnapshotBackups();
+    showToast('已从快照恢复配置与星域布局');
+  } catch (err) {
+    showToast(`恢复快照失败：${String(err)}`);
+  } finally {
+    snapshotBusy.value = false;
+  }
+}
+
+const installModeInfo = ref<{
+  mode: 'installed' | 'portable' | 'standalone';
+  exeDir: string;
+  dataDir: string;
+  hasUninstaller: boolean;
+} | null>(null);
+const uninstallModalOpen = ref(false);
+const uninstallDeleteData = ref(false);
+const uninstallConfirmInput = ref('');
+const uninstallCountdown = ref(0);
+let uninstallTimer: ReturnType<typeof setInterval> | null = null;
+
+async function openUninstallModal(): Promise<void> {
+  installModeInfo.value = await tauriBridge.getInstallMode().catch(() => null);
+  uninstallDeleteData.value = false;
+  uninstallConfirmInput.value = '';
+  uninstallCountdown.value = 3;
+  uninstallModalOpen.value = true;
+  if (uninstallTimer) clearInterval(uninstallTimer);
+  uninstallTimer = setInterval(() => {
+    if (uninstallCountdown.value > 0) {
+      uninstallCountdown.value -= 1;
+    } else if (uninstallTimer) {
+      clearInterval(uninstallTimer);
+      uninstallTimer = null;
+    }
+  }, 1000);
+}
+
+function closeUninstallModal(): void {
+  uninstallModalOpen.value = false;
+  if (uninstallTimer) {
+    clearInterval(uninstallTimer);
+    uninstallTimer = null;
+  }
+}
+
+const canConfirmUninstall = computed(() => {
+  if (uninstallCountdown.value > 0) return false;
+  if (uninstallDeleteData.value && uninstallConfirmInput.value.trim() !== '卸载') return false;
+  return true;
+});
+
+async function confirmUninstallWorkbench(): Promise<void> {
+  if (!canConfirmUninstall.value) return;
+  try {
+    await tauriBridge.uninstallWorkbench(uninstallDeleteData.value);
+  } catch (err) {
+    showToast(`卸载启动失败：${String(err)}`);
+  }
+}
 
 async function refreshCacheStats(): Promise<void> {
   cacheStats.value = await tauriBridge.getCacheStats().catch(() => null);
@@ -2594,7 +2719,7 @@ onUnmounted(() => {
                 type="button"
                 class="settings-nav-btn"
                 :class="{ active: settingsTab === 'update' }"
-                @click="settingsTab = 'update'; void refreshCacheStats()"
+                @click="settingsTab = 'update'; void refreshCacheStats(); void refreshSnapshotBackups()"
               >
                 <FluentBadgeIcon name="update" :size="17" />
                 <span>更新与维护</span>
@@ -2692,9 +2817,36 @@ onUnmounted(() => {
                     <span>全局快捷键唤出</span>
                     <ToggleSwitch v-model="config.hotkeyEnabled" @change="syncHotkey" />
                   </div>
-                  <div v-if="config.hotkeyEnabled" class="hotkey-row">
-                    <input v-model="config.hotkey" type="text" placeholder="如 Alt+Space" />
-                    <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
+                  <div v-if="config.hotkeyEnabled" class="hotkey-row" style="flex-direction: column; align-items: stretch; gap: 6px;">
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                      <input
+                        v-model="config.hotkey"
+                        type="text"
+                        placeholder="如 Alt+Space"
+                        :readonly="recordingHotkey"
+                        @keydown="onHotkeyRecordKeydown"
+                      />
+                      <button
+                        class="mini-pill"
+                        :class="{ primary: recordingHotkey }"
+                        type="button"
+                        @click="recordingHotkey = !recordingHotkey"
+                      >
+                        {{ recordingHotkey ? '请按键 (Esc取消)' : '按住录制' }}
+                      </button>
+                      <button class="mini-pill" type="button" @click="syncHotkey">应用</button>
+                    </div>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      <button
+                        v-for="hk in HOTKEY_PRESETS"
+                        :key="hk"
+                        type="button"
+                        class="mini-pill"
+                        @click="config.hotkey = hk; syncHotkey()"
+                      >
+                        {{ hk }}
+                      </button>
+                    </div>
                   </div>
                   <div class="setting-row">
                     <span>启用悬浮球唤出</span>
@@ -3266,6 +3418,62 @@ onUnmounted(() => {
                     </button>
                   </div>
                 </div>
+
+                <div class="settings-group update-status-card" style="margin-top: 12px;">
+                  <div class="update-header-row">
+                    <div>
+                      <div class="update-version-title">配置快照与时光机</div>
+                      <div class="update-version-sub">
+                        保留最近 10 份本地配置与星域布局快照，误改布局时可一键回退。
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="mini-pill"
+                      :disabled="snapshotBusy"
+                      @click="handleCreateSnapshot"
+                    >
+                      {{ snapshotBusy ? '处理中…' : '立即创建快照' }}
+                    </button>
+                  </div>
+                  <div v-if="snapshotBackups.length === 0" style="font-size: 12px; opacity: 0.72; margin-top: 8px;">
+                    暂无历史快照，点击右上角「立即创建快照」即可备份当前配置。
+                  </div>
+                  <div v-else style="display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 150px; overflow-y: auto;">
+                    <div
+                      v-for="snap in snapshotBackups"
+                      :key="snap.filename"
+                      style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 6px 10px; border-radius: 8px; background: var(--sw-panel-inset);"
+                    >
+                      <span>
+                        {{ new Date(snap.createdAtMs).toLocaleString() }}
+                        <small style="opacity: 0.7; margin-left: 6px;">({{ (snap.sizeBytes / 1024).toFixed(1) }} KB)</small>
+                      </span>
+                      <button
+                        type="button"
+                        class="mini-pill"
+                        :disabled="snapshotBusy"
+                        @click="handleRestoreSnapshot(snap.filename)"
+                      >
+                        恢复此快照
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-group update-status-card" style="margin-top: 12px; border-color: rgba(255, 123, 138, 0.28);">
+                  <div class="update-header-row">
+                    <div>
+                      <div class="update-version-title">卸载星空工作台</div>
+                      <div class="update-version-sub">
+                        安全退出并移除工作台程序，自动恢复原生桌面图标，绝不删除桌面原文件。
+                      </div>
+                    </div>
+                    <button type="button" class="mini-pill danger" @click="openUninstallModal">
+                      卸载工作台
+                    </button>
+                  </div>
+                </div>
               </template>
 
               <template v-else-if="settingsTab === 'about'">
@@ -3343,6 +3551,54 @@ onUnmounted(() => {
         </div>
       </div>
     </Transition>
+
+    <!-- Uninstall Confirmation Modal -->
+    <div v-if="uninstallModalOpen" class="modal-mask" @click.self="closeUninstallModal">
+      <div class="modal-card" style="max-width: 440px;">
+        <h3>卸载星空工作台</h3>
+        <p class="modal-hint" style="line-height: 1.6;">
+          卸载前将自动关闭开机自启并恢复 Windows 原生桌面图标，<strong>绝不会删除你桌面上的任何原文件</strong>。
+        </p>
+        <div
+          v-if="installModeInfo"
+          style="font-size: 12px; padding: 8px 10px; border-radius: 8px; background: var(--sw-panel-inset); margin-bottom: 10px;"
+        >
+          <div>
+            运行模式：{{
+              installModeInfo.mode === 'installed'
+                ? '安装版（将调用卸载程序清理）'
+                : installModeInfo.mode === 'portable'
+                  ? '便携版（仅清理工作台程序文件）'
+                  : '独立运行模式（仅退出并按需清理配置）'
+            }}
+          </div>
+          <div style="opacity: 0.72; margin-top: 4px; word-break: break-all;">
+            数据目录：{{ installModeInfo.dataDir }}
+          </div>
+        </div>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 10px;">
+          <input v-model="uninstallDeleteData" type="checkbox" />
+          <span>同时删除本地配置、星域布局、自定义别名与缓存</span>
+        </label>
+        <div v-if="uninstallDeleteData" style="margin-bottom: 10px;">
+          <p class="modal-hint" style="margin-bottom: 6px; color: var(--sw-danger);">
+            请输入 <strong>卸载</strong> 二字以确认连同用户数据一并清理：
+          </p>
+          <input v-model="uninstallConfirmInput" type="text" placeholder="请输入：卸载" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" @click="closeUninstallModal">取消</button>
+          <button
+            type="button"
+            class="pill-btn danger"
+            :disabled="!canConfirmUninstall"
+            @click="confirmUninstallWorkbench"
+          >
+            {{ uninstallCountdown > 0 ? `确认卸载 (${uninstallCountdown}s)` : '确认卸载' }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- Virtual Alias Modal -->
     <div v-if="aliasModal" class="modal-mask" @click.self="aliasModal = null">
