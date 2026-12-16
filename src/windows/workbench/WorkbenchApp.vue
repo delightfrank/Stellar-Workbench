@@ -328,6 +328,25 @@ const mergedItems = computed<DesktopItem[]>(() => {
   }));
 });
 
+const mappedFolderPaths = computed(() =>
+  Array.from(
+    new Set(
+      (workspacesData.value?.workspaces ?? [])
+        .flatMap((ws) => ws.widgets)
+        .map((w) => w.mappedFolderPath?.trim())
+        .filter((p): p is string => Boolean(p)),
+    ),
+  ),
+);
+
+watch(
+  mappedFolderPaths,
+  (paths) => {
+    void tauriBridge.syncWatchedFolders(paths);
+  },
+  { immediate: true },
+);
+
 const pinnedPaths = computed(() => workspacesData.value?.pinnedPaths ?? []);
 
 const dockItems = computed(() =>
@@ -1877,6 +1896,45 @@ function onGlobalKeydown(e: KeyboardEvent): void {
 }
 
 let unlistenVisibility: (() => void) | null = null;
+let bgClipTimer: ReturnType<typeof setInterval> | null = null;
+let bgLastClipSeq = -1;
+
+async function pollBackgroundClipboard(): Promise<void> {
+  try {
+    const img = await tauriBridge.readClipboardImage();
+    if (img && img.seq !== bgLastClipSeq) {
+      bgLastClipSeq = img.seq;
+      const saved =
+        (await tauriBridge.pluginStorageGet<
+          Array<{ id: string; kind?: string; text: string; imagePath?: string; thumbDataUrl?: string; pinned: boolean }>
+        >('com.stellar.clipboard', 'history')) ?? [];
+      const filtered = saved.filter((e) => !(e.kind === 'image' && e.imagePath === img.filePath));
+      filtered.unshift({
+        id: String(Date.now()),
+        kind: 'image',
+        text: `截图 #${img.seq}`,
+        imagePath: img.filePath,
+        thumbDataUrl: img.thumbDataUrl,
+        pinned: false,
+      });
+      await tauriBridge.pluginStorageSet('com.stellar.clipboard', 'history', filtered.slice(0, 25));
+      return;
+    }
+    const txt = await tauriBridge.readClipboardText();
+    if (txt && txt[0] !== bgLastClipSeq && txt[1]?.trim()) {
+      bgLastClipSeq = txt[0];
+      const saved =
+        (await tauriBridge.pluginStorageGet<
+          Array<{ id: string; kind?: string; text: string; imagePath?: string; thumbDataUrl?: string; pinned: boolean }>
+        >('com.stellar.clipboard', 'history')) ?? [];
+      const filtered = saved.filter((e) => !(e.kind !== 'image' && e.text === txt[1]));
+      filtered.unshift({ id: String(Date.now()), kind: 'text', text: txt[1], pinned: false });
+      await tauriBridge.pluginStorageSet('com.stellar.clipboard', 'history', filtered.slice(0, 25));
+    }
+  } catch {
+    // Ignore transient clipboard lock
+  }
+}
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
@@ -1917,6 +1975,9 @@ onMounted(async () => {
     unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
       aiOpen.value = true;
     });
+    bgClipTimer = setInterval(() => {
+      void pollBackgroundClipboard();
+    }, 4000);
     unlistenUpdateProgress = await tauriBridge.onUpdateProgress((p) => {
       updateProgress.value = {
         active: p.stage === 'downloading' || p.stage === 'installing',
@@ -1988,6 +2049,7 @@ onUnmounted(() => {
   if (unlistenUpdateProgress) unlistenUpdateProgress();
   if (unlistenExternalDrop) unlistenExternalDrop();
   if (unlistenVisibility) unlistenVisibility();
+  if (bgClipTimer) clearInterval(bgClipTimer);
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>

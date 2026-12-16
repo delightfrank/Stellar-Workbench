@@ -6,7 +6,10 @@ import { tauriBridge } from '@/core/tauri-bridge';
 
 interface ClipEntry {
   id: string;
+  kind?: 'text' | 'image';
   text: string;
+  imagePath?: string;
+  thumbDataUrl?: string;
   pinned: boolean;
 }
 
@@ -21,14 +24,19 @@ const emit = defineEmits<{
 
 const entries = ref<ClipEntry[]>([]);
 const query = ref('');
+const kindFilter = ref<'all' | 'text' | 'image'>('all');
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  const list = q
-    ? entries.value.filter((e) => e.text.toLowerCase().includes(q))
-    : entries.value;
+  const list = entries.value.filter((e) => {
+    const isImg = e.kind === 'image';
+    if (kindFilter.value === 'image' && !isImg) return false;
+    if (kindFilter.value === 'text' && isImg) return false;
+    if (!q) return true;
+    return (e.text || '').toLowerCase().includes(q);
+  });
   return list.slice(0, 30);
 });
 
@@ -36,28 +44,52 @@ async function loadAndRefresh(): Promise<void> {
   const saved = await tauriBridge.pluginStorageGet<ClipEntry[]>('com.stellar.clipboard', 'history');
   if (saved) entries.value = saved;
 
-  const latest = await tauriBridge.readClipboardText();
-  if (latest && latest[1]?.trim()) {
-    const text = latest[1];
-    const idx = entries.value.findIndex((e) => e.text === text);
+  const img = await tauriBridge.readClipboardImage();
+  if (img) {
+    const idx = entries.value.findIndex((e) => e.kind === 'image' && e.imagePath === img.filePath);
     if (idx >= 0) {
       const [item] = entries.value.splice(idx, 1);
       entries.value.unshift(item);
     } else {
-      entries.value.unshift({ id: String(Date.now()), text, pinned: false });
+      entries.value.unshift({
+        id: String(Date.now()),
+        kind: 'image',
+        text: `截图 #${img.seq}`,
+        imagePath: img.filePath,
+        thumbDataUrl: img.thumbDataUrl,
+        pinned: false,
+      });
     }
-    if (entries.value.length > 25) {
-      const pinned = entries.value.filter((e) => e.pinned);
-      const unpinned = entries.value.filter((e) => !e.pinned).slice(0, Math.max(0, 25 - pinned.length));
-      entries.value = [...pinned, ...unpinned];
+  } else {
+    const latest = await tauriBridge.readClipboardText();
+    if (latest && latest[1]?.trim()) {
+      const text = latest[1];
+      const idx = entries.value.findIndex((e) => e.kind !== 'image' && e.text === text);
+      if (idx >= 0) {
+        const [item] = entries.value.splice(idx, 1);
+        entries.value.unshift(item);
+      } else {
+        entries.value.unshift({ id: String(Date.now()), kind: 'text', text, pinned: false });
+      }
     }
-    void tauriBridge.pluginStorageSet('com.stellar.clipboard', 'history', entries.value);
   }
+
+  if (entries.value.length > 25) {
+    const pinned = entries.value.filter((e) => e.pinned);
+    const unpinned = entries.value.filter((e) => !e.pinned).slice(0, Math.max(0, 25 - pinned.length));
+    entries.value = [...pinned, ...unpinned];
+  }
+  void tauriBridge.pluginStorageSet('com.stellar.clipboard', 'history', entries.value);
 }
 
 async function copyEntry(entry: ClipEntry): Promise<void> {
-  await tauriBridge.writeClipboardText(entry.text);
-  emit('copied', '已复制到剪贴板');
+  if (entry.kind === 'image' && entry.imagePath) {
+    await tauriBridge.writeClipboardImage(entry.imagePath);
+    emit('copied', '已将图片回填到剪贴板');
+  } else {
+    await tauriBridge.writeClipboardText(entry.text);
+    emit('copied', '已复制到剪贴板');
+  }
   emit('close');
 }
 
@@ -122,6 +154,18 @@ watch(
             type="text"
             placeholder="筛选历史剪贴板片段…"
           />
+          <div class="qp-filter-pills">
+            <button
+              v-for="tab in ([['all', '全部'], ['text', '文本'], ['image', '图片']] as const)"
+              :key="tab[0]"
+              type="button"
+              class="qp-filter-pill"
+              :class="{ active: kindFilter === tab[0] }"
+              @click="kindFilter = tab[0]; activeIndex = 0"
+            >
+              {{ tab[1] }}
+            </button>
+          </div>
         </div>
 
         <div class="qp-list">
@@ -136,6 +180,12 @@ watch(
             @mouseenter="activeIndex = idx"
             @click="copyEntry(item)"
           >
+            <img
+              v-if="item.kind === 'image' && item.thumbDataUrl"
+              :src="item.thumbDataUrl"
+              alt="clip"
+              class="qp-thumb"
+            />
             <div class="qp-text">{{ item.text }}</div>
             <button
               type="button"
@@ -290,6 +340,38 @@ watch(
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-all;
+}
+
+.qp-thumb {
+  width: 64px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--sw-modal-border);
+  flex-shrink: 0;
+}
+
+.qp-filter-pills {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qp-filter-pill {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-modal-border);
+  background: transparent;
+  color: var(--sw-modal-sub);
+  cursor: pointer;
+}
+
+.qp-filter-pill.active {
+  background: var(--sw-accent);
+  border-color: var(--sw-accent);
+  color: var(--sw-accent-contrast);
+  font-weight: 600;
 }
 
 .qp-pin-btn {

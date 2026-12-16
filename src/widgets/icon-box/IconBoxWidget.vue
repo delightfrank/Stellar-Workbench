@@ -114,10 +114,24 @@ watch(
   { immediate: true },
 );
 
-onMounted(() => {
+let unlistenFolderChanged: (() => void) | null = null;
+
+onMounted(async () => {
   if (props.widget.mappedFolderPath) {
     void refreshMappedFolder();
   }
+  unlistenFolderChanged = await tauriBridge.onFolderChanged((changedDir) => {
+    const mine = props.widget.mappedFolderPath;
+    if (!mine) return;
+    if (changedDir.replace(/\//g, '\\').toLowerCase() === mine.replace(/\//g, '\\').toLowerCase()) {
+      void refreshMappedFolder();
+    }
+  });
+});
+
+onUnmounted(() => {
+  if (unlistenFolderChanged) unlistenFolderChanged();
+  window.removeEventListener('mousedown', onWindowMouseDown);
 });
 
 // Folder Stack Popover state (strictly read-only preview)
@@ -626,6 +640,13 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           @click="openFolderStack($event, contextItem.item.targetPath || contextItem.item.path, contextItem.item.alias || contextItem.item.name); closeContextMenu()"
         >
           气泡预览文件夹
+        </button>
+        <button
+          v-if="!isHttpUrl(contextItem.item.path)"
+          type="button"
+          @click="tauriBridge.copyFilesToClipboard([contextItem.item.path]); closeContextMenu()"
+        >
+          复制文件
         </button>
         <button
           v-if="!isHttpUrl(contextItem.item.path)"
