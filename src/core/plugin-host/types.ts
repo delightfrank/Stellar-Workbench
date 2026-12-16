@@ -94,8 +94,12 @@ export interface GridWidgetPlacement {
 export interface MediaSessionInfo {
   title: string;
   artist: string;
+  album?: string;
   status: string;
   sourceApp: string;
+  positionSec?: number;
+  durationSec?: number;
+  coverDataUrl?: string | null;
 }
 
 export interface WorkspaceBackground {

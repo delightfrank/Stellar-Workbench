@@ -15,12 +15,43 @@ const emit = defineEmits<{
 
 const workbenchVisible = useWorkbenchVisible();
 const session = ref<MediaSessionInfo | null>(null);
-let timer: ReturnType<typeof setInterval> | null = null;
+const livePos = ref(0);
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let tickTimer: ReturnType<typeof setInterval> | null = null;
 
 const isPlaying = computed(() => session.value?.status === 'Playing');
+const durationSec = computed(() => Math.max(0, session.value?.durationSec ?? 0));
+const progressPct = computed(() => {
+  if (durationSec.value <= 0) return isPlaying.value ? 35 : 0;
+  return Math.min(100, Math.max(0, (livePos.value / durationSec.value) * 100));
+});
+
+const sourceLabel = computed(() => {
+  const raw = (session.value?.sourceApp ?? '').toLowerCase();
+  if (!raw) return '';
+  if (raw.includes('qqmusic')) return 'QQ音乐';
+  if (raw.includes('cloudmusic')) return '网易云';
+  if (raw.includes('spotify')) return 'Spotify';
+  if (raw.includes('msedge')) return 'Edge';
+  if (raw.includes('chrome')) return 'Chrome';
+  return raw.replace(/\.exe$/i, '');
+});
+
+function formatTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
 
 async function pollMedia(): Promise<void> {
-  session.value = await tauriBridge.getMediaSession();
+  const next = await tauriBridge.getMediaSession();
+  session.value = next;
+  if (next) {
+    livePos.value = next.positionSec ?? 0;
+  } else {
+    livePos.value = 0;
+  }
 }
 
 async function sendCmd(action: 'play_pause' | 'next' | 'prev'): Promise<void> {
@@ -31,17 +62,29 @@ async function sendCmd(action: 'play_pause' | 'next' | 'prev'): Promise<void> {
 }
 
 function startPolling(): void {
-  if (timer) return;
-  void pollMedia();
-  timer = setInterval(() => {
+  if (!pollTimer) {
     void pollMedia();
-  }, 4000);
+    pollTimer = setInterval(() => {
+      void pollMedia();
+    }, 4000);
+  }
+  if (!tickTimer) {
+    tickTimer = setInterval(() => {
+      if (isPlaying.value && durationSec.value > 0 && livePos.value < durationSec.value) {
+        livePos.value = Math.min(durationSec.value, livePos.value + 1);
+      }
+    }, 1000);
+  }
 }
 
 function stopPolling(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (tickTimer) {
+    clearInterval(tickTimer);
+    tickTimer = null;
   }
 }
 
@@ -68,10 +111,26 @@ onUnmounted(() => {
     @start-move="(id, ev) => emit('startMove', id, ev)"
     @start-resize="(id, ev) => emit('startResize', id, ev)"
   >
+    <template #header-extra>
+      <div v-if="sourceLabel" class="app-pill">
+        <span v-if="isPlaying" class="eq-bars">
+          <i /><i /><i />
+        </span>
+        <span>{{ sourceLabel }}</span>
+      </div>
+    </template>
+
     <div class="media-body">
       <div class="vinyl-disc" :class="{ spinning: isPlaying }">
         <div class="vinyl-grooves" />
-        <div class="vinyl-label">
+        <div class="vinyl-center">
+          <img
+            v-if="session?.coverDataUrl"
+            :src="session.coverDataUrl"
+            alt="cover"
+            class="vinyl-cover"
+          />
+          <div v-else class="vinyl-label-fallback" />
           <span class="vinyl-hole" />
         </div>
       </div>
@@ -79,11 +138,23 @@ onUnmounted(() => {
       <div class="media-info">
         <div class="track-title">{{ session?.title || '当前无媒体播放' }}</div>
         <div class="track-artist">
-          {{ session?.artist || '打开 QQ音乐 / 网易云 / 浏览器即可同步' }}
+          <template v-if="session">
+            {{ session.artist || '未知歌手' }}
+            <span v-if="session.album && session.album !== session.title"> · {{ session.album }}</span>
+          </template>
+          <template v-else>打开 QQ音乐 / 网易云 / 浏览器即可同步</template>
         </div>
-        <div class="track-bar">
-          <div class="track-bar-fill" :class="{ active: isPlaying }" />
+
+        <div class="progress-wrap">
+          <div class="track-bar">
+            <div class="track-bar-fill" :style="{ width: `${progressPct}%` }" />
+          </div>
+          <div v-if="durationSec > 0" class="time-row">
+            <span>{{ formatTime(livePos) }}</span>
+            <span>{{ formatTime(durationSec) }}</span>
+          </div>
         </div>
+
         <div class="transport-row">
           <button type="button" class="ctrl-btn" title="上一首" @click="sendCmd('prev')">⏮</button>
           <button type="button" class="ctrl-btn main" title="播放 / 暂停" @click="sendCmd('play_pause')">
@@ -97,6 +168,47 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.app-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: var(--sw-panel-inset);
+  border: 1px solid var(--sw-hairline);
+  color: var(--sw-text-muted);
+}
+
+.eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 9px;
+}
+
+.eq-bars i {
+  display: block;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--sw-accent);
+  animation: eq-bounce 0.7s ease-in-out infinite alternate;
+}
+
+.eq-bars i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.eq-bars i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes eq-bounce {
+  from { height: 3px; }
+  to { height: 9px; }
+}
+
 .media-body {
   height: 100%;
   display: flex;
@@ -106,16 +218,16 @@ onUnmounted(() => {
 
 .vinyl-disc {
   position: relative;
-  width: 68px;
-  height: 68px;
+  width: 78px;
+  height: 78px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: radial-gradient(circle at center, #222633 0%, #0b0d14 70%, #1c202c 100%);
-  border: 2px solid var(--sw-border);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  background: radial-gradient(circle at center, #262b38 0%, #0b0d14 68%, #1d2230 100%);
+  border: 2px solid var(--sw-border-strong);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   display: grid;
   place-items: center;
-  animation: vinyl-spin 6s linear infinite;
+  animation: vinyl-spin 8s linear infinite;
   animation-play-state: paused;
 }
 
@@ -124,35 +236,47 @@ onUnmounted(() => {
 }
 
 @keyframes vinyl-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .vinyl-grooves {
   position: absolute;
-  inset: 7px;
+  inset: 6px;
   border-radius: 50%;
-  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
 }
 
-.vinyl-label {
-  width: 24px;
-  height: 24px;
+.vinyl-center {
+  position: relative;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: var(--sw-accent);
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
   display: grid;
   place-items: center;
 }
 
+.vinyl-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vinyl-label-fallback {
+  width: 100%;
+  height: 100%;
+  background: var(--sw-accent);
+}
+
 .vinyl-hole {
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: #0b0d14;
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
 }
 
 .media-info {
@@ -164,7 +288,7 @@ onUnmounted(() => {
 }
 
 .track-title {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--sw-starlight);
   white-space: nowrap;
@@ -180,26 +304,33 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 
-.track-bar {
-  height: 3px;
-  border-radius: 999px;
-  background: var(--sw-panel-inset);
-  overflow: hidden;
+.progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   margin: 2px 0;
 }
 
-.track-bar-fill {
-  width: 35%;
-  height: 100%;
+.track-bar {
+  height: 4px;
   border-radius: 999px;
-  background: var(--sw-text-muted);
-  opacity: 0.45;
+  background: var(--sw-panel-inset);
+  overflow: hidden;
 }
 
-.track-bar-fill.active {
-  width: 68%;
+.track-bar-fill {
+  height: 100%;
+  border-radius: 999px;
   background: var(--sw-accent);
-  opacity: 1;
+  transition: width 300ms linear;
+}
+
+.time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sw-text-muted);
 }
 
 .transport-row {
