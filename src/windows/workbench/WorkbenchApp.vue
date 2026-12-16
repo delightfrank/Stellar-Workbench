@@ -3552,24 +3552,24 @@ onUnmounted(() => {
 }
 
 .settings-modal {
-  width: min(840px, 92vw);
-  height: min(620px, 86vh);
+  width: min(900px, 92vw);
+  height: min(660px, 86vh);
   display: grid;
-  grid-template-columns: 204px 1fr;
-  background: var(--sw-card-sheen), var(--sw-surface-elevated);
-  backdrop-filter: blur(24px);
-  border: 1px solid var(--sw-border-strong);
+  grid-template-columns: 224px 1fr;
+  background: var(--sw-modal-bg);
+  border: 1px solid var(--sw-modal-border);
   border-radius: 16px;
-  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  box-shadow: var(--sw-shadow-elevated);
+  color: var(--sw-modal-text);
   overflow: hidden;
 }
 
 .settings-sidebar {
   display: flex;
   flex-direction: column;
-  padding: 18px 12px 14px;
-  background: var(--sw-panel-inset);
-  border-right: 1px solid var(--sw-hairline);
+  padding: 20px 14px 14px;
+  background: var(--sw-modal-sidebar);
+  border-right: 1px solid var(--sw-modal-border);
 }
 
 .settings-brand {
@@ -3677,31 +3677,43 @@ onUnmounted(() => {
 }
 
 .settings-nav-btn {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 12px;
+  gap: 10px;
+  padding: 9px 12px;
   border-radius: 8px;
   border: none;
   background: transparent;
-  color: var(--sw-text-muted);
-  font-size: 12.5px;
+  color: var(--sw-modal-sub);
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background 140ms ease, color 140ms ease;
 }
 
 .settings-nav-btn:hover {
-  background: var(--sw-surface-hover);
-  color: var(--sw-starlight);
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
 }
 
 .settings-nav-btn.active {
-  background: var(--sw-accent-soft);
-  color: var(--sw-starlight);
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--sw-accent), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.settings-nav-btn.active::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--sw-accent);
 }
 
 .settings-nav-btn.active :deep(.minimal-icon) {
@@ -3738,14 +3750,15 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 22px;
-  border-bottom: 1px solid var(--sw-hairline);
+  padding: 20px 28px 14px;
+  border-bottom: 1px solid var(--sw-modal-border);
 }
 
 .settings-main-header h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 19px;
   font-weight: 600;
+  color: var(--sw-modal-text);
 }
 
 .settings-header-actions {
@@ -3758,21 +3771,20 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 18px 28px 28px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .settings-group {
-  padding: 14px 16px;
+  padding: 16px 18px;
   border-radius: 12px;
-  background: var(--sw-panel-inset);
-  border: 1px solid var(--sw-hairline);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: var(--sw-modal-card);
+  border: 1px solid var(--sw-modal-border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .settings-group > .setting-row + .setting-row {

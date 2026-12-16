@@ -805,6 +805,10 @@ test('computeThemeCssVars outputs transparent zero shadow when cardShadow/dockSh
   assert.equal(light['--sw-menu-text'], '#0f172a');
   assert.equal(light['--sw-danger'], '#dc2626');
   assert.equal(light['--sw-label-shadow'], 'none');
+  assert.equal(light['--sw-modal-bg'], '#f6f7f9');
+  assert.equal(light['--sw-modal-text'], '#1e2430');
+  assert.equal(mid['--sw-modal-bg'], '#1c1e24');
+  assert.equal(mid['--sw-modal-text'], '#e6e8ee');
 });
 
 test('computeDockItems excludes dockExcludedPaths across pinned, frequent, and starter tiers', () => {
