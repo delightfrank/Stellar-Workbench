@@ -127,6 +127,8 @@ pub fn run() {
                     storage::prune_cache_dir(&dir.join("icon-cache"), 30, 32 * 1024 * 1024);
                     storage::prune_cache_dir(&dir.join("clipboard-cache"), 14, 48 * 1024 * 1024);
                 }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                storage::maybe_create_daily_snapshot();
             });
             Ok(())
         })
@@ -143,6 +145,7 @@ pub fn run() {
             launcher::run_system_action,
             launcher::move_to_recycle_bin,
             launcher::empty_recycle_bin,
+            launcher::transfer_files_to_folder,
             media_control::get_media_session,
             media_control::send_media_command,
             file_indexer::rebuild_file_index,
@@ -198,6 +201,8 @@ pub fn run() {
             storage::create_snapshot_backup,
             storage::restore_snapshot_backup,
             storage::delete_snapshot_backup,
+            storage::check_recovery_prompt,
+            storage::dismiss_recovery_prompt,
             tray::show_orb_context_menu,
             window_control::list_external_windows,
             window_control::control_external_window,

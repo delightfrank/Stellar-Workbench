@@ -49,6 +49,7 @@ export interface WorkbenchConfig {
   autoStart: boolean;
   hideNativeIconsOnStart?: boolean;
   fullscreenQuietMode?: boolean;
+  dailyAutoSnapshot?: boolean;
   restoreNativeIconsOnExit: boolean;
   autoRouteEnabled: boolean;
   autoRouteRules: AutoRouteRule[];

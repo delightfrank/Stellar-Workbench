@@ -59,7 +59,7 @@ import {
   type UpdateCheckResult,
 } from '@/core/update/versionCheck';
 import pkg from '../../../package.json';
-import { applyLayoutPreset, type LayoutPresetId } from '@/core/canvas/layoutMath';
+import { applyLayoutPreset, compactLayoutWidgets, type LayoutPresetId } from '@/core/canvas/layoutMath';
 import { BUILTIN_WIDGET_CATALOG } from '@/core/plugin-host/registry';
 import { pluginActionBus } from '@/core/plugin-host/actionBus';
 import { registerBuiltinPluginTools } from '@/core/plugin-host/builtinTools';
@@ -1416,9 +1416,113 @@ async function handleApplyLayoutPreset(preset: LayoutPresetId): Promise<void> {
   if (!activeWorkspace.value) return;
   pushUndo('一键美学排版');
   activeWorkspace.value.widgets = applyLayoutPreset(activeWorkspace.value.widgets, preset);
+  if (currentTopologyKey.value) {
+    capturePageTopologySnapshot(activeWorkspace.value, currentTopologyKey.value);
+  }
   await persistWorkspaces();
   const label = preset === 'hero-left' ? '左主右辅' : preset === 'three-col' ? '均衡三栏' : '紧凑网格';
   showToast(`已应用排版：${label}`);
+}
+
+async function handleCompactAlign(): Promise<void> {
+  if (!activeWorkspace.value) return;
+  pushUndo('紧凑自动对齐');
+  activeWorkspace.value.widgets = compactLayoutWidgets(activeWorkspace.value.widgets);
+  if (currentTopologyKey.value) {
+    capturePageTopologySnapshot(activeWorkspace.value, currentTopologyKey.value);
+  }
+  await persistWorkspaces();
+  showToast('已完成紧凑自动对齐（Ctrl+Z 可撤销）');
+}
+
+const mappedDropModal = ref<{
+  paths: string[];
+  targetBoxId: string;
+  targetDir: string;
+  boxTitle: string;
+} | null>(null);
+
+async function resolveMappedDrop(mode: 'copy' | 'move' | 'shortcut'): Promise<void> {
+  const modal = mappedDropModal.value;
+  mappedDropModal.value = null;
+  if (!modal || !workspacesData.value) return;
+  if (mode === 'shortcut') {
+    const entries = await tauriBridge.inspectExternalPaths(modal.paths);
+    if (entries.length === 0) return;
+    pushUndo('拖入外部快捷方式');
+    const existingDesktop = new Set(scannedItems.value.map((i) => i.path));
+    const newExt = [...(workspacesData.value.externalEntries ?? [])];
+    for (const entry of entries) {
+      if (!existingDesktop.has(entry.path) && !newExt.some((e) => e.path === entry.path)) {
+        newExt.push(entry);
+      }
+    }
+    workspacesData.value = moveItemsToBox(
+      { ...workspacesData.value, externalEntries: newExt },
+      entries.map((e) => e.path),
+      modal.targetBoxId,
+    );
+    await persistWorkspaces();
+    showToast(`已添加 ${entries.length} 项快捷方式`);
+    return;
+  }
+  try {
+    const count = await tauriBridge.transferFilesToFolder(modal.paths, modal.targetDir, mode);
+    showToast(`${mode === 'move' ? '移动' : '复制'}了 ${count} 个项目到「${modal.boxTitle}」`);
+  } catch (err) {
+    showToast(`操作失败：${String(err)}`);
+  }
+}
+
+const recoverySnapshotModal = ref<{
+  filename: string;
+  createdAtMs: number;
+  sizeBytes: number;
+} | null>(null);
+
+async function confirmRecoveryRestore(): Promise<void> {
+  const snap = recoverySnapshotModal.value;
+  recoverySnapshotModal.value = null;
+  if (!snap) return;
+  await handleRestoreSnapshot(snap.filename);
+  await tauriBridge.dismissRecoveryPrompt().catch(() => {});
+}
+
+async function dismissRecoveryModal(): Promise<void> {
+  recoverySnapshotModal.value = null;
+  await tauriBridge.dismissRecoveryPrompt().catch(() => {});
+}
+
+async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
+  switch (actionId) {
+    case 'compact-align':
+      await handleCompactAlign();
+      break;
+    case 'clear-cache':
+      await handleClearCaches();
+      break;
+    case 'create-snapshot':
+      await handleCreateSnapshot();
+      break;
+    case 'export-diagnostic':
+      await handleExportDiagnosticBundle();
+      break;
+    case 'open-settings':
+      settingsTab.value = 'general';
+      settingsOpen.value = true;
+      break;
+    case 'toggle-theme':
+      if (config.value) {
+        config.value.themeId = config.value.themeId === 'frost-light' ? 'starlight-mist' : 'frost-light';
+        applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
+        await updateConfig();
+        showToast(`已切换为${config.value.themeId === 'frost-light' ? '浅雾白' : '星雾深空'}主题`);
+      }
+      break;
+    case 'toggle-native-icons':
+      await tauriBridge.toggleNativeDesktopIcons();
+      break;
+  }
 }
 
 async function setWorkspaceBackground(bg: { mode: 'system' | 'gradient' | 'image'; gradientId?: string; imagePath?: string; dim?: number }): Promise<void> {
@@ -2229,6 +2333,10 @@ onMounted(async () => {
     await refreshDesktopItems();
     void refreshCacheStats();
     isAdminElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
+    const pendingRecovery = await tauriBridge.checkRecoveryPrompt().catch(() => null);
+    if (pendingRecovery) {
+      recoverySnapshotModal.value = pendingRecovery;
+    }
     await syncTopologySnapshot(true);
     window.addEventListener('resize', scheduleTopologyHeal);
     unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
@@ -2266,6 +2374,16 @@ onMounted(async () => {
         externalHoverBoxId.value = null;
         const paths = ev.paths ?? [];
         if (paths.length === 0 || !workspacesData.value) return;
+        const targetBox = activeWorkspace.value?.widgets.find((w) => w.id === targetBoxId);
+        if (targetBox?.mappedFolderPath) {
+          mappedDropModal.value = {
+            paths,
+            targetBoxId,
+            targetDir: targetBox.mappedFolderPath,
+            boxTitle: targetBox.title,
+          };
+          return;
+        }
         const entries = await tauriBridge.inspectExternalPaths(paths);
         if (entries.length === 0) return;
 
@@ -2626,6 +2744,7 @@ onUnmounted(() => {
       @run-workflow="handleRunWorkflow"
       @ask-ai="handleAskAiFromPalette"
       @quick-capture="handleQuickCapture"
+      @run-workbench-action="handleWorkbenchPaletteAction"
     />
 
     <QuickLookModal
@@ -3450,6 +3569,10 @@ onUnmounted(() => {
                       {{ snapshotBusy ? '处理中…' : '立即创建快照' }}
                     </button>
                   </div>
+                  <div class="setting-row" style="margin-top: 8px; padding-bottom: 4px;">
+                    <span>每日首次启动自动快照</span>
+                    <ToggleSwitch v-model="config.dailyAutoSnapshot" @change="updateConfig" />
+                  </div>
                   <div v-if="snapshotBackups.length === 0" style="font-size: 12px; opacity: 0.72; margin-top: 8px;">
                     暂无历史快照，点击右上角「立即创建快照」即可备份当前配置。
                   </div>
@@ -3575,6 +3698,38 @@ onUnmounted(() => {
         </div>
       </div>
     </Transition>
+
+    <!-- Mapped Folder Drop Modal -->
+    <div v-if="mappedDropModal" class="modal-mask" @click.self="mappedDropModal = null">
+      <div class="modal-card" style="max-width: 420px;">
+        <h3>拖入映射文件夹「{{ mappedDropModal.boxTitle }}」</h3>
+        <p class="modal-hint">
+          已拖入 {{ mappedDropModal.paths.length }} 个项目，目标目录：{{ mappedDropModal.targetDir }}
+        </p>
+        <div class="modal-actions" style="flex-wrap: wrap; justify-content: flex-end;">
+          <button type="button" class="pill-btn" @click="mappedDropModal = null">取消</button>
+          <button type="button" class="pill-btn" @click="resolveMappedDrop('shortcut')">仅快捷方式</button>
+          <button type="button" class="pill-btn" @click="resolveMappedDrop('move')">移动到文件夹</button>
+          <button type="button" class="pill-btn primary" @click="resolveMappedDrop('copy')">复制到文件夹</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Disaster Recovery Modal -->
+    <div v-if="recoverySnapshotModal" class="modal-mask" @click.self="dismissRecoveryModal">
+      <div class="modal-card" style="max-width: 430px;">
+        <h3>检测到配置文件异常</h3>
+        <p class="modal-hint" style="line-height: 1.6;">
+          工作台检测到上次配置文件损坏并已自动备份。发现可用的最近快照（{{
+            new Date(recoverySnapshotModal.createdAtMs).toLocaleString()
+          }}），是否立即恢复？
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" @click="dismissRecoveryModal">全新开始</button>
+          <button type="button" class="pill-btn primary" @click="confirmRecoveryRestore">一键恢复此快照</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Uninstall Confirmation Modal -->
     <div v-if="uninstallModalOpen" class="modal-mask" @click.self="closeUninstallModal">

@@ -901,3 +901,15 @@ test('topologyLayout builds stable keys and saves/restores per-topology widget b
 
   assert.equal(applyPageTopologySnapshot(page, '1:3840x2160*'), false);
 });
+
+test('compactLayoutWidgets eliminates vertical gaps while preserving order', async () => {
+  const { compactLayoutWidgets } = await import('../src/core/canvas/layoutMath.ts');
+  const widgets = [
+    { id: 'a', pluginId: 'com.stellar.icon-box', title: 'A', col: 1, row: 1, w: 6, h: 3, itemPaths: [] },
+    { id: 'b', pluginId: 'com.stellar.icon-box', title: 'B', col: 1, row: 7, w: 6, h: 3, itemPaths: [] },
+  ];
+  const compacted = compactLayoutWidgets(widgets, 12);
+  assert.equal(compacted[0].row, 1);
+  assert.equal(compacted[1].row, 1);
+  assert.equal(compacted[1].col, 7);
+});

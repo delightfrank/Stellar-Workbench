@@ -205,3 +205,118 @@ pub fn move_to_recycle_bin(path: String) -> Result<(), String> {
         Err("move_to_recycle_bin is only supported on Windows".to_string())
     }
 }
+
+pub(crate) fn resolve_unique_dest_path(target_dir: &std::path::Path, file_name: &str) -> std::path::PathBuf {
+    let direct = target_dir.join(file_name);
+    if !direct.exists() {
+        return direct;
+    }
+    let src_path = std::path::Path::new(file_name);
+    let stem = src_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name);
+    let ext = src_path.extension().and_then(|s| s.to_str());
+
+    for idx in 1..1000 {
+        let candidate_name = match ext {
+            Some(e) if !e.is_empty() => format!("{stem} ({idx}).{e}"),
+            _ => format!("{stem} ({idx})"),
+        };
+        let candidate = target_dir.join(candidate_name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    target_dir.join(format!("{stem} (copy)"))
+}
+
+fn copy_path_recursively(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    if src.is_dir() {
+        std::fs::create_dir_all(dst).map_err(|e| format!("创建目录失败: {e}"))?;
+        let entries = std::fs::read_dir(src).map_err(|e| format!("读取目录失败: {e}"))?;
+        for entry in entries.flatten() {
+            let child_src = entry.path();
+            let child_dst = dst.join(entry.file_name());
+            copy_path_recursively(&child_src, &child_dst)?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(src, dst)
+            .map(|_| ())
+            .map_err(|e| format!("复制文件失败: {e}"))
+    }
+}
+
+#[tauri::command]
+pub fn transfer_files_to_folder(
+    source_paths: Vec<String>,
+    target_dir: String,
+    mode: String,
+) -> Result<usize, String> {
+    let target = std::path::PathBuf::from(&target_dir);
+    if !target.is_dir() {
+        return Err("目标映射目录不存在".to_string());
+    }
+    let mut count = 0usize;
+    for raw in source_paths {
+        let src = std::path::PathBuf::from(&raw);
+        if !src.exists() {
+            continue;
+        }
+        if src.parent() == Some(target.as_path()) || target.starts_with(&src) {
+            continue;
+        }
+        let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let dest = resolve_unique_dest_path(&target, name);
+        if mode == "move" {
+            if std::fs::rename(&src, &dest).is_err() {
+                copy_path_recursively(&src, &dest)?;
+                if dest.exists() {
+                    if src.is_dir() {
+                        std::fs::remove_dir_all(&src).map_err(|e| format!("清理源目录失败: {e}"))?;
+                    } else {
+                        std::fs::remove_file(&src).map_err(|e| format!("清理源文件失败: {e}"))?;
+                    }
+                }
+            }
+        } else {
+            copy_path_recursively(&src, &dest)?;
+        }
+        count += 1;
+    }
+    Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_unique_dest_path, transfer_files_to_folder};
+    use std::fs;
+
+    #[test]
+    fn resolve_unique_dest_path_avoids_overwrite() {
+        let base = std::env::temp_dir().join(format!("sw_xfer_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("dst")).unwrap();
+        fs::write(base.join("dst").join("note.txt"), b"old").unwrap();
+
+        let unique = resolve_unique_dest_path(&base.join("dst"), "note.txt");
+        assert_eq!(unique.file_name().unwrap().to_string_lossy(), "note (1).txt");
+
+        let src_file = base.join("note.txt");
+        fs::write(&src_file, b"new").unwrap();
+        let moved = transfer_files_to_folder(
+            vec![src_file.to_string_lossy().to_string()],
+            base.join("dst").to_string_lossy().to_string(),
+            "copy".to_string(),
+        )
+        .unwrap();
+        assert_eq!(moved, 1);
+        assert_eq!(fs::read(base.join("dst").join("note.txt")).unwrap(), b"old");
+        assert_eq!(fs::read(base.join("dst").join("note (1).txt")).unwrap(), b"new");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}

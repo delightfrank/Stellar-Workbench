@@ -25,12 +25,23 @@ const emit = defineEmits<{
   runWorkflow: [scene: WorkflowScene];
   askAi: [prompt: string];
   quickCapture: [payload: { kind: 'todo' | 'note'; text: string }];
+  runWorkbenchAction: [actionId: string];
 }>();
+
+const WORKBENCH_ACTIONS: Array<{ id: string; name: string; subtitle: string; keywords: string }> = [
+  { id: 'compact-align', name: '紧凑自动对齐', subtitle: '保序消除当前星域多余空隙', keywords: '对齐 整理 排版 消空隙 align compact' },
+  { id: 'clear-cache', name: '一键清理本地缓存', subtitle: '清理过期图标与截图缩略图缓存', keywords: '清理 缓存 空间 垃圾 cache clear' },
+  { id: 'create-snapshot', name: '立即创建配置快照', subtitle: '备份当前配置与星域布局到时光机', keywords: '快照 备份 时光机 snapshot backup' },
+  { id: 'export-diagnostic', name: '导出脱敏诊断包', subtitle: '生成不含个人路径与密钥的排障报告', keywords: '诊断 排障 日志 导出 diagnostic' },
+  { id: 'open-settings', name: '打开设置中心', subtitle: '进入工作台常规、外观与维护设置', keywords: '设置 偏好 主题 settings' },
+  { id: 'toggle-theme', name: '快速切换深色 / 浅色主题', subtitle: '在星雾深空与浅雾白之间一键切换', keywords: '主题 浅色 深色 护眼 theme dark light' },
+  { id: 'toggle-native-icons', name: '显示 / 隐藏原生桌面图标', subtitle: '切换 Windows 系统原生桌面图标可见性', keywords: '桌面 图标 隐藏 恢复 desktop icons' },
+];
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';
 
 interface PaletteResult {
-  kind: 'file' | 'math' | 'system' | 'web' | 'workflow' | 'ai' | 'quick-todo' | 'quick-note';
+  kind: 'file' | 'math' | 'system' | 'web' | 'workflow' | 'ai' | 'quick-todo' | 'quick-note' | 'workbench-action';
   path: string;
   name: string;
   subtitle: string;
@@ -158,6 +169,21 @@ const combinedResults = computed<PaletteResult[]>(() => {
       });
     }
 
+    const ql = q.toLowerCase();
+    for (const act of WORKBENCH_ACTIONS) {
+      if (act.name.toLowerCase().includes(ql) || act.keywords.toLowerCase().includes(ql)) {
+        out.push({
+          kind: 'workbench-action',
+          path: `__wb_${act.id}__`,
+          name: act.name,
+          subtitle: act.subtitle,
+          category: 'app',
+          isDir: false,
+          sourceBadge: '工作台指令',
+          payload: act.id,
+        });
+      }
+    }
     for (const cmd of matchSystemCommands(q)) {
       out.push({
         kind: 'system',
@@ -266,6 +292,11 @@ async function executeResult(target: PaletteResult, ctrlKey = false): Promise<vo
   }
   if (target.kind === 'quick-note') {
     emit('quickCapture', { kind: 'note', text: String(target.payload ?? '') });
+    emit('close');
+    return;
+  }
+  if (target.kind === 'workbench-action') {
+    emit('runWorkbenchAction', String(target.payload ?? ''));
     emit('close');
     return;
   }

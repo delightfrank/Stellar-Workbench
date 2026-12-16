@@ -40,6 +40,7 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
   autoStart: false,
   hideNativeIconsOnStart: true,
   fullscreenQuietMode: true,
+  dailyAutoSnapshot: true,
   restoreNativeIconsOnExit: true,
   autoRouteEnabled: true,
   showClock: true,
@@ -930,5 +931,33 @@ export const tauriBridge = {
     if (isTauriRuntime()) {
       await invokeTauri<void>('delete_snapshot_backup', { filename });
     }
+  },
+
+  async checkRecoveryPrompt(): Promise<{
+    filename: string;
+    createdAtMs: number;
+    sizeBytes: number;
+  } | null> {
+    if (isTauriRuntime()) {
+      return invokeTauri('check_recovery_prompt');
+    }
+    return null;
+  },
+
+  async dismissRecoveryPrompt(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('dismiss_recovery_prompt');
+    }
+  },
+
+  async transferFilesToFolder(
+    sourcePaths: string[],
+    targetDir: string,
+    mode: 'copy' | 'move',
+  ): Promise<number> {
+    if (isTauriRuntime()) {
+      return invokeTauri<number>('transfer_files_to_folder', { sourcePaths, targetDir, mode });
+    }
+    return 0;
   },
 };

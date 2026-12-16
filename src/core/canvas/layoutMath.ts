@@ -169,3 +169,24 @@ export function applyLayoutPreset(
     return clampWidgetBounds({ ...w, col, row, w: 3, h: 4, collapsed: false });
   });
 }
+
+/**
+ * Compacts widgets upward/leftward while preserving their visual (row, col) order and eliminating gaps.
+ */
+export function compactLayoutWidgets(
+  widgets: GridWidgetPlacement[],
+  maxCols = 12,
+): GridWidgetPlacement[] {
+  const ordered = widgets
+    .map((w) => clampWidgetBounds(w, maxCols))
+    .sort((a, b) => a.row - b.row || a.col - b.col);
+  const placed: GridWidgetPlacement[] = [];
+
+  for (const item of ordered) {
+    const slot = findNextOpenSlot(placed, item.w, effectiveHeight(item), maxCols);
+    placed.push({ ...item, col: slot.col, row: slot.row });
+  }
+
+  const byId = new Map(placed.map((w) => [w.id, w]));
+  return widgets.map((w) => byId.get(w.id) ?? w);
+}
