@@ -13,6 +13,7 @@ import { tauriBridge } from '@/core/tauri-bridge';
 import {
   applyAutoRouteToInbox,
   computeDockItems,
+  computeRuleReorgPlan,
   deleteWidgetSafely,
   deleteWorkspaceSafely,
   hideItemsInWorkbench,
@@ -27,7 +28,9 @@ import {
   sortItemsInBox,
   unhideItemInWorkbench,
   type BoxSortMode,
+  type RuleReorgSuggestion,
 } from '@/core/workspace/reconciler';
+import { parseNetscapeBookmarksHtml, type ParsedBookmark } from '@/core/workspace/bookmarkImporter';
 import { UndoStack } from '@/core/workspace/undoHistory';
 import CommandPalette from '@/widgets/command-palette/CommandPalette.vue';
 import StarlightDock from '@/widgets/hero-dock/StarlightDock.vue';
@@ -1588,6 +1591,173 @@ function onBatchMoveSelect(e: Event): void {
   void handleMoveItems(Array.from(selectedPaths.value), targetId);
 }
 
+const bookmarkFileInputRef = ref<HTMLInputElement | null>(null);
+const bookmarkModal = ref<{
+  items: ParsedBookmark[];
+  selectedUrls: Set<string>;
+  search: string;
+  folder: string;
+  targetBoxId: string;
+} | null>(null);
+
+const bookmarkFolders = computed(() => {
+  if (!bookmarkModal.value) return [];
+  return Array.from(new Set(bookmarkModal.value.items.map((i) => i.folder)));
+});
+
+const filteredBookmarks = computed(() => {
+  const m = bookmarkModal.value;
+  if (!m) return [];
+  const q = m.search.trim().toLowerCase();
+  return m.items.filter((item) => {
+    if (m.folder !== '__all__' && item.folder !== m.folder) return false;
+    if (!q) return true;
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.url.toLowerCase().includes(q) ||
+      item.folder.toLowerCase().includes(q)
+    );
+  });
+});
+
+async function onBookmarkFileChange(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const html = await file.text();
+    const parsed = parseNetscapeBookmarksHtml(html);
+    if (parsed.length === 0) {
+      showToast('未在该 HTML 文件中解析到有效书签');
+      return;
+    }
+    const defaultBox =
+      allCategoryBoxes.value.find(
+        (b) => !workspacesData.value?.workspaces.flatMap((w) => w.widgets).find((x) => x.id === b.id)?.mappedFolderPath,
+      )?.id || 'box-inbox';
+    bookmarkModal.value = {
+      items: parsed,
+      selectedUrls: new Set(),
+      search: '',
+      folder: '__all__',
+      targetBoxId: defaultBox,
+    };
+  } catch (err) {
+    showToast(`读取书签失败：${String(err)}`);
+  } finally {
+    input.value = '';
+  }
+}
+
+function toggleBookmarkSelect(url: string): void {
+  if (!bookmarkModal.value) return;
+  const next = new Set(bookmarkModal.value.selectedUrls);
+  if (next.has(url)) next.delete(url);
+  else next.add(url);
+  bookmarkModal.value.selectedUrls = next;
+}
+
+function selectAllFilteredBookmarks(): void {
+  if (!bookmarkModal.value) return;
+  const next = new Set(bookmarkModal.value.selectedUrls);
+  for (const b of filteredBookmarks.value) next.add(b.url);
+  bookmarkModal.value.selectedUrls = next;
+}
+
+async function confirmImportBookmarks(): Promise<void> {
+  const m = bookmarkModal.value;
+  if (!m || !workspacesData.value || m.selectedUrls.size === 0) return;
+  const chosen = m.items.filter((i) => m.selectedUrls.has(i.url));
+  const targetBoxId = m.targetBoxId;
+  bookmarkModal.value = null;
+
+  pushUndo('导入浏览器书签');
+  const existingExt = [...(workspacesData.value.externalEntries ?? [])];
+  const existingSet = new Set(existingExt.map((e) => e.path));
+  const customIcons = { ...(workspacesData.value.customIcons ?? {}) };
+  const addedPaths: string[] = [];
+
+  for (const b of chosen) {
+    if (!existingSet.has(b.url)) {
+      existingExt.push({
+        path: b.url,
+        name: b.title,
+        extension: 'url',
+        source: 'external_ref',
+        isDir: false,
+        modifiedMs: Date.now(),
+      });
+      existingSet.add(b.url);
+    }
+    if (b.iconDataUrl) {
+      customIcons[b.url] = b.iconDataUrl;
+    }
+    addedPaths.push(b.url);
+  }
+
+  let nextWs: WorkspacesData = {
+    ...workspacesData.value,
+    externalEntries: existingExt,
+    customIcons,
+  };
+  nextWs = moveItemsToBox(nextWs, addedPaths, targetBoxId);
+  workspacesData.value = nextWs;
+  await persistWorkspaces();
+  showToast(`已导入 ${addedPaths.length} 个浏览器书签（Ctrl+Z 可撤销）`);
+}
+
+const ruleReorgModal = ref<{
+  suggestions: RuleReorgSuggestion[];
+  selectedPaths: Set<string>;
+} | null>(null);
+
+function openRuleReorgPreview(): void {
+  if (!workspacesData.value || !config.value) return;
+  const suggestions = computeRuleReorgPlan(
+    workspacesData.value,
+    mergedItems.value,
+    config.value,
+  );
+  if (suggestions.length === 0) {
+    showToast('当前桌面图标均已符合最新分流规则，无需调整');
+    return;
+  }
+  ruleReorgModal.value = {
+    suggestions,
+    selectedPaths: new Set(suggestions.map((s) => s.path)),
+  };
+}
+
+function toggleRuleReorgSelect(path: string): void {
+  if (!ruleReorgModal.value) return;
+  const next = new Set(ruleReorgModal.value.selectedPaths);
+  if (next.has(path)) next.delete(path);
+  else next.add(path);
+  ruleReorgModal.value.selectedPaths = next;
+}
+
+async function applyRuleReorgPlan(): Promise<void> {
+  const m = ruleReorgModal.value;
+  if (!m || !workspacesData.value || m.selectedPaths.size === 0) return;
+  const chosen = m.suggestions.filter((s) => m.selectedPaths.has(s.path));
+  ruleReorgModal.value = null;
+
+  pushUndo('规则预览智能重排');
+  const grouped = new Map<string, string[]>();
+  for (const s of chosen) {
+    const list = grouped.get(s.toBoxId) ?? [];
+    list.push(s.path);
+    grouped.set(s.toBoxId, list);
+  }
+  let nextWs = workspacesData.value;
+  for (const [boxId, paths] of grouped.entries()) {
+    nextWs = moveItemsToBox(nextWs, paths, boxId);
+  }
+  workspacesData.value = nextWs;
+  await persistWorkspaces();
+  showToast(`已按规则归类 ${chosen.length} 个图标（Ctrl+Z 可撤销）`);
+}
+
 async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
   switch (actionId) {
     case 'compact-align':
@@ -1619,6 +1789,12 @@ async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
       break;
     case 'toggle-privacy-shield':
       await handleTogglePrivacyShield();
+      break;
+    case 'preview-rule-reorg':
+      openRuleReorgPreview();
+      break;
+    case 'import-bookmarks':
+      bookmarkFileInputRef.value?.click();
       break;
   }
 }
@@ -3480,6 +3656,21 @@ onUnmounted(() => {
                     <span>新桌面图标自动规则分流</span>
                     <ToggleSwitch v-model="config.autoRouteEnabled" @change="updateConfig" />
                   </div>
+                  <div class="update-actions-row" style="margin-top: 10px;">
+                    <button type="button" class="pill-btn primary" @click="openRuleReorgPreview">
+                      按规则预览重排
+                    </button>
+                    <button type="button" class="pill-btn" @click="bookmarkFileInputRef?.click()">
+                      导入浏览器书签
+                    </button>
+                    <input
+                      ref="bookmarkFileInputRef"
+                      type="file"
+                      accept=".html,.htm"
+                      style="display: none;"
+                      @change="onBookmarkFileChange"
+                    />
+                  </div>
                 </div>
 
                 <div v-if="hiddenPathsList.length > 0" class="settings-group">
@@ -3888,6 +4079,109 @@ onUnmounted(() => {
         批量隐藏
       </button>
       <button type="button" class="mini-pill" @click="selectedPaths = new Set()">取消选择</button>
+    </div>
+
+    <!-- Browser Bookmark Import Modal -->
+    <div v-if="bookmarkModal" class="modal-mask" @click.self="bookmarkModal = null">
+      <div class="modal-card" style="width: 560px; max-width: 94vw;">
+        <h3>精选导入浏览器书签</h3>
+        <p class="modal-hint">
+          共解析 {{ bookmarkModal.items.length }} 条书签，已选 {{ bookmarkModal.selectedUrls.size }} 条。
+        </p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <input
+            v-model="bookmarkModal.search"
+            class="modal-input"
+            type="text"
+            placeholder="搜索书签标题、网址或文件夹…"
+            style="flex: 1; min-width: 180px;"
+          />
+          <select v-model="bookmarkModal.folder" class="batch-select">
+            <option value="__all__">全部文件夹</option>
+            <option v-for="f in bookmarkFolders" :key="f" :value="f">{{ f }}</option>
+          </select>
+          <select v-model="bookmarkModal.targetBoxId" class="batch-select">
+            <option
+              v-for="b in allCategoryBoxes.filter((x) => !workspacesData?.workspaces.flatMap((w) => w.widgets).find((w) => w.id === x.id)?.mappedFolderPath)"
+              :key="b.id"
+              :value="b.id"
+            >
+              导入至：{{ b.label }}
+            </option>
+          </select>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="mini-pill" @click="selectAllFilteredBookmarks">全选当前筛选</button>
+          <button type="button" class="mini-pill" @click="bookmarkModal.selectedUrls = new Set()">清空勾选</button>
+        </div>
+        <div style="max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;">
+          <label
+            v-for="bm in filteredBookmarks.slice(0, 150)"
+            :key="bm.url"
+            style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--sw-modal-card); cursor: pointer; font-size: 12px;"
+          >
+            <input
+              type="checkbox"
+              :checked="bookmarkModal.selectedUrls.has(bm.url)"
+              @change="toggleBookmarkSelect(bm.url)"
+            />
+            <img v-if="bm.iconDataUrl" :src="bm.iconDataUrl" alt="" style="width: 16px; height: 16px; flex-shrink: 0;" />
+            <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ bm.title }}</span>
+            <span style="opacity: 0.65; font-size: 11px; flex-shrink: 0;">{{ bm.folder }}</span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" @click="bookmarkModal = null">取消</button>
+          <button
+            type="button"
+            class="pill-btn primary"
+            :disabled="bookmarkModal.selectedUrls.size === 0"
+            @click="confirmImportBookmarks"
+          >
+            导入已选 ({{ bookmarkModal.selectedUrls.size }})
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rule Reorg Preview Modal -->
+    <div v-if="ruleReorgModal" class="modal-mask" @click.self="ruleReorgModal = null">
+      <div class="modal-card" style="width: 540px; max-width: 94vw;">
+        <h3>全桌面规则预览重排</h3>
+        <p class="modal-hint">
+          扫描到 {{ ruleReorgModal.suggestions.length }} 项可按最新规则归类（已自动跳过隐私锁定盒与映射文件夹盒）：
+        </p>
+        <div style="max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
+          <label
+            v-for="sug in ruleReorgModal.suggestions"
+            :key="sug.path"
+            style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--sw-modal-card); cursor: pointer; font-size: 12px;"
+          >
+            <input
+              type="checkbox"
+              :checked="ruleReorgModal.selectedPaths.has(sug.path)"
+              @change="toggleRuleReorgSelect(sug.path)"
+            />
+            <span style="flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+              {{ sug.name }}
+            </span>
+            <span style="opacity: 0.78; font-size: 11px; flex-shrink: 0;">
+              {{ sug.fromBoxTitle }} → {{ sug.toBoxTitle }}
+            </span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" @click="ruleReorgModal = null">取消</button>
+          <button
+            type="button"
+            class="pill-btn primary"
+            :disabled="ruleReorgModal.selectedPaths.size === 0"
+            @click="applyRuleReorgPlan"
+          >
+            应用已选 ({{ ruleReorgModal.selectedPaths.size }})
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Mapped Folder Drop Modal -->

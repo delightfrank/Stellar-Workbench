@@ -929,3 +929,42 @@ test('reconcileWorkspaceState recovers items accidentally stored in mapped folde
     .some((w) => !w.mappedFolderPath && w.itemPaths.includes('C:\\Users\\Demo\\Desktop\\微信.lnk'));
   assert.ok(recovered);
 });
+
+test('parseNetscapeBookmarksHtml parses nested folders, icons, and filters invalid protocols', async () => {
+  const { parseNetscapeBookmarksHtml } = await import('../src/core/workspace/bookmarkImporter.ts');
+  const html = `
+    <DL><p>
+      <DT><H3>常用工具</H3>
+      <DL><p>
+        <DT><A HREF="https://github.com" ICON="data:image/png;base64,AAA">GitHub &amp; Code</A>
+        <DT><A HREF="https://github.com/">GitHub Duplicate</A>
+        <DT><A HREF="chrome://settings">Chrome Settings</A>
+      </DL><p>
+    </DL><p>
+  `;
+  const parsed = parseNetscapeBookmarksHtml(html);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, 'GitHub & Code');
+  assert.equal(parsed[0].folder, '常用工具');
+  assert.equal(parsed[0].iconDataUrl, 'data:image/png;base64,AAA');
+});
+
+test('computeRuleReorgPlan previews moves and skips locked or mapped boxes', async () => {
+  const { computeRuleReorgPlan } = await import('../src/core/workspace/reconciler.ts');
+  const ws = makeWorkspaces();
+  ws.workspaces[0].widgets[0].itemPaths = ['C:\\Users\\Demo\\Desktop\\Code.lnk'];
+  ws.workspaces[0].widgets[1].locked = true;
+  ws.workspaces[0].widgets[1].itemPaths = ['C:\\Users\\Demo\\Desktop\\Locked.lnk'];
+  const items: DesktopItem[] = [
+    { path: 'C:\\Users\\Demo\\Desktop\\Code.lnk', name: 'Code', extension: 'lnk', source: 'user_desktop', isDir: false, modifiedMs: 1 },
+    { path: 'C:\\Users\\Demo\\Desktop\\Locked.lnk', name: 'Locked', extension: 'lnk', source: 'user_desktop', isDir: false, modifiedMs: 1 },
+  ];
+  const cfg = makeConfig();
+  cfg.autoRouteRules = [
+    { id: 'r-apps', name: 'Apps', enabled: true, extensions: ['lnk'], targetBoxId: 'box-apps' },
+  ];
+  const plan = computeRuleReorgPlan(ws, items, cfg);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].toBoxId, 'box-apps');
+  assert.equal(plan[0].name, 'Code');
+});
