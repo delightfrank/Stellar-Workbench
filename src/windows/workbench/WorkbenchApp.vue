@@ -2361,16 +2361,31 @@ onMounted(async () => {
         error: p.stage === 'error' ? p.message : '',
       };
     });
+    const findDropBoxAtPoint = (x?: number, y?: number): string | null => {
+      if (x == null || y == null) return null;
+      const dpr = window.devicePixelRatio || 1;
+      const candidates = [
+        [x / dpr, y / dpr],
+        [x, y],
+      ];
+      for (const [px, py] of candidates) {
+        const els = document.elementsFromPoint(px, py);
+        for (const el of els) {
+          const hit = (el as HTMLElement).closest?.('[data-drop-box]') as HTMLElement | null;
+          if (hit?.dataset?.dropBox) return hit.dataset.dropBox;
+        }
+      }
+      return null;
+    };
+
     unlistenExternalDrop = await tauriBridge.onExternalDragDrop(async (ev) => {
       if (ev.type === 'enter' || ev.type === 'over') {
-        const dpr = window.devicePixelRatio || 1;
-        const els = document.elementsFromPoint((ev.x ?? 0) / dpr, (ev.y ?? 0) / dpr);
-        const boxEl = els.find((el) => (el as HTMLElement).dataset?.dropBox) as HTMLElement | undefined;
-        externalHoverBoxId.value = boxEl?.dataset?.dropBox ?? null;
+        externalHoverBoxId.value = findDropBoxAtPoint(ev.x, ev.y);
       } else if (ev.type === 'leave') {
         externalHoverBoxId.value = null;
       } else if (ev.type === 'drop') {
-        const targetBoxId = externalHoverBoxId.value || 'box-inbox';
+        const fallbackBoxId = activeWorkspace.value?.widgets[0]?.id || 'box-inbox';
+        const targetBoxId = findDropBoxAtPoint(ev.x, ev.y) || externalHoverBoxId.value || fallbackBoxId;
         externalHoverBoxId.value = null;
         const paths = ev.paths ?? [];
         if (paths.length === 0 || !workspacesData.value) return;
@@ -2620,6 +2635,9 @@ onUnmounted(() => {
         </button>
         <button type="button" @click="handleApplyLayoutPreset('compact-grid'); wsContextMenu = null">
           排版：紧凑网格
+        </button>
+        <button type="button" @click="handleCompactAlign(); wsContextMenu = null">
+          排版：紧凑对齐（保序消空隙）
         </button>
         <button
           v-if="wsContextMenu.id !== 'ws-home'"

@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.13.1] - 2026-12-16
+
+### 修复
+- **外部拖放命中精度修复**：`findDropBoxAtPoint` 同时兼容逻辑坐标与物理 DPI 坐标并使用 `.closest('[data-drop-box]')` 穿透子元素，确保拖入映射盒与当前星域分类盒 100% 精准命中。
+- **补齐星域右键菜单「紧凑对齐（保序消空隙）」入口**：在星域右键菜单的排版预设下方新增独立入口。
+
 ## [1.13.0] - 2026-12-16
 
 ### 新增与效率升级
