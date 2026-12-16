@@ -112,22 +112,92 @@ export async function sendAiChat(
   }
 }
 
-export function parseAiCategorizePlan(raw: string): AiCategorizeSuggestion[] {
+export function parseAiCategorizePlan(
+  raw: string,
+  inboxItems?: Array<{ path: string; name: string; alias?: string }>,
+  allBoxes?: Array<{ id: string; label: string }>,
+): AiCategorizeSuggestion[] {
   const jsonMatch = raw.match(/\[[\s\S]*\]/);
   if (!jsonMatch) return [];
   try {
     const parsed = JSON.parse(jsonMatch[0]) as Array<{
       boxId?: unknown;
+      boxName?: unknown;
+      box?: unknown;
+      itemIndices?: unknown;
       itemPaths?: unknown;
+      items?: unknown;
     }>;
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((x) => typeof x.boxId === 'string' && Array.isArray(x.itemPaths))
-      .map((x) => ({
-        boxId: x.boxId as string,
-        itemPaths: (x.itemPaths as unknown[]).filter((p): p is string => typeof p === 'string'),
-      }))
-      .filter((x) => x.itemPaths.length > 0);
+
+    const resolveBoxId = (entry: (typeof parsed)[number]): string | null => {
+      const rawId = typeof entry.boxId === 'string' ? entry.boxId.trim() : '';
+      const rawName =
+        typeof entry.boxName === 'string'
+          ? entry.boxName.trim()
+          : typeof entry.box === 'string'
+            ? entry.box.trim()
+            : '';
+
+      if (!allBoxes || allBoxes.length === 0) {
+        return rawId || null;
+      }
+      if (rawId && allBoxes.some((b) => b.id === rawId)) return rawId;
+      const needle = (rawName || rawId).toLowerCase();
+      if (!needle) return null;
+      const exact = allBoxes.find((b) => b.label.trim().toLowerCase() === needle);
+      if (exact) return exact.id;
+      const partial = allBoxes.find((b) => b.label.trim().toLowerCase().includes(needle));
+      return partial ? partial.id : null;
+    };
+
+    const norm = (p: string): string => p.trim().replace(/\//g, '\\').toLowerCase();
+    const resolveItemPath = (token: string): string | null => {
+      if (!inboxItems || inboxItems.length === 0) return token;
+      const exact = inboxItems.find((i) => i.path === token);
+      if (exact) return exact.path;
+      const tNorm = norm(token);
+      const byNorm = inboxItems.find((i) => norm(i.path) === tNorm);
+      if (byNorm) return byNorm.path;
+      const tLower = token.trim().toLowerCase();
+      const byName = inboxItems.find(
+        (i) => (i.alias || i.name).trim().toLowerCase() === tLower || i.name.trim().toLowerCase() === tLower,
+      );
+      return byName ? byName.path : null;
+    };
+
+    const merged = new Map<string, Set<string>>();
+    for (const entry of parsed) {
+      const boxId = resolveBoxId(entry);
+      if (!boxId) continue;
+      const bucket = merged.get(boxId) ?? new Set<string>();
+
+      if (Array.isArray(entry.itemIndices) && inboxItems) {
+        for (const idx of entry.itemIndices) {
+          if (typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < inboxItems.length) {
+            bucket.add(inboxItems[idx].path);
+          }
+        }
+      }
+
+      const rawList = Array.isArray(entry.itemPaths)
+        ? entry.itemPaths
+        : Array.isArray(entry.items)
+          ? entry.items
+          : [];
+      for (const p of rawList) {
+        if (typeof p !== 'string' || !p.trim()) continue;
+        const resolved = resolveItemPath(p);
+        if (resolved) bucket.add(resolved);
+      }
+
+      if (bucket.size > 0) merged.set(boxId, bucket);
+    }
+
+    return Array.from(merged.entries()).map(([boxId, set]) => ({
+      boxId,
+      itemPaths: Array.from(set),
+    }));
   } catch {
     return [];
   }

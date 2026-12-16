@@ -829,3 +829,37 @@ test('computeDockItems excludes dockExcludedPaths across pinned, frequent, and s
     ['C:\\a\\vscode.lnk'],
   );
 });
+
+test('parseAiCategorizePlan resolves itemIndices, slash-mangled paths, names, and box labels', () => {
+  const inbox = [
+    { path: 'C:\\Users\\Demo\\Desktop\\微信.lnk', name: '微信' },
+    { path: 'C:\\Users\\Demo\\Desktop\\Steam.url', name: 'Steam' },
+    { path: 'C:\\Users\\Demo\\Desktop\\项目文档.docx', name: '项目文档.docx', alias: '项目文档' },
+  ];
+  const boxes = [
+    { id: 'box-chat', label: '社交沟通' },
+    { id: 'box-games', label: '游戏娱乐' },
+    { id: 'box-docs', label: '办公文档' },
+  ];
+  const raw = JSON.stringify([
+    { boxId: 'box-chat', itemIndices: [0] },
+    { boxName: '游戏娱乐', itemPaths: ['c:/users/demo/desktop/steam.url'] },
+    { box: '办公文档', items: ['项目文档'] },
+  ]);
+  const plan = parseAiCategorizePlan(raw, inbox, boxes);
+  assert.deepEqual(plan, [
+    { boxId: 'box-chat', itemPaths: ['C:\\Users\\Demo\\Desktop\\微信.lnk'] },
+    { boxId: 'box-games', itemPaths: ['C:\\Users\\Demo\\Desktop\\Steam.url'] },
+    { boxId: 'box-docs', itemPaths: ['C:\\Users\\Demo\\Desktop\\项目文档.docx'] },
+  ]);
+});
+
+test('extractReleaseAssets matches NSIS setup exe and portable zip', async () => {
+  const { extractReleaseAssets } = await import('../src/core/update/versionCheck.ts');
+  const assets = extractReleaseAssets([
+    { name: 'Stellar Workbench_1.6.0_x64-setup.exe', browser_download_url: 'https://gitee.com/struggle2025/Stellar-Workbench/releases/download/v1.6.0/setup.exe' },
+    { name: 'Stellar-Workbench-1.6.0-portable-x64.zip', browser_download_url: 'https://gitee.com/struggle2025/Stellar-Workbench/releases/download/v1.6.0/portable.zip' },
+  ]);
+  assert.ok(assets.installerUrl?.endsWith('setup.exe'));
+  assert.ok(assets.portableUrl?.endsWith('portable.zip'));
+});

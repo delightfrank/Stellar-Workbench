@@ -76,6 +76,7 @@ const hubOpen = ref(false);
 const workflowOpen = ref(false);
 const aiOpen = ref(false);
 const aiInitialPrompt = ref('');
+const aiCategorizeTrigger = ref(0);
 const settingsOpen = ref(false);
 const settingsTab = ref<'general' | 'appearance' | 'search' | 'rules' | 'update' | 'about'>('general');
 const appVersion = pkg.version;
@@ -83,10 +84,57 @@ const updateState = ref<UpdateCheckResult>({
   status: 'idle',
   currentVersion: appVersion,
 });
+const updateProgress = ref({
+  active: false,
+  stage: '',
+  percent: 0,
+  downloadedBytes: 0,
+  totalBytes: 0,
+  sourceLabel: '',
+  message: '',
+  error: '',
+});
+let unlistenUpdateProgress: (() => void) | null = null;
 
 async function handleCheckUpdate(): Promise<void> {
   updateState.value = { status: 'checking', currentVersion: appVersion };
+  updateProgress.value.error = '';
   updateState.value = await checkLatestRelease(appVersion);
+}
+
+async function handleOneClickUpdate(): Promise<void> {
+  if (updateProgress.value.active) return;
+  const isPortable = Boolean(dataPaths.value?.isPortable);
+  const urls = isPortable
+    ? updateState.value.portableUrls ?? []
+    : updateState.value.installerUrls ?? [];
+  if (urls.length === 0) {
+    showToast('当前版本暂无直链附件，已为您打开发布页');
+    await openExternalUrl(updateState.value.releaseUrl || RELEASES_URL);
+    return;
+  }
+  updateProgress.value = {
+    active: true,
+    stage: 'downloading',
+    percent: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    sourceLabel: updateState.value.source === 'gitee' ? '码云国内高速源' : 'GitHub 源',
+    message: '正在准备下载更新…',
+    error: '',
+  };
+  try {
+    await tauriBridge.downloadAndApplyUpdate(
+      urls,
+      isPortable,
+      updateState.value.latestVersion || 'latest',
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    updateProgress.value.active = false;
+    updateProgress.value.error = msg;
+    showToast(`一键更新失败：${msg}`);
+  }
 }
 
 async function openExternalUrl(url: string): Promise<void> {
@@ -758,12 +806,9 @@ function handleAiCategorizeInbox(): void {
     showToast('星尘收件箱当前为空');
     return;
   }
-  const names = inboxItems
-    .slice(0, 25)
-    .map((i) => i.alias || i.name)
-    .join('、');
-  aiInitialPrompt.value = `请帮我把星尘收件箱里的以下 ${inboxItems.length} 个项目按现有分类盒智能归类整理：${names}`;
+  aiInitialPrompt.value = '';
   aiOpen.value = true;
+  aiCategorizeTrigger.value += 1;
 }
 
 const ruleMatchPreviewMap = computed<Record<string, { count: number; samples: string[] }>>(() => {
@@ -1328,13 +1373,30 @@ async function executeAgentActions(actions: WorkbenchAction[]): Promise<AgentExe
 
 async function handleApplyAiCategorize(plan: AiCategorizeSuggestion[]): Promise<void> {
   if (!workspacesData.value) return;
-  let moved = 0;
+  pushUndo('AI 智能归类');
+  let realMoved = 0;
   for (const step of plan) {
+    const targetBox = workspacesData.value.workspaces
+      .flatMap((ws) => ws.widgets)
+      .find((w) => !w.isInbox && w.id === step.boxId);
+    if (!targetBox) continue;
+    const before = new Set(targetBox.itemPaths);
     workspacesData.value = moveItemsToBox(workspacesData.value, step.itemPaths, step.boxId);
-    moved += step.itemPaths.length;
+    const afterBox = workspacesData.value.workspaces
+      .flatMap((ws) => ws.widgets)
+      .find((w) => w.id === step.boxId);
+    if (afterBox) {
+      for (const p of afterBox.itemPaths) {
+        if (!before.has(p)) realMoved += 1;
+      }
+    }
   }
-  await persistWorkspaces();
-  showToast(`AI 已协助整理 ${moved} 个图标`);
+  if (realMoved > 0) {
+    await persistWorkspaces();
+    showToast(`AI 已将 ${realMoved} 个图标整理到对应分类盒`, true);
+  } else {
+    showToast('未匹配到可移动的图标或目标分类盒，请重试 AI 归类');
+  }
 }
 
 function startRenameWorkspace(id: string, currentName: string): void {
@@ -1678,6 +1740,18 @@ onMounted(async () => {
     unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
       aiOpen.value = true;
     });
+    unlistenUpdateProgress = await tauriBridge.onUpdateProgress((p) => {
+      updateProgress.value = {
+        active: p.stage === 'downloading' || p.stage === 'installing',
+        stage: p.stage,
+        percent: p.percent,
+        downloadedBytes: p.downloadedBytes,
+        totalBytes: p.totalBytes,
+        sourceLabel: p.sourceLabel,
+        message: p.message,
+        error: p.stage === 'error' ? p.message : '',
+      };
+    });
     unlistenExternalDrop = await tauriBridge.onExternalDragDrop(async (ev) => {
       if (ev.type === 'enter' || ev.type === 'over') {
         const dpr = window.devicePixelRatio || 1;
@@ -1734,6 +1808,7 @@ onUnmounted(() => {
   if (unlistenDesktopChanged) unlistenDesktopChanged();
   if (unlistenElevationChanged) unlistenElevationChanged();
   if (unlistenOpenAi) unlistenOpenAi();
+  if (unlistenUpdateProgress) unlistenUpdateProgress();
   if (unlistenExternalDrop) unlistenExternalDrop();
   if (unlistenVisibility) unlistenVisibility();
   if (toastTimer) clearTimeout(toastTimer);
@@ -2049,6 +2124,7 @@ onUnmounted(() => {
     <AiAssistantDrawer
       :open="aiOpen"
       :initial-prompt="aiInitialPrompt"
+      :categorize-trigger="aiCategorizeTrigger"
       :inbox-items="itemsByWidget['box-inbox'] ?? []"
       :all-boxes="allCategoryBoxes"
       :agent-context="aiAgentContext"
@@ -2599,17 +2675,27 @@ onUnmounted(() => {
                     <button
                       type="button"
                       class="pill-btn"
-                      :disabled="updateState.status === 'checking'"
+                      :disabled="updateState.status === 'checking' || updateProgress.active"
                       @click="handleCheckUpdate"
                     >
                       {{ updateState.status === 'checking' ? '检查中…' : '立即检查更新' }}
                     </button>
                     <button
+                      v-if="updateState.status === 'update-available'"
+                      type="button"
+                      class="pill-btn primary"
+                      :disabled="updateProgress.active"
+                      @click="handleOneClickUpdate"
+                    >
+                      {{ updateProgress.active ? '正在更新…' : `⚡ 一键静默更新到 v${updateState.latestVersion}` }}
+                    </button>
+                    <button
+                      v-else
                       type="button"
                       class="pill-btn primary"
                       @click="openExternalUrl(updateState.releaseUrl || RELEASES_URL)"
                     >
-                      前往仓库更新
+                      前往仓库查看
                     </button>
                     <button
                       type="button"
@@ -2625,6 +2711,26 @@ onUnmounted(() => {
                     >
                       码云国内镜像
                     </button>
+                  </div>
+
+                  <div v-if="updateProgress.active" class="update-progress-box">
+                    <div class="update-progress-head">
+                      <span>{{ updateProgress.message }}</span>
+                      <span>{{ updateProgress.percent }}%</span>
+                    </div>
+                    <div class="update-progress-track">
+                      <div class="update-progress-fill" :style="{ width: `${updateProgress.percent}%` }" />
+                    </div>
+                    <div v-if="updateProgress.totalBytes > 0" class="update-progress-meta">
+                      <span>{{ updateProgress.sourceLabel }}</span>
+                      <span>
+                        {{ (updateProgress.downloadedBytes / 1048576).toFixed(1) }} MB /
+                        {{ (updateProgress.totalBytes / 1048576).toFixed(1) }} MB
+                      </span>
+                    </div>
+                  </div>
+                  <div v-if="updateProgress.error" class="about-text" style="color: var(--sw-danger)">
+                    {{ updateProgress.error }}
                   </div>
                 </div>
 
@@ -3885,6 +3991,39 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.update-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-hairline);
+}
+
+.update-progress-head,
+.update-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--sw-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sw-input-bg);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sw-accent);
+  transition: width 160ms ease;
 }
 
 .update-notes-pre {

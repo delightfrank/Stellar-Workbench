@@ -27,6 +27,7 @@ export interface AgentExecutionResult {
 const props = defineProps<{
   open: boolean;
   initialPrompt?: string;
+  categorizeTrigger?: number;
   inboxItems: DesktopItem[];
   allBoxes: Array<{ id: string; label: string }>;
   agentContext: WorkbenchAgentContext;
@@ -162,6 +163,10 @@ async function sendPrompt(text?: string): Promise<void> {
     ]);
     const parsed = parseAgentResponse(reply, props.agentContext);
     await dispatchAgentActions(parsed.text, parsed.actions);
+    const catPlan = parseAiCategorizePlan(reply, props.inboxItems, props.allBoxes);
+    if (catPlan.length > 0) {
+      pendingPlan.value = catPlan;
+    }
   } catch (err) {
     if (localMatched) {
       await dispatchAgentActions(localMatched.reply, localMatched.actions);
@@ -195,9 +200,9 @@ async function runSmartCategorize(): Promise<void> {
   });
   await scrollBottom();
 
-  const itemsBrief = props.inboxItems.slice(0, 40).map((i) => ({
+  const itemsBrief = props.inboxItems.slice(0, 50).map((i, idx) => ({
+    idx,
     name: i.alias || i.name,
-    path: i.path,
     isDir: i.isDir,
   }));
   const boxesBrief = props.allBoxes.map((b) => ({ id: b.id, label: b.label }));
@@ -207,14 +212,14 @@ async function runSmartCategorize(): Promise<void> {
       {
         role: 'system',
         content:
-          '你是桌面图标分类助手。请根据用户提供的分类盒列表和待分类图标，输出纯 JSON 数组：[{"boxId":"...","itemPaths":["..."]}]，只包含能明确归类的图标，不要多余解释。',
+          '你是桌面图标分类助手。请根据用户提供的分类盒列表和待分类图标（含 idx 编号），输出纯 JSON 数组：[{"boxId":"...","itemIndices":[0,2]}]，只包含能明确归类的图标，不要多余解释。',
       },
       {
         role: 'user',
         content: `分类盒：${JSON.stringify(boxesBrief)}\n待分类图标：${JSON.stringify(itemsBrief)}`,
       },
     ]);
-    const plan = parseAiCategorizePlan(reply);
+    const plan = parseAiCategorizePlan(reply, props.inboxItems, props.allBoxes);
     if (plan.length > 0) {
       pendingPlan.value = plan;
       const total = plan.reduce((s, p) => s + p.itemPaths.length, 0);
@@ -241,6 +246,15 @@ watch(
   (val) => {
     if (val && props.initialPrompt?.trim()) {
       void sendPrompt(props.initialPrompt);
+    }
+  },
+);
+
+watch(
+  () => props.categorizeTrigger,
+  (val, prev) => {
+    if (val && val !== prev && props.open) {
+      void runSmartCategorize();
     }
   },
 );
@@ -345,14 +359,27 @@ onMounted(async () => {
           </button>
         </div>
       </div>
-      <button
-        v-if="pendingPlan"
-        type="button"
-        class="apply-plan-btn"
-        @click="emit('applyCategorize', pendingPlan); pendingPlan = null"
-      >
-        ✦ 一键应用 AI 归类方案
-      </button>
+      <div v-if="pendingPlan && pendingPlan.length > 0" class="confirm-card">
+        <div class="confirm-title">AI 归类方案预览（共 {{ pendingPlan.reduce((s, p) => s + p.itemPaths.length, 0) }} 项）：</div>
+        <ul class="confirm-list">
+          <li v-for="step in pendingPlan" :key="step.boxId">
+            <strong>{{ allBoxes.find((b) => b.id === step.boxId)?.label ?? step.boxId }}</strong>：
+            {{ step.itemPaths.length }} 项
+          </li>
+        </ul>
+        <div class="confirm-actions">
+          <button
+            type="button"
+            class="apply-plan-btn"
+            @click="emit('applyCategorize', pendingPlan); pendingPlan = null"
+          >
+            ✦ 一键应用 AI 归类方案
+          </button>
+          <button type="button" class="cancel-plan-btn" @click="pendingPlan = null">
+            取消
+          </button>
+        </div>
+      </div>
       <div v-if="loading" class="loading-tip">思考中…</div>
     </div>
 

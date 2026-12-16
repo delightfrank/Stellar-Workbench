@@ -15,7 +15,34 @@ export interface UpdateCheckResult {
   releaseNotes?: string;
   releaseUrl?: string;
   publishedAt?: string;
+  source?: 'gitee' | 'github';
+  installerUrls?: string[];
+  portableUrls?: string[];
   errorMessage?: string;
+}
+
+export interface ReleaseAssetItem {
+  name?: string;
+  browser_download_url?: string;
+}
+
+export function extractReleaseAssets(assets: ReleaseAssetItem[] = []): {
+  installerUrl?: string;
+  portableUrl?: string;
+} {
+  let installerUrl: string | undefined;
+  let portableUrl: string | undefined;
+  for (const a of assets) {
+    const name = (a.name ?? '').toLowerCase();
+    const url = (a.browser_download_url ?? '').trim();
+    if (!url) continue;
+    if (!installerUrl && name.endsWith('.exe') && name.includes('setup')) {
+      installerUrl = url;
+    } else if (!portableUrl && name.endsWith('.zip') && name.includes('portable')) {
+      portableUrl = url;
+    }
+  }
+  return { installerUrl, portableUrl };
 }
 
 function parseSemverParts(raw: string): [number, number, number] {
@@ -41,89 +68,99 @@ export function compareSemver(current: string, latest: string): number {
   return 0;
 }
 
+interface RawReleasePayload {
+  tag_name?: string;
+  name?: string;
+  body?: string;
+  html_url?: string;
+  published_at?: string;
+  created_at?: string;
+  assets?: ReleaseAssetItem[];
+}
+
 export async function checkLatestRelease(currentVersion: string): Promise<UpdateCheckResult> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
-
-  try {
-    const res = await fetch(LATEST_RELEASE_API, {
-      headers: { Accept: 'application/vnd.github+json' },
-      signal: controller.signal,
+  const fetchJson = async (url: string, headers: Record<string, string>, timeoutMs: number) => {
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
     });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as RawReleasePayload;
+  };
 
-    if (!res.ok) {
-      return {
-        status: 'error',
-        currentVersion,
-        errorMessage: `GitHub 返回状态 ${res.status}，请稍后重试或直接前往仓库查看。`,
-      };
-    }
+  const [giteeSettled, githubSettled] = await Promise.allSettled([
+    fetchJson(GITEE_LATEST_RELEASE_API, {}, 9_000),
+    fetchJson(LATEST_RELEASE_API, { Accept: 'application/vnd.github+json' }, 9_000),
+  ]);
 
-    const data = (await res.json()) as {
-      tag_name?: string;
-      name?: string;
-      body?: string;
-      html_url?: string;
-      published_at?: string;
-    };
+  const giteeData =
+    giteeSettled.status === 'fulfilled' && giteeSettled.value.tag_name?.trim()
+      ? giteeSettled.value
+      : null;
+  const githubData =
+    githubSettled.status === 'fulfilled' && githubSettled.value.tag_name?.trim()
+      ? githubSettled.value
+      : null;
 
-    const tag = (data.tag_name ?? '').trim();
-    if (!tag) {
-      return {
-        status: 'error',
-        currentVersion,
-        errorMessage: '未获取到有效版本号，请直接前往仓库查看。',
-      };
-    }
-
-    const latestVersion = tag.replace(/^[vV]/, '');
-    const cmp = compareSemver(currentVersion, tag);
-
-    return {
-      status: cmp < 0 ? 'update-available' : 'up-to-date',
-      currentVersion,
-      latestVersion,
-      releaseName: data.name || tag,
-      releaseNotes: data.body || '',
-      releaseUrl: data.html_url || RELEASES_URL,
-      publishedAt: data.published_at ? data.published_at.slice(0, 10) : undefined,
-    };
-  } catch {
-    try {
-      const giteeRes = await fetch(GITEE_LATEST_RELEASE_API, {
-        signal: AbortSignal.timeout(8_000),
-      });
-      if (giteeRes.ok) {
-        const gData = (await giteeRes.json()) as {
-          tag_name?: string;
-          name?: string;
-          body?: string;
-          created_at?: string;
-        };
-        const gTag = (gData.tag_name ?? '').trim();
-        if (gTag) {
-          const latestVersion = gTag.replace(/^[vV]/, '');
-          const cmp = compareSemver(currentVersion, gTag);
-          return {
-            status: cmp < 0 ? 'update-available' : 'up-to-date',
-            currentVersion,
-            latestVersion,
-            releaseName: gData.name || gTag,
-            releaseNotes: gData.body || '',
-            releaseUrl: GITEE_RELEASES_URL,
-            publishedAt: gData.created_at ? gData.created_at.slice(0, 10) : undefined,
-          };
-        }
-      }
-    } catch {
-      // Ignore fallback error
-    }
+  if (!giteeData && !githubData) {
     return {
       status: 'error',
       currentVersion,
       errorMessage: '无法连接 GitHub 与码云镜像，请检查网络后重试，也可直接前往仓库查看。',
     };
-  } finally {
-    clearTimeout(timer);
   }
+
+  let primary: RawReleasePayload;
+  let primarySource: 'gitee' | 'github';
+  if (giteeData && githubData) {
+    const cmp = compareSemver(giteeData.tag_name!, githubData.tag_name!);
+    if (cmp >= 0) {
+      primary = giteeData;
+      primarySource = 'gitee';
+    } else {
+      primary = githubData;
+      primarySource = 'github';
+    }
+  } else if (giteeData) {
+    primary = giteeData;
+    primarySource = 'gitee';
+  } else {
+    primary = githubData!;
+    primarySource = 'github';
+  }
+
+  const tag = primary.tag_name!.trim();
+  const latestVersion = tag.replace(/^[vV]/, '');
+  const cmp = compareSemver(currentVersion, tag);
+
+  const installerUrls: string[] = [];
+  const portableUrls: string[] = [];
+
+  if (giteeData && compareSemver(giteeData.tag_name!, tag) === 0) {
+    const ga = extractReleaseAssets(giteeData.assets);
+    if (ga.installerUrl) installerUrls.push(ga.installerUrl);
+    if (ga.portableUrl) portableUrls.push(ga.portableUrl);
+  }
+  if (githubData && compareSemver(githubData.tag_name!, tag) === 0) {
+    const ha = extractReleaseAssets(githubData.assets);
+    if (ha.installerUrl && !installerUrls.includes(ha.installerUrl)) {
+      installerUrls.push(ha.installerUrl);
+    }
+    if (ha.portableUrl && !portableUrls.includes(ha.portableUrl)) {
+      portableUrls.push(ha.portableUrl);
+    }
+  }
+
+  return {
+    status: cmp < 0 ? 'update-available' : 'up-to-date',
+    currentVersion,
+    latestVersion,
+    releaseName: primary.name || tag,
+    releaseNotes: primary.body || '',
+    releaseUrl: primary.html_url || (primarySource === 'gitee' ? GITEE_RELEASES_URL : RELEASES_URL),
+    publishedAt: (primary.published_at || primary.created_at)?.slice(0, 10),
+    source: primarySource,
+    installerUrls,
+    portableUrls,
+  };
 }
