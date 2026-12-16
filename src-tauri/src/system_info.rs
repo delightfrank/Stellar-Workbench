@@ -450,17 +450,26 @@ pub fn is_process_elevated() -> bool {
 
 #[tauri::command]
 pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+
     let exe = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {e}"))?;
+    // Release the single-instance mutex before spawning the medium-IL child so it never collides
+    // with the elevated process's high-IL ACL on the named mutex/event.
+    app.state::<crate::single_instance::SingleInstanceGuard>()
+        .release_for_relaunch();
+
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
         let mut launched = false;
         unsafe {
             use std::os::windows::ffi::OsStrExt;
             use windows::core::{PCWSTR, PWSTR};
             use windows::Win32::Foundation::{CloseHandle, HANDLE};
             use windows::Win32::Security::{
-                DuplicateTokenEx, SecurityImpersonation, TokenPrimary, TOKEN_ASSIGN_PRIMARY,
-                TOKEN_DUPLICATE, TOKEN_QUERY,
+                DuplicateTokenEx, SecurityImpersonation, TokenPrimary, TOKEN_ADJUST_DEFAULT,
+                TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY,
             };
             use windows::Win32::System::Threading::{
                 OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -502,7 +511,11 @@ pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
                             let mut primary_token = HANDLE::default();
                             if DuplicateTokenEx(
                                 shell_token,
-                                TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY,
+                                TOKEN_ASSIGN_PRIMARY
+                                    | TOKEN_DUPLICATE
+                                    | TOKEN_QUERY
+                                    | TOKEN_ADJUST_DEFAULT
+                                    | TOKEN_ADJUST_SESSIONID,
                                 None,
                                 SecurityImpersonation,
                                 TokenPrimary,
@@ -510,11 +523,30 @@ pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
                             )
                             .is_ok()
                             {
+                                let app_wide: Vec<u16> = exe
+                                    .as_os_str()
+                                    .encode_wide()
+                                    .chain(std::iter::once(0))
+                                    .collect();
                                 let cmd_str = format!("\"{}\" --replace", exe.to_string_lossy());
                                 let mut cmd_wide: Vec<u16> = std::ffi::OsStr::new(&cmd_str)
                                     .encode_wide()
                                     .chain(std::iter::once(0))
                                     .collect();
+                                let dir_wide: Vec<u16> = exe
+                                    .parent()
+                                    .map(|p| {
+                                        p.as_os_str()
+                                            .encode_wide()
+                                            .chain(std::iter::once(0))
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                let dir_ptr = if dir_wide.is_empty() {
+                                    PCWSTR::null()
+                                } else {
+                                    PCWSTR(dir_wide.as_ptr())
+                                };
                                 let si = STARTUPINFOW {
                                     cb: std::mem::size_of::<STARTUPINFOW>() as u32,
                                     ..Default::default()
@@ -523,11 +555,11 @@ pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
                                 if CreateProcessWithTokenW(
                                     primary_token,
                                     0,
-                                    PCWSTR::null(),
+                                    PCWSTR(app_wide.as_ptr()),
                                     PWSTR(cmd_wide.as_mut_ptr()),
                                     0,
                                     core::ptr::null(),
-                                    PCWSTR::null(),
+                                    dir_ptr,
                                     &si,
                                     &mut pi,
                                 )
@@ -547,6 +579,17 @@ pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
             }
         }
         if !launched {
+            let cmd_arg = format!("\"{}\" --replace", exe.to_string_lossy());
+            if std::process::Command::new("runas.exe")
+                .args(["/trustlevel:0x20000", &cmd_arg])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .is_ok()
+            {
+                launched = true;
+            }
+        }
+        if !launched {
             std::process::Command::new("explorer.exe")
                 .arg(&exe)
                 .spawn()
@@ -558,13 +601,8 @@ pub fn relaunch_non_elevated(app: tauri::AppHandle) -> Result<(), String> {
         let _ = exe;
     }
 
-    if let Ok(cfg) = crate::storage::load_config() {
-        if cfg.restore_native_icons_on_exit {
-            crate::desktop_visibility::restore_native_desktop_icons_if_hidden();
-        }
-    }
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::thread::sleep(std::time::Duration::from_millis(300));
         std::process::exit(0);
     });
     app.exit(0);

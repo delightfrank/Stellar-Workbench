@@ -47,6 +47,7 @@ export interface WorkbenchConfig {
   hotkey: string;
   floatingBallEnabled: boolean;
   autoStart: boolean;
+  hideNativeIconsOnStart?: boolean;
   restoreNativeIconsOnExit: boolean;
   autoRouteEnabled: boolean;
   autoRouteRules: AutoRouteRule[];

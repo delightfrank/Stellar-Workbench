@@ -97,6 +97,24 @@ const isHovered = ref(false);
 const editingTitle = ref(false);
 const titleDraft = ref('');
 const colorPickerOpen = ref(false);
+const appearancePos = ref({ x: 16, y: 80 });
+
+function toggleAppearancePopover(e: MouseEvent): void {
+  if (colorPickerOpen.value) {
+    colorPickerOpen.value = false;
+    return;
+  }
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  const popW = 232;
+  const popH = 220;
+  const rawX = rect ? rect.left : e.clientX;
+  const rawY = rect ? rect.bottom + 6 : e.clientY + 8;
+  appearancePos.value = {
+    x: Math.max(12, Math.min(rawX, window.innerWidth - popW - 12)),
+    y: Math.max(12, Math.min(rawY, window.innerHeight - popH - 12)),
+  };
+  colorPickerOpen.value = true;
+}
 const sortMenuOpen = ref(false);
 const wsMoveMenuOpen = ref(false);
 const moveSubmenuOpen = ref(false);
@@ -428,7 +446,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           type="button"
           class="box-badge-trigger"
           :title="'点击自定义星标色、盒图标与独立不透明度'"
-          @click.stop="colorPickerOpen = !colorPickerOpen"
+          @click.stop="toggleAppearancePopover($event)"
         >
           <MinimalIcon
             v-if="widget.boxIcon && widget.boxIcon !== 'dot'"
@@ -443,63 +461,71 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             :style="widget.accentColor ? { background: widget.accentColor } : undefined"
           />
         </button>
-        <div v-if="colorPickerOpen" class="appearance-popover" @click.stop @mousedown.stop>
-          <div class="ap-section">
-            <span class="ap-label">星标色</span>
-            <div class="ap-row">
-              <button
-                v-for="c in BOX_ACCENT_COLORS"
-                :key="c.id"
-                type="button"
-                class="color-swatch"
-                :style="{ background: c.color }"
-                :title="c.label"
-                @click="emit('setBoxColor', widget.id, c.color); emit('setBoxAppearance', widget.id, { accentColor: c.color })"
-              />
+        <Teleport to="body">
+          <div
+            v-if="colorPickerOpen"
+            class="appearance-popover"
+            :style="{ left: `${appearancePos.x}px`, top: `${appearancePos.y}px` }"
+            @click.stop
+            @mousedown.stop
+          >
+            <div class="ap-section">
+              <span class="ap-label">星标色</span>
+              <div class="ap-row">
+                <button
+                  v-for="c in BOX_ACCENT_COLORS"
+                  :key="c.id"
+                  type="button"
+                  class="color-swatch"
+                  :style="{ background: c.color }"
+                  :title="c.label"
+                  @click="emit('setBoxColor', widget.id, c.color); emit('setBoxAppearance', widget.id, { accentColor: c.color })"
+                />
+              </div>
+            </div>
+            <div class="ap-section">
+              <span class="ap-label">盒图标</span>
+              <div class="ap-row">
+                <button
+                  v-for="opt in BOX_ICON_OPTIONS"
+                  :key="opt.id"
+                  type="button"
+                  class="ap-icon-btn"
+                  :class="{ active: (widget.boxIcon || 'dot') === opt.id }"
+                  :title="opt.label"
+                  @click="emit('setBoxAppearance', widget.id, { boxIcon: opt.id })"
+                >
+                  <MinimalIcon v-if="opt.icon" :name="opt.icon" :size="13" />
+                  <span v-else class="ap-dot-mini" />
+                </button>
+              </div>
+            </div>
+            <div class="ap-section">
+              <div class="ap-head">
+                <span class="ap-label">独立压暗 / 不透明度</span>
+                <span class="ap-val">{{ widget.customOpacity != null ? `${widget.customOpacity}%` : '跟随全局' }}</span>
+              </div>
+              <div class="ap-slider-row">
+                <input
+                  type="range"
+                  min="25"
+                  max="95"
+                  step="5"
+                  :value="widget.customOpacity ?? 55"
+                  @input="onBoxOpacityInput"
+                />
+                <button
+                  v-if="widget.customOpacity != null"
+                  type="button"
+                  class="ap-reset-btn"
+                  @click="emit('setBoxAppearance', widget.id, { customOpacity: null })"
+                >
+                  重置
+                </button>
+              </div>
             </div>
           </div>
-          <div class="ap-section">
-            <span class="ap-label">盒图标</span>
-            <div class="ap-row">
-              <button
-                v-for="opt in BOX_ICON_OPTIONS"
-                :key="opt.id"
-                type="button"
-                class="ap-icon-btn"
-                :class="{ active: (widget.boxIcon || 'dot') === opt.id }"
-                :title="opt.label"
-                @click="emit('setBoxAppearance', widget.id, { boxIcon: opt.id })"
-              >
-                <MinimalIcon v-if="opt.icon" :name="opt.icon" :size="13" />
-                <span v-else class="ap-dot-mini" />
-              </button>
-            </div>
-          </div>
-          <div class="ap-section">
-            <div class="ap-head">
-              <span class="ap-label">独立压暗 / 不透明度</span>
-              <span class="ap-val">{{ widget.customOpacity != null ? `${widget.customOpacity}%` : '跟随全局' }}</span>
-            </div>
-            <div class="ap-slider-row">
-              <input
-                type="range"
-                min="25"
-                max="95"
-                step="5"
-                :value="widget.customOpacity ?? 55"
-                @input="onBoxOpacityInput"
-              />
-              <button
-                v-if="widget.customOpacity != null"
-                type="button"
-                class="ap-reset-btn"
-                @click="emit('setBoxAppearance', widget.id, { customOpacity: null })"
-              >
-                重置
-              </button>
-            </div>
-          </div>
-        </div>
+        </Teleport>
         <input
           v-if="editingTitle"
           v-model="titleDraft"
@@ -592,6 +618,14 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             从标签组拆分出来
           </button>
         </div>
+        <button
+          class="icon-btn"
+          type="button"
+          title="盒外观：星标色、专属图标与独立压暗"
+          @click.stop="toggleAppearancePopover($event); sortMenuOpen = false; wsMoveMenuOpen = false"
+        >
+          <MinimalIcon name="palette" :size="13" />
+        </button>
         <button
           v-if="!widget.isInbox"
           class="icon-btn"
@@ -1010,11 +1044,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .appearance-popover {
-  position: absolute;
-  top: 34px;
-  left: 10px;
-  z-index: 60;
-  width: 224px;
+  position: fixed;
+  z-index: 9500;
+  width: 232px;
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--sw-menu-bg);

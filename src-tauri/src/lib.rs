@@ -100,6 +100,13 @@ pub fn run() {
             {
                 app.manage(watcher_handle);
             }
+            if initial_cfg.hide_native_icons_on_start {
+                desktop_visibility::hide_native_desktop_icons_if_visible();
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(450));
+                    desktop_visibility::hide_native_desktop_icons_if_visible();
+                });
+            }
             file_indexer::spawn_index_refresh(file_index_state, initial_search_dirs);
             Ok(())
         })
