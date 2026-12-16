@@ -1036,6 +1036,53 @@ async function handleMoveBoxToNewWorkspace(widgetId: string): Promise<void> {
   }
 }
 
+async function handleAddSystemShortcut(kind: 'this_pc' | 'recycle_bin' | 'task_manager'): Promise<void> {
+  if (!workspacesData.value || !activeWorkspace.value) return;
+  const presets = {
+    this_pc: {
+      path: 'shell:MyComputerFolder',
+      name: '此电脑',
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><linearGradient id="g" x1="0" y1="0" x2="48" y2="48"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#2563eb"/></linearGradient></defs><rect x="6" y="8" width="36" height="25" rx="4" fill="url(#g)"/><rect x="10" y="12" width="28" height="17" rx="2" fill="#e0f2fe"/><path d="M18 37h12M24 33v4" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/></svg>`,
+    },
+    recycle_bin: {
+      path: 'shell:RecycleBinFolder',
+      name: '回收站',
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><linearGradient id="g" x1="0" y1="0" x2="48" y2="48"><stop offset="0%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#475569"/></linearGradient></defs><path d="M14 14h20l-2 26a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3l-2-26z" fill="url(#g)"/><path d="M11 11h26" stroke="#cbd5e1" stroke-width="3.5" stroke-linecap="round"/><path d="M19 7h10" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/><path d="M20 20v15M24 20v15M28 20v15" stroke="#e2e8f0" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+    },
+    task_manager: {
+      path: 'taskmgr.exe',
+      name: '任务管理器',
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><linearGradient id="g" x1="0" y1="0" x2="48" y2="48"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs><rect x="6" y="8" width="36" height="32" rx="6" fill="url(#g)"/><path d="M11 27h6l4-10 5 16 4-9h7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    },
+  } as const;
+  const spec = presets[kind];
+  const iconDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent(spec.svg)}`;
+  const existing = workspacesData.value.externalEntries ?? [];
+  if (!existing.some((e) => e.path === spec.path)) {
+    workspacesData.value.externalEntries = [
+      ...existing,
+      {
+        path: spec.path,
+        name: spec.name,
+        extension: kind === 'task_manager' ? 'exe' : '',
+        source: 'external_ref',
+        isDir: false,
+        iconDataUrl,
+        modifiedMs: Date.now(),
+      },
+    ];
+  }
+  workspacesData.value.customIcons = {
+    ...(workspacesData.value.customIcons ?? {}),
+    [spec.path]: iconDataUrl,
+  };
+  mergeIconCache({ [spec.path]: iconDataUrl });
+  const targetBoxId = allCategoryBoxes.value[0]?.id || 'box-inbox';
+  workspacesData.value = moveItemsToBox(workspacesData.value, [spec.path], targetBoxId);
+  await persistWorkspaces();
+  showToast(`已添加系统图标「${spec.name}」`);
+}
+
 async function handleCreateMappedFolderBox(): Promise<void> {
   if (!activeWorkspace.value) return;
   const picked = await tauriBridge.pickPathDialog(true);
@@ -2222,6 +2269,7 @@ onUnmounted(() => {
       @close="hubOpen = false"
       @create-box="createCategoryBox"
       @create-mapped-folder-box="handleCreateMappedFolderBox"
+      @add-system-shortcut="handleAddSystemShortcut"
       @open-external="openExternalModal"
       @add-widget="handleAddWidget"
       @apply-layout="handleApplyLayoutPreset"

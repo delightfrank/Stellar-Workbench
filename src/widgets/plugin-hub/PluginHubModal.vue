@@ -11,6 +11,7 @@ const emit = defineEmits<{
   close: [];
   createBox: [];
   createMappedFolderBox: [];
+  addSystemShortcut: [kind: 'this_pc' | 'recycle_bin' | 'task_manager'];
   openExternal: [];
   addWidget: [payload: { pluginId: string; title: string; w: number; h: number }];
   applyLayout: [preset: 'hero-left' | 'three-col' | 'compact-grid'];
@@ -121,6 +122,15 @@ onMounted(() => {
         </button>
         <button class="quick-btn" type="button" @click="emit('applyLayout', 'compact-grid'); emit('close')">
           ⊞ 排版：紧凑网格
+        </button>
+        <button class="quick-btn" type="button" @click="emit('addSystemShortcut', 'this_pc'); emit('close')">
+          🖥️ + 此电脑
+        </button>
+        <button class="quick-btn" type="button" @click="emit('addSystemShortcut', 'recycle_bin'); emit('close')">
+          🗑️ + 回收站
+        </button>
+        <button class="quick-btn" type="button" @click="emit('addSystemShortcut', 'task_manager'); emit('close')">
+          📊 + 任务管理器
         </button>
         <button class="quick-btn" type="button" @click="tauriBridge.openPluginsFolder()">
           📂 打开 plugins/ 目录

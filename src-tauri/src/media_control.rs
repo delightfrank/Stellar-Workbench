@@ -18,21 +18,26 @@ fn query_media_session_win() -> Option<MediaSessionInfo> {
 
     let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0]
+function Await($WinRtTask, $ResultType) {
+  $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+  $netTask = $asTask.Invoke($null, @($WinRtTask))
+  if (-not $netTask.Wait(1500)) { return $null }
+  $netTask.Result
+}
 [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
-$op = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()
-$task = [System.WindowsRuntimeSystemExtensions]::AsTask($op)
-if (-not $task.Wait(1500)) { exit 0 }
-$mgr = $task.Result
+$mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 if ($null -eq $mgr) { exit 0 }
 $session = $mgr.GetCurrentSession()
 if ($null -eq $session) { exit 0 }
 $pb = $session.GetPlaybackInfo()
 $status = if ($pb) { $pb.PlaybackStatus.ToString() } else { 'Stopped' }
 $app = $session.SourceAppUserModelId
-$op2 = $session.TryGetMediaPropertiesAsync()
-$t2 = [System.WindowsRuntimeSystemExtensions]::AsTask($op2)
-if (-not $t2.Wait(1500)) { exit 0 }
-$props = $t2.Result
+$props = Await ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
 if ($null -eq $props -or [string]::IsNullOrWhiteSpace($props.Title)) { exit 0 }
 @{
   title = $props.Title

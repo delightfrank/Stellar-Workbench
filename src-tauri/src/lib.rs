@@ -108,6 +108,7 @@ pub fn run() {
             launcher::reveal_in_explorer,
             launcher::run_system_action,
             launcher::move_to_recycle_bin,
+            launcher::empty_recycle_bin,
             media_control::get_media_session,
             media_control::send_media_command,
             file_indexer::rebuild_file_index,

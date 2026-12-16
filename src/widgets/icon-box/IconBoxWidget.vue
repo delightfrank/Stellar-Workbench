@@ -130,6 +130,7 @@ const stackPopover = ref<{
   x: number;
   y: number;
   loading: boolean;
+  error?: string;
 } | null>(null);
 
 async function openFolderStack(e: MouseEvent, folderPath: string, folderName: string, pushHistory = false): Promise<void> {
@@ -148,6 +149,7 @@ async function openFolderStack(e: MouseEvent, folderPath: string, folderName: st
     x,
     y,
     loading: true,
+    error: undefined,
   };
   try {
     const entries = await tauriBridge.listDirectoryEntries(folderPath);
@@ -161,9 +163,10 @@ async function openFolderStack(e: MouseEvent, folderPath: string, folderName: st
         stackPopover.value.icons = icons;
       }
     }
-  } catch {
+  } catch (err) {
     if (stackPopover.value && stackPopover.value.path === folderPath) {
       stackPopover.value.loading = false;
+      stackPopover.value.error = err instanceof Error ? err.message : String(err);
     }
   }
 }
@@ -566,7 +569,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           v-if="item.isDir"
           class="stack-peek-btn"
           title="气泡预览文件夹内容"
-          @click.stop="openFolderStack($event, item.path, item.alias || item.name)"
+          @click.stop="openFolderStack($event, item.targetPath || item.path, item.alias || item.name)"
         >
           ▾
         </span>
@@ -604,7 +607,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
         <button
           v-if="contextItem.item.isDir"
           type="button"
-          @click="openFolderStack($event, contextItem.item.path, contextItem.item.alias || contextItem.item.name); closeContextMenu()"
+          @click="openFolderStack($event, contextItem.item.targetPath || contextItem.item.path, contextItem.item.alias || contextItem.item.name); closeContextMenu()"
         >
           气泡预览文件夹
         </button>
@@ -644,6 +647,14 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           </div>
         </div>
         <button
+          v-if="contextItem.item.path === 'shell:RecycleBinFolder'"
+          class="danger-item"
+          type="button"
+          @click="tauriBridge.emptyRecycleBin(); closeContextMenu()"
+        >
+          清空回收站…
+        </button>
+        <button
           v-if="contextItem.item.source === 'external_ref'"
           type="button"
           @click="emit('editExternal', contextItem.item); closeContextMenu()"
@@ -673,6 +684,14 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
         <div class="menu-divider" />
 
+        <button
+          v-if="contextItem.item.path === 'shell:RecycleBinFolder'"
+          class="danger-item"
+          type="button"
+          @click="tauriBridge.emptyRecycleBin(); closeContextMenu()"
+        >
+          清空回收站…
+        </button>
         <button
           v-if="contextItem.item.source === 'external_ref'"
           class="danger-item"
@@ -734,6 +753,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             </div>
           </header>
           <div v-if="stackPopover.loading" class="stack-pop-empty">正在读取…</div>
+          <div v-else-if="stackPopover.error" class="stack-pop-empty">{{ stackPopover.error }}</div>
           <div v-else-if="stackPopover.entries.length === 0" class="stack-pop-empty">空文件夹</div>
           <div v-else class="stack-pop-grid">
             <button
@@ -742,7 +762,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
               type="button"
               class="stack-pop-item"
               :title="sub.name"
-              @click="sub.isDir ? openFolderStack($event, sub.path, sub.name, true) : (emit('launch', sub.path, false), (stackPopover = null))"
+              @click="sub.isDir ? openFolderStack($event, sub.targetPath || sub.path, sub.name, true) : (emit('launch', sub.path, false), (stackPopover = null))"
             >
               <img
                 v-if="stackPopover.icons[sub.path]"

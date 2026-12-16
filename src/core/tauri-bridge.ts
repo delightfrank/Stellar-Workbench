@@ -755,6 +755,12 @@ export const tauriBridge = {
     }
   },
 
+  async emptyRecycleBin(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('empty_recycle_bin');
+    }
+  },
+
   async downloadAndApplyUpdate(
     urls: string[],
     isPortable: boolean,

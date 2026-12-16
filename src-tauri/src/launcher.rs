@@ -100,6 +100,12 @@ pub fn run_system_action(action: String) -> Result<(), String> {
                     .spawn()
                     .map_err(|e| e.to_string())?;
             }
+            "open_this_pc" => {
+                std::process::Command::new("explorer.exe")
+                    .arg("shell:MyComputerFolder")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
             "open_recycle_bin" => {
                 std::process::Command::new("explorer.exe")
                     .arg("shell:RecycleBinFolder")
@@ -131,6 +137,23 @@ pub fn run_system_action(action: String) -> Result<(), String> {
     {
         let _ = action;
         Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn empty_recycle_bin() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::SHEmptyRecycleBinW;
+        // Flags = 0: shows native Windows confirmation dialog + progress + sound
+        let _ = unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), 0) };
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    {
+        Err("empty_recycle_bin is only supported on Windows".to_string())
     }
 }
 
