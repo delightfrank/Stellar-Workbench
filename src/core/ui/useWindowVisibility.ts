@@ -1,7 +1,13 @@
 import { ref } from 'vue';
 import { isTauriRuntime } from '@/core/tauri-bridge';
 
+const rawVisible = ref(true);
+const quietMode = ref(false);
 const workbenchVisible = ref(true);
+
+function syncVisible(): void {
+  workbenchVisible.value = rawVisible.value && !quietMode.value;
+}
 
 export function useWorkbenchVisible() {
   return workbenchVisible;
@@ -12,11 +18,8 @@ export async function initWorkbenchVisibilityListener(): Promise<() => void> {
 
   if (typeof document !== 'undefined') {
     const onDocVisibility = () => {
-      if (document.hidden) {
-        workbenchVisible.value = false;
-      } else {
-        workbenchVisible.value = true;
-      }
+      rawVisible.value = !document.hidden;
+      syncVisible();
     };
     document.addEventListener('visibilitychange', onDocVisibility);
     cleanups.push(() => document.removeEventListener('visibilitychange', onDocVisibility));
@@ -26,9 +29,15 @@ export async function initWorkbenchVisibilityListener(): Promise<() => void> {
     try {
       const { listen } = await import('@tauri-apps/api/event');
       const unlisten = await listen<boolean>('stellar://visibility-changed', (ev) => {
-        workbenchVisible.value = Boolean(ev.payload);
+        rawVisible.value = Boolean(ev.payload);
+        syncVisible();
       });
       cleanups.push(unlisten);
+      const unlistenQuiet = await listen<boolean>('stellar://quiet-mode-changed', (ev) => {
+        quietMode.value = Boolean(ev.payload);
+        syncVisible();
+      });
+      cleanups.push(unlistenQuiet);
     } catch {
       // Ignore outside Tauri event context
     }

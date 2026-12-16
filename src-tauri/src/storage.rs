@@ -83,6 +83,8 @@ pub struct WorkbenchConfig {
     pub auto_start: bool,
     #[serde(default = "default_true")]
     pub hide_native_icons_on_start: bool,
+    #[serde(default = "default_true")]
+    pub fullscreen_quiet_mode: bool,
     pub restore_native_icons_on_exit: bool,
     pub auto_route_enabled: bool,
     pub auto_route_rules: Vec<AutoRouteRule>,
@@ -137,6 +139,7 @@ impl Default for WorkbenchConfig {
             floating_ball_enabled: true,
             auto_start: false,
             hide_native_icons_on_start: true,
+            fullscreen_quiet_mode: true,
             restore_native_icons_on_exit: true,
             auto_route_enabled: true,
             auto_route_rules: default_auto_route_rules(),
@@ -698,4 +701,128 @@ pub fn import_backup_json(raw_json: String) -> Result<(), String> {
     atomic_write_json(&dir.join("config.json"), &bundle.config)?;
     atomic_write_json(&dir.join("workspaces.json"), &bundle.workspaces)?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    pub icon_cache_bytes: u64,
+    pub clipboard_cache_bytes: u64,
+    pub total_files: usize,
+}
+
+fn dir_size_and_count(dir: &Path) -> (u64, usize) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let mut bytes = 0u64;
+    let mut count = 0usize;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            if let Ok(meta) = entry.metadata() {
+                bytes += meta.len();
+                count += 1;
+            }
+        }
+    }
+    (bytes, count)
+}
+
+pub fn prune_cache_dir(dir: &Path, max_age_days: u64, max_bytes: u64) -> (usize, u64) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    let now = std::time::SystemTime::now();
+    let max_age = std::time::Duration::from_secs(max_age_days.saturating_mul(86400));
+    let mut kept: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut deleted = 0usize;
+    let mut freed = 0u64;
+
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let len = meta.len();
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let expired = now
+            .duration_since(mtime)
+            .map(|age| age > max_age)
+            .unwrap_or(false);
+        if expired {
+            if fs::remove_file(&p).is_ok() {
+                deleted += 1;
+                freed += len;
+            }
+        } else {
+            kept.push((p, len, mtime));
+        }
+    }
+
+    let mut total_bytes: u64 = kept.iter().map(|(_, l, _)| *l).sum();
+    if total_bytes > max_bytes {
+        kept.sort_by_key(|(_, _, mtime)| *mtime);
+        for (p, len, _) in kept {
+            if total_bytes <= max_bytes {
+                break;
+            }
+            if fs::remove_file(&p).is_ok() {
+                deleted += 1;
+                freed += len;
+                total_bytes = total_bytes.saturating_sub(len);
+            }
+        }
+    }
+    (deleted, freed)
+}
+
+#[tauri::command]
+pub fn get_cache_stats() -> Result<CacheStats, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let (icon_bytes, icon_count) = dir_size_and_count(&dir.join("icon-cache"));
+    let (clip_bytes, clip_count) = dir_size_and_count(&dir.join("clipboard-cache"));
+    Ok(CacheStats {
+        icon_cache_bytes: icon_bytes,
+        clipboard_cache_bytes: clip_bytes,
+        total_files: icon_count + clip_count,
+    })
+}
+
+#[tauri::command]
+pub fn clear_app_caches() -> Result<u64, String> {
+    let (dir, _) = ensure_data_dirs()?;
+    let (_, freed_icons) = prune_cache_dir(&dir.join("icon-cache"), 0, 0);
+    let (_, freed_clip) = prune_cache_dir(&dir.join("clipboard-cache"), 0, 0);
+    Ok(freed_icons + freed_clip)
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::prune_cache_dir;
+    use std::fs;
+
+    #[test]
+    fn test_prune_cache_dir_respects_max_bytes() {
+        let base = std::env::temp_dir().join(format!("sw_cache_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let f1 = base.join("old.bin");
+        fs::write(&f1, vec![1u8; 60]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let f2 = base.join("new.bin");
+        fs::write(&f2, vec![2u8; 60]).unwrap();
+
+        let (deleted, freed) = prune_cache_dir(&base, 30, 80);
+        assert_eq!(deleted, 1);
+        assert_eq!(freed, 60);
+        assert!(!f1.exists());
+        assert!(f2.exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }

@@ -39,6 +39,7 @@ const DEFAULT_CONFIG: WorkbenchConfig = {
   floatingBallEnabled: true,
   autoStart: false,
   hideNativeIconsOnStart: true,
+  fullscreenQuietMode: true,
   restoreNativeIconsOnExit: true,
   autoRouteEnabled: true,
   showClock: true,
@@ -861,5 +862,23 @@ export const tauriBridge = {
       return invokeTauri<string>('export_diagnostic_bundle');
     }
     throw new Error('仅支持桌面端导出诊断包');
+  },
+
+  async getCacheStats(): Promise<{
+    iconCacheBytes: number;
+    clipboardCacheBytes: number;
+    totalFiles: number;
+  }> {
+    if (isTauriRuntime()) {
+      return invokeTauri('get_cache_stats');
+    }
+    return { iconCacheBytes: 0, clipboardCacheBytes: 0, totalFiles: 0 };
+  },
+
+  async clearAppCaches(): Promise<number> {
+    if (isTauriRuntime()) {
+      return invokeTauri<number>('clear_app_caches');
+    }
+    return 0;
   },
 };

@@ -12,11 +12,13 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         MenuItem::with_id(app, "ai-assistant", "✦ AI 工作台助手", true, None::<&str>)?;
     let toggle_desktop =
         MenuItem::with_id(app, "toggle-desktop", "显示 / 隐藏原生桌面图标", true, None::<&str>)?;
+    let reset_pos =
+        MenuItem::with_id(app, "reset-pos", "重置窗口与悬浮球位置", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "安全退出", true, None::<&str>)?;
 
     Menu::with_items(
         app,
-        &[&toggle_item, &ai_item, &toggle_desktop, &quit_item],
+        &[&toggle_item, &ai_item, &toggle_desktop, &reset_pos, &quit_item],
     )
 }
 
@@ -33,6 +35,9 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         }
         "toggle-desktop" => {
             let _ = desktop_visibility::toggle_native_desktop_icons();
+        }
+        "reset-pos" => {
+            crate::window_manager::reset_window_positions(app);
         }
         "quit" => {
             if let Ok(cfg) = storage::load_config() {

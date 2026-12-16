@@ -48,6 +48,7 @@ export interface WorkbenchConfig {
   floatingBallEnabled: boolean;
   autoStart: boolean;
   hideNativeIconsOnStart?: boolean;
+  fullscreenQuietMode?: boolean;
   restoreNativeIconsOnExit: boolean;
   autoRouteEnabled: boolean;
   autoRouteRules: AutoRouteRule[];

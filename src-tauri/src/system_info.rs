@@ -674,6 +674,7 @@ pub struct DiagnosticBundle {
     pub arch: String,
     pub is_portable: bool,
     pub is_elevated: bool,
+    pub has_recent_crash_log: bool,
     pub monitors: Vec<SanitizedMonitor>,
     pub memory: DiagnosticMemorySummary,
     pub config_summary: DiagnosticConfigSummary,
@@ -718,6 +719,12 @@ pub fn build_sanitized_diagnostic_bundle(
         .map(|b| b.item_paths.len())
         .sum();
 
+    let has_recent_crash_log = crate::storage::resolve_data_dir()
+        .0
+        .join("backups")
+        .join("crash-last.log")
+        .exists();
+
     DiagnosticBundle {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         exported_at_unix,
@@ -725,6 +732,7 @@ pub fn build_sanitized_diagnostic_bundle(
         arch: std::env::consts::ARCH.to_string(),
         is_portable,
         is_elevated,
+        has_recent_crash_log,
         monitors,
         memory,
         config_summary: DiagnosticConfigSummary {

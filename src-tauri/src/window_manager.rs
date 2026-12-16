@@ -483,6 +483,7 @@ fn drop_workbench_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Resul
         emit_visibility(app, false);
         let _ = win.hide();
         crate::memory_optimizer::schedule_working_set_trim(250);
+        crate::memory_optimizer::schedule_webview_suspend(app.clone(), 15);
     } else {
         shield_from_show_desktop(&win);
         send_window_to_bottom(&win);
@@ -531,6 +532,7 @@ pub fn toggle_workbench(
     let obscured = is_main_obscured_by_other_window(&app, &win);
 
     if !is_visible {
+        crate::memory_optimizer::resume_webview(&win);
         fit_main_to_work_area_with_cursor(&win, obscured);
         if let Ok(mut hidden) = state.hidden_by_user.lock() {
             *hidden = false;
@@ -581,6 +583,7 @@ pub fn toggle_workbench(
         emit_visibility(&app, false);
         win.hide().map_err(|e| e.to_string())?;
         crate::memory_optimizer::schedule_working_set_trim(250);
+        crate::memory_optimizer::schedule_webview_suspend(app.clone(), 15);
         emit_elevation(&app, false, false);
         return Ok(false);
     }
@@ -607,6 +610,7 @@ pub fn toggle_workbench(
     emit_visibility(&app, false);
     win.hide().map_err(|e| e.to_string())?;
     crate::memory_optimizer::schedule_working_set_trim(250);
+    crate::memory_optimizer::schedule_webview_suspend(app.clone(), 15);
     emit_elevation(&app, false, false);
     Ok(false)
 }
@@ -624,6 +628,7 @@ pub fn summon_existing_workbench(app: &AppHandle) {
         return;
     };
     let state = app.state::<WorkbenchRuntimeState>();
+    crate::memory_optimizer::resume_webview(&win);
     let obscured = is_main_obscured_by_other_window(app, &win);
 
     fit_main_to_work_area(&win);
@@ -1015,6 +1020,125 @@ pub fn update_global_hotkey(
     hotkey: String,
 ) -> Result<(), String> {
     apply_global_hotkey(&app, enabled, &hotkey)
+}
+
+#[cfg(windows)]
+fn get_progman_hwnd() -> usize {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    unsafe { FindWindowW(w!("Progman"), None).map(|h| h.0 as usize).unwrap_or(0) }
+}
+
+#[cfg(windows)]
+fn is_fullscreen_or_presentation_active() -> bool {
+    use windows::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
+    unsafe {
+        if let Ok(state) = SHQueryUserNotificationState() {
+            return state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE;
+        }
+    }
+    false
+}
+
+pub fn reset_window_positions(app: &AppHandle) {
+    if let Ok(mut cfg) = crate::storage::load_config() {
+        cfg.preferred_monitor_index = None;
+        cfg.orb_x = None;
+        cfg.orb_y = None;
+        let _ = crate::storage::save_config_to_disk(&cfg);
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        if let Ok(Some(m)) = main_win.primary_monitor() {
+            let area = m.work_area();
+            let _ = main_win.set_position(area.position);
+            let _ = main_win.set_size(area.size);
+        }
+        let _ = main_win.show();
+        send_window_to_bottom(&main_win);
+    }
+    if let Some(orb) = app.get_webview_window("floating-ball") {
+        let (bw, bh) = enforce_orb_exact_size(&orb);
+        if let Ok(Some(m)) = orb.primary_monitor() {
+            let area = m.work_area();
+            let x = area.position.x + area.size.width as i32 - bw - 8;
+            let y = area.position.y + (area.size.height as i32 - bh) / 2;
+            let _ = orb.set_position(PhysicalPosition::new(x, y));
+            let _ = orb.show();
+        }
+    }
+}
+
+pub fn start_desktop_guard(app: AppHandle) {
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        use std::time::{Duration, SystemTime};
+        let mut last_progman = get_progman_hwnd();
+        let mut last_wall = SystemTime::now();
+        let mut quiet_active = false;
+        let mut orb_hidden_by_quiet = false;
+
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let cfg = crate::storage::load_config().unwrap_or_default();
+
+            let want_quiet = cfg.fullscreen_quiet_mode && is_fullscreen_or_presentation_active();
+            if want_quiet != quiet_active {
+                quiet_active = want_quiet;
+                if quiet_active {
+                    if let Some(orb) = app.get_webview_window("floating-ball") {
+                        if orb.is_visible().unwrap_or(false) {
+                            let _ = orb.hide();
+                            orb_hidden_by_quiet = true;
+                        }
+                    }
+                    let _ = app.emit("stellar://quiet-mode-changed", true);
+                } else {
+                    if orb_hidden_by_quiet && cfg.floating_ball_enabled {
+                        if let Some(orb) = app.get_webview_window("floating-ball") {
+                            let _ = orb.show();
+                            let _ = enforce_orb_exact_size(&orb);
+                        }
+                    }
+                    orb_hidden_by_quiet = false;
+                    let _ = app.emit("stellar://quiet-mode-changed", false);
+                }
+            }
+
+            let cur_progman = get_progman_hwnd();
+            let now_wall = SystemTime::now();
+            let elapsed_wall = now_wall.duration_since(last_wall).unwrap_or(Duration::from_secs(3));
+            last_wall = now_wall;
+
+            let explorer_restarted = cur_progman != 0 && last_progman != 0 && cur_progman != last_progman;
+            let woke_from_sleep = elapsed_wall > Duration::from_secs(15);
+            if cur_progman != 0 {
+                last_progman = cur_progman;
+            }
+
+            if explorer_restarted || woke_from_sleep {
+                let _ = heal_window_bounds(app.clone());
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let is_elevated = app
+                        .state::<WorkbenchRuntimeState>()
+                        .elevated
+                        .lock()
+                        .map(|g| *g)
+                        .unwrap_or(false);
+                    if main_win.is_visible().unwrap_or(false) && !is_elevated {
+                        shield_from_show_desktop(&main_win);
+                        send_window_to_bottom(&main_win);
+                    }
+                }
+                if cfg.hide_native_icons_on_start {
+                    crate::desktop_visibility::hide_native_desktop_icons_if_visible();
+                }
+            }
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 #[cfg(test)]
