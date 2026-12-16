@@ -30,6 +30,7 @@ import PluginHubModal from '@/widgets/plugin-hub/PluginHubModal.vue';
 import WorkflowPopover from '@/widgets/workflows/WorkflowPopover.vue';
 import AiAssistantDrawer, { type AgentExecutionResult } from '@/widgets/ai-assistant/AiAssistantDrawer.vue';
 import QuickLookModal from '@/widgets/quick-look/QuickLookModal.vue';
+import QuickPasteModal from '@/widgets/clipboard/QuickPasteModal.vue';
 import OnboardingModal from '@/widgets/onboarding/OnboardingModal.vue';
 import ExternalEntryModal, {
   type ExternalEntryDraft,
@@ -41,6 +42,7 @@ import {
   type IdentityPresetId,
 } from '@/core/workspace/presets';
 import MinimalIcon from '@/core/ui/MinimalIcon.vue';
+import FluentBadgeIcon from '@/core/ui/FluentBadgeIcon.vue';
 import ToggleSwitch from '@/core/ui/ToggleSwitch.vue';
 import { applyThemeToRoot, BOX_ACCENT_COLORS, THEME_PRESETS, WORKSPACE_GRADIENTS } from '@/core/theme/themes';
 import {
@@ -79,6 +81,38 @@ const aiInitialPrompt = ref('');
 const aiCategorizeTrigger = ref(0);
 const settingsOpen = ref(false);
 const settingsTab = ref<'general' | 'appearance' | 'search' | 'rules' | 'update' | 'about'>('general');
+const settingsSearch = ref('');
+const expandedAppearance = ref<Record<string, boolean>>({
+  theme: true,
+  material: false,
+  background: false,
+  density: false,
+});
+
+const SETTINGS_SEARCH_INDEX: Array<{
+  tab: 'general' | 'appearance' | 'search' | 'rules' | 'update' | 'about';
+  label: string;
+  keywords: string;
+}> = [
+  { tab: 'general', label: '极简时钟 / 高频星轨', keywords: '时钟 星轨 dock 常规' },
+  { tab: 'general', label: '开机静默自启 / 全局快捷键', keywords: '开机 自启 快捷键 悬浮球 隐私锁 pin 备份' },
+  { tab: 'appearance', label: '毛玻璃主题皮肤 (6套)', keywords: '主题 皮肤 浅雾白 磨砂浅灰 极光青 暖琥珀 曜石' },
+  { tab: 'appearance', label: '透明度 / 模糊度 / 圆角 / 阴影', keywords: '透明度 模糊度 圆角 阴影 壁纸压暗' },
+  { tab: 'appearance', label: '当前星域背景 / 壁纸', keywords: '背景 壁纸 渐变' },
+  { tab: 'appearance', label: '图标尺寸密度 / 字号 / 悬浮球形态', keywords: '图标 尺寸 密度 字号 悬浮球' },
+  { tab: 'search', label: '文件检索索引目录 / 重建索引', keywords: '搜索 检索 索引 目录' },
+  { tab: 'rules', label: '自动分流规则 / 已隐藏图标', keywords: '分流 规则 隐藏 恢复' },
+  { tab: 'update', label: '检查更新 / 一键静默更新', keywords: '更新 升级 码云 github' },
+  { tab: 'about', label: '关于星空工作台 / 免责声明', keywords: '关于 作者 免责' },
+];
+
+const settingsSearchHits = computed(() => {
+  const q = settingsSearch.value.trim().toLowerCase();
+  if (!q) return [];
+  return SETTINGS_SEARCH_INDEX.filter(
+    (item) => item.label.toLowerCase().includes(q) || item.keywords.toLowerCase().includes(q),
+  ).slice(0, 6);
+});
 const appVersion = pkg.version;
 const updateState = ref<UpdateCheckResult>({
   status: 'idle',
@@ -206,6 +240,7 @@ let unlistenElevationChanged: (() => void) | null = null;
 let unlistenOpenAi: (() => void) | null = null;
 
 const quickLookPath = ref<string | null>(null);
+const quickPasteOpen = ref(false);
 const peekDesktop = ref(false);
 const zenMode = ref(false);
 const monitors = ref<MonitorInfo[]>([]);
@@ -1212,6 +1247,43 @@ function handleAskAiFromPalette(prompt: string): void {
   aiOpen.value = true;
 }
 
+async function handleQuickCapture(payload: { kind: 'todo' | 'note'; text: string }): Promise<void> {
+  const notesWidget = workspacesData.value?.workspaces
+    .flatMap((ws) => ws.widgets)
+    .find((w) => w.pluginId === 'com.stellar.sticky-notes');
+  const storageId = notesWidget ? `notes_${notesWidget.id}` : 'notes_default';
+  const saved =
+    (await tauriBridge.pluginStorageGet<{
+      mode?: 'note' | 'todo';
+      noteText?: string;
+      todos?: Array<{ id: string; text: string; done: boolean; priority?: string }>;
+    }>(storageId, 'state')) ?? {};
+
+  if (payload.kind === 'todo') {
+    const todos = [
+      { id: String(Date.now()), text: payload.text, done: false, priority: 'normal' },
+      ...(saved.todos ?? []),
+    ];
+    await tauriBridge.pluginStorageSet(storageId, 'state', {
+      mode: 'todo',
+      noteText: saved.noteText ?? '',
+      todos,
+    });
+    showToast(`已添加待办：${payload.text}`);
+  } else {
+    const stamp = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    const line = `[${stamp}] ${payload.text}`;
+    const noteText = saved.noteText ? `${saved.noteText}\n${line}` : line;
+    await tauriBridge.pluginStorageSet(storageId, 'state', {
+      mode: 'note',
+      noteText,
+      todos: saved.todos ?? [],
+    });
+    showToast(`已记录便签：${payload.text}`);
+  }
+  pluginActionBus.emitPluginDataChanged('com.stellar.sticky-notes');
+}
+
 const externalPluginsMeta = ref<ExternalPluginMeta[]>([]);
 
 const aiAgentContext = computed<WorkbenchAgentContext>(() => {
@@ -1652,6 +1724,9 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   } else if (e.key === '?' && !isTyping && !paletteOpen.value) {
     e.preventDefault();
     shortcutsOpen.value = !shortcutsOpen.value;
+  } else if (e.altKey && e.key.toLowerCase() === 'v' && !isTyping) {
+    e.preventDefault();
+    quickPasteOpen.value = !quickPasteOpen.value;
   } else if (e.altKey && /^[1-9]$/.test(e.key) && !isTyping) {
     const idx = Number.parseInt(e.key, 10) - 1;
     const targetItem = dockItems.value[idx];
@@ -1674,6 +1749,8 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   } else if (e.key === 'Escape') {
     if (paletteOpen.value) {
       paletteOpen.value = false;
+    } else if (quickPasteOpen.value) {
+      quickPasteOpen.value = false;
     } else if (recycleConfirmModal.value) {
       recycleConfirmModal.value = null;
     } else if (deleteWorkspaceModal.value) {
@@ -2105,11 +2182,18 @@ onUnmounted(() => {
       @icons-loaded="mergeIconCache"
       @run-workflow="handleRunWorkflow"
       @ask-ai="handleAskAiFromPalette"
+      @quick-capture="handleQuickCapture"
     />
 
     <QuickLookModal
       :path="quickLookPath"
       @close="quickLookPath = null"
+    />
+
+    <QuickPasteModal
+      :open="quickPasteOpen"
+      @close="quickPasteOpen = false"
+      @copied="(msg) => showToast(msg)"
     />
 
     <OnboardingModal
@@ -2146,6 +2230,25 @@ onUnmounted(() => {
               <MinimalIcon name="sparkle" :size="15" />
               <span>工作台设置</span>
             </div>
+            <div class="settings-search-wrap">
+              <input
+                v-model="settingsSearch"
+                class="settings-search-input"
+                type="text"
+                placeholder="搜索设置项…"
+              />
+              <div v-if="settingsSearchHits.length > 0" class="settings-search-hits">
+                <button
+                  v-for="hit in settingsSearchHits"
+                  :key="hit.label"
+                  type="button"
+                  class="settings-search-hit"
+                  @click="settingsTab = hit.tab; settingsSearch = ''"
+                >
+                  {{ hit.label }}
+                </button>
+              </div>
+            </div>
             <nav class="settings-nav">
               <button
                 type="button"
@@ -2153,7 +2256,7 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'general' }"
                 @click="settingsTab = 'general'"
               >
-                <MinimalIcon name="sliders" :size="14" />
+                <FluentBadgeIcon name="general" :size="17" />
                 <span>常规设置</span>
               </button>
               <button
@@ -2162,7 +2265,7 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'appearance' }"
                 @click="settingsTab = 'appearance'"
               >
-                <MinimalIcon name="palette" :size="14" />
+                <FluentBadgeIcon name="appearance" :size="17" />
                 <span>外观与材质</span>
               </button>
               <button
@@ -2171,7 +2274,7 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'search' }"
                 @click="settingsTab = 'search'"
               >
-                <MinimalIcon name="folder-search" :size="14" />
+                <FluentBadgeIcon name="search" :size="17" />
                 <span>文件检索</span>
               </button>
               <button
@@ -2180,7 +2283,7 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'rules' }"
                 @click="settingsTab = 'rules'"
               >
-                <MinimalIcon name="filter" :size="14" />
+                <FluentBadgeIcon name="rules" :size="17" />
                 <span>分流与隐藏</span>
               </button>
               <button
@@ -2189,7 +2292,7 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'update' }"
                 @click="settingsTab = 'update'"
               >
-                <MinimalIcon name="refresh" :size="14" />
+                <FluentBadgeIcon name="update" :size="17" />
                 <span>检查更新</span>
               </button>
               <button
@@ -2198,7 +2301,7 @@ onUnmounted(() => {
                 :class="{ active: settingsTab === 'about' }"
                 @click="settingsTab = 'about'"
               >
-                <MinimalIcon name="info" :size="14" />
+                <FluentBadgeIcon name="about" :size="17" />
                 <span>关于</span>
               </button>
             </nav>
@@ -2341,42 +2444,23 @@ onUnmounted(() => {
 
               <template v-else-if="settingsTab === 'appearance'">
                 <div class="settings-group">
-                  <div class="rules-header">
-                    <span>当前星域背景</span>
-                    <button
-                      class="mini-pill"
-                      type="button"
-                      @click="setWorkspaceBackground({ mode: 'system' })"
-                    >
-                      透出系统壁纸
-                    </button>
-                  </div>
-                  <div class="theme-grid">
-                    <button
-                      v-for="g in WORKSPACE_GRADIENTS"
-                      :key="g.id"
-                      type="button"
-                      class="theme-chip"
-                      :class="{ active: activeWorkspace?.background?.mode === 'gradient' && activeWorkspace?.background?.gradientId === g.id }"
-                      @click="setWorkspaceBackground({ mode: 'gradient', gradientId: g.id })"
-                    >
-                      <span class="theme-dot" :style="{ background: g.preview }" />
-                      <span>{{ g.name }}</span>
-                    </button>
-                  </div>
-                  <div class="backup-actions">
-                    <button class="mini-pill" type="button" @click="pickWorkspaceBgImage">
-                      选择本地壁纸图片…
-                    </button>
-                  </div>
-                </div>
-
-                <div class="settings-group">
-                  <div class="rules-header">
-                    <span>毛玻璃主题皮肤</span>
-                    <span class="group-sub">6 套深浅高对比商业级配色</span>
-                  </div>
-                  <div class="theme-preview-grid">
+                  <button
+                    type="button"
+                    class="expander-head"
+                    @click="expandedAppearance.theme = !expandedAppearance.theme"
+                  >
+                    <div class="expander-title-wrap">
+                      <MinimalIcon name="palette" :size="15" />
+                      <div>
+                        <div class="expander-title">毛玻璃主题皮肤</div>
+                        <div class="expander-sub">
+                          当前：{{ THEME_PRESETS.find((t) => t.id === (config?.themeId ?? 'starlight-mist'))?.name ?? '星雾深空' }}
+                        </div>
+                      </div>
+                    </div>
+                    <MinimalIcon :name="expandedAppearance.theme ? 'chevron-up' : 'chevron-down'" :size="14" />
+                  </button>
+                  <div v-if="expandedAppearance.theme" class="theme-preview-grid">
                     <button
                       v-for="t in THEME_PRESETS"
                       :key="t.id"
@@ -2421,6 +2505,23 @@ onUnmounted(() => {
                 </div>
 
                 <div class="settings-group">
+                  <button
+                    type="button"
+                    class="expander-head"
+                    @click="expandedAppearance.material = !expandedAppearance.material"
+                  >
+                    <div class="expander-title-wrap">
+                      <MinimalIcon name="sliders" :size="15" />
+                      <div>
+                        <div class="expander-title">材质与光影精调</div>
+                        <div class="expander-sub">
+                          不透明 {{ config.glassOpacity ?? 48 }}% · 模糊 {{ config.glassBlur ?? 18 }}px · 圆角 {{ config.cardRadius ?? 18 }}px
+                        </div>
+                      </div>
+                    </div>
+                    <MinimalIcon :name="expandedAppearance.material ? 'chevron-up' : 'chevron-down'" :size="14" />
+                  </button>
+                  <template v-if="expandedAppearance.material">
                   <label class="slider-row">
                     <span class="slider-label">卡片不透明度</span>
                     <input
@@ -2506,9 +2607,76 @@ onUnmounted(() => {
                     />
                     <span class="slider-val">{{ (config.dockShadow ?? 35) === 0 ? '无阴影' : `${config.dockShadow ?? 35}%` }}</span>
                   </label>
+                  </template>
                 </div>
 
                 <div class="settings-group">
+                  <button
+                    type="button"
+                    class="expander-head"
+                    @click="expandedAppearance.background = !expandedAppearance.background"
+                  >
+                    <div class="expander-title-wrap">
+                      <MinimalIcon name="image" :size="15" />
+                      <div>
+                        <div class="expander-title">当前星域背景</div>
+                        <div class="expander-sub">
+                          {{
+                            activeWorkspace?.background?.mode === 'gradient'
+                              ? '渐变星域壁纸'
+                              : activeWorkspace?.background?.mode === 'image'
+                                ? '自定义本地壁纸'
+                                : '透出系统桌面壁纸'
+                          }}
+                        </div>
+                      </div>
+                    </div>
+                    <MinimalIcon :name="expandedAppearance.background ? 'chevron-up' : 'chevron-down'" :size="14" />
+                  </button>
+                  <template v-if="expandedAppearance.background">
+                    <div class="theme-grid">
+                      <button
+                        v-for="g in WORKSPACE_GRADIENTS"
+                        :key="g.id"
+                        type="button"
+                        class="theme-chip"
+                        :class="{ active: activeWorkspace?.background?.mode === 'gradient' && activeWorkspace?.background?.gradientId === g.id }"
+                        @click="setWorkspaceBackground({ mode: 'gradient', gradientId: g.id })"
+                      >
+                        <span class="theme-dot" :style="{ background: g.preview }" />
+                        <span>{{ g.name }}</span>
+                      </button>
+                    </div>
+                    <div class="backup-actions">
+                      <button class="mini-pill" type="button" @click="setWorkspaceBackground({ mode: 'system' })">
+                        透出系统壁纸
+                      </button>
+                      <button class="mini-pill" type="button" @click="pickWorkspaceBgImage">
+                        选择本地壁纸图片…
+                      </button>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="settings-group">
+                  <button
+                    type="button"
+                    class="expander-head"
+                    @click="expandedAppearance.density = !expandedAppearance.density"
+                  >
+                    <div class="expander-title-wrap">
+                      <MinimalIcon name="layout" :size="15" />
+                      <div>
+                        <div class="expander-title">图标密度、字号与悬浮球形态</div>
+                        <div class="expander-sub">
+                          {{ config?.iconSize === 'compact' ? '紧凑' : config?.iconSize === 'large' ? '大图标' : '标准' }} ·
+                          {{ config?.orbStyle === 'pill' ? '极简胶囊' : config?.orbStyle === 'cpu-ring' ? 'CPU 星环' : '星芒球' }}
+                        </div>
+                      </div>
+                    </div>
+                    <MinimalIcon :name="expandedAppearance.density ? 'chevron-up' : 'chevron-down'" :size="14" />
+                  </button>
+                  <template v-if="expandedAppearance.density">
                   <div class="rules-header"><span>图标尺寸密度</span></div>
                   <div class="density-row">
                     <button
@@ -2562,6 +2730,7 @@ onUnmounted(() => {
                       {{ opt[1] }}
                     </button>
                   </div>
+                  </template>
                 </div>
               </template>
 
@@ -3312,6 +3481,89 @@ onUnmounted(() => {
 
 .settings-brand :deep(.minimal-icon) {
   color: var(--sw-accent);
+}
+
+.settings-search-wrap {
+  position: relative;
+  margin-bottom: 10px;
+}
+
+.settings-search-input {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-hairline);
+  background: var(--sw-input-bg);
+  color: var(--sw-text);
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.settings-search-input:focus {
+  border-color: var(--sw-accent);
+}
+
+.settings-search-hits {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--sw-menu-bg);
+  border: 1px solid var(--sw-border-strong);
+  box-shadow: var(--sw-shadow-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-search-hit {
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sw-menu-text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-search-hit:hover {
+  background: var(--sw-accent-soft);
+}
+
+.expander-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--sw-starlight);
+  text-align: left;
+  cursor: pointer;
+}
+
+.expander-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.expander-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.expander-sub {
+  font-size: 11px;
+  color: var(--sw-text-muted);
+  margin-top: 2px;
 }
 
 .settings-nav {
