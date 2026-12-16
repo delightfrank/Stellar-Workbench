@@ -8,7 +8,7 @@
 
   <p>
     <a href="https://github.com/delightfrank/Stellar-Workbench/releases/latest">
-      <img src="https://img.shields.io/badge/Version-v1.14.0-6366F1?style=flat-square" alt="Version" />
+      <img src="https://img.shields.io/badge/Version-v1.15.1-6366F1?style=flat-square" alt="Version" />
     </a>
     <a href="https://github.com/delightfrank/Stellar-Workbench/releases/latest">
       <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?style=flat-square&logo=windows" alt="Windows 10/11" />
@@ -62,8 +62,8 @@
 
 | 分发形态 | 文件名 | 适用场景与特点 |
 | :--- | :--- | :--- |
-| **标准安装版** | `Stellar Workbench_1.14.0_x64-setup.exe` | 免管理员权限安装（`currentUser`，从源头避免 UIPI 拖放拦截）；覆盖安装自动结束旧进程，支持开机静默自启 |
-| **绿色便携版** | `Stellar-Workbench-1.14.0-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、星域布局与缓存全部保存在同目录 `data/` 下，可放 U 盘随身携带 |
+| **标准安装版** | `Stellar Workbench_1.15.1_x64-setup.exe` | 免管理员权限安装（`currentUser`，从源头避免 UIPI 拖放拦截）；覆盖安装自动结束旧进程，支持开机静默自启 |
+| **绿色便携版** | `Stellar-Workbench-1.15.1-portable-x64.zip` | 解压即用（内置 `portable.flag`），所有配置、星域布局与缓存全部保存在同目录 `data/` 下，可放 U 盘随身携带 |
 
 > 工作台内置 **一键全自动静默升级**（优先走 Gitee 国内镜像，自动回退 GitHub），后续更新无需手动下载覆盖。
 
@@ -72,7 +72,7 @@
 ## ✨ 核心特性全景
 
 ### 1. 智能桌面收纳 · 真实文件夹映射
-- **600+ 国内外软件词库**：联合识别 `.lnk` 目标路径与 `.url` 游戏协议（如 `steam://`），支持实时预览规则命中数。
+- **600+ 国内外软件词库 & 词边界精准匹配**：联合识别 `.lnk` 目标路径与 `.url` 游戏协议，英文短词采用词边界匹配（不误杀父目录），支持 **按规则预览重排** 与 **Chrome/Edge 书签 HTML 精选导入**。
 - **真实文件夹映射盒**：将本地 `下载`、`项目` 等目录直接映射到桌面，基于 Rust `notify` 300ms 实时监听同步；支持气泡文件夹栈预览（`.lnk` 自动穿透），外部拖入文件弹窗选择 **复制 / 移动 / 仅快捷方式**（严防工作台内图标误拖入）。
 - **多星域分页 & 高效排版**：支持 **星穹首页 / 工程星域 / 娱乐星域 / 资料星域** 自由增删与跨星域整盒迁移；提供 3 套美学排版预设 + **紧凑自动对齐（保序消空隙）**，全操作支持 `Ctrl+Z` 撤销。
 - **批量整理 & 单盒微调**：盒内多选 `≥ 2` 项自动浮现底部悬浮操作条（批量移盒/固定星轨/隐藏）；支持单盒星标色、9 种专属盒图标与 `25%–95%` 独立压暗不透明度。
