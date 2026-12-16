@@ -131,13 +131,29 @@ const stackPopover = ref<{
   y: number;
   loading: boolean;
   error?: string;
+  filter: string;
 } | null>(null);
 
-async function openFolderStack(e: MouseEvent, folderPath: string, folderName: string, pushHistory = false): Promise<void> {
+const filteredStackEntries = computed(() => {
+  if (!stackPopover.value) return [];
+  const q = stackPopover.value.filter.trim().toLowerCase();
+  if (!q) return stackPopover.value.entries;
+  return stackPopover.value.entries.filter((e) => e.name.toLowerCase().includes(q));
+});
+
+async function openFolderStack(
+  e: MouseEvent,
+  folderPath: string,
+  folderName: string,
+  pushHistory = false,
+  overrideHistory?: Array<{ path: string; name: string }>,
+): Promise<void> {
   e.stopPropagation();
-  const prevHistory = pushHistory && stackPopover.value
-    ? [...stackPopover.value.history, { path: stackPopover.value.path, name: stackPopover.value.name }]
-    : [];
+  const prevHistory = overrideHistory
+    ? overrideHistory
+    : pushHistory && stackPopover.value
+      ? [...stackPopover.value.history, { path: stackPopover.value.path, name: stackPopover.value.name }]
+      : [];
   const x = stackPopover.value ? stackPopover.value.x : Math.max(12, Math.min(e.clientX, window.innerWidth - 416));
   const y = stackPopover.value ? stackPopover.value.y : Math.max(12, Math.min(e.clientY + 8, window.innerHeight - 376));
   stackPopover.value = {
@@ -150,13 +166,14 @@ async function openFolderStack(e: MouseEvent, folderPath: string, folderName: st
     y,
     loading: true,
     error: undefined,
+    filter: '',
   };
   try {
     const entries = await tauriBridge.listDirectoryEntries(folderPath);
     if (!stackPopover.value || stackPopover.value.path !== folderPath) return;
     stackPopover.value.entries = entries;
     stackPopover.value.loading = false;
-    const iconReq = entries.slice(0, 24).map((it) => ({ path: it.path, modifiedMs: it.modifiedMs }));
+    const iconReq = entries.slice(0, 60).map((it) => ({ path: it.path, modifiedMs: it.modifiedMs }));
     if (iconReq.length > 0) {
       const icons = await tauriBridge.getItemIcons(iconReq);
       if (stackPopover.value && stackPopover.value.path === folderPath) {
@@ -175,10 +192,8 @@ async function navigateStackBack(): Promise<void> {
   if (!stackPopover.value || stackPopover.value.history.length === 0) return;
   const hist = [...stackPopover.value.history];
   const prev = hist.pop()!;
-  stackPopover.value.history = hist;
   const fakeEvent = { stopPropagation: () => {}, clientX: stackPopover.value.x, clientY: stackPopover.value.y } as MouseEvent;
-  await openFolderStack(fakeEvent, prev.path, prev.name, false);
-  if (stackPopover.value) stackPopover.value.history = hist;
+  await openFolderStack(fakeEvent, prev.path, prev.name, false, hist);
 }
 
 function openMoveSubmenu(): void {
@@ -221,7 +236,7 @@ const isDragOver = computed(
     props.externalHoverBoxId === props.widget.id,
 );
 const isRolledUp = computed(
-  () => Boolean(props.widget.autoRollup) && !isHovered.value && !contextItem.value && !isDragOver.value,
+  () => Boolean(props.widget.autoRollup) && !isHovered.value && !contextItem.value && !isDragOver.value && !stackPopover.value,
 );
 const bodyVisible = computed(() => !props.widget.collapsed && !isRolledUp.value);
 
@@ -569,6 +584,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           v-if="item.isDir"
           class="stack-peek-btn"
           title="气泡预览文件夹内容"
+          @mousedown.stop.prevent
           @click.stop="openFolderStack($event, item.targetPath || item.path, item.alias || item.name)"
         >
           ▾
@@ -722,7 +738,9 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
       <div
         v-if="stackPopover"
         class="folder-stack-mask"
+        @mousedown.self="stackPopover = null"
         @click.self="stackPopover = null"
+        @keydown.esc="stackPopover = null"
       >
         <div
           class="folder-stack-popover"
@@ -753,12 +771,22 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
               <button type="button" class="stack-close-btn" @click="stackPopover = null">✕</button>
             </div>
           </header>
+          <div v-if="stackPopover.entries.length > 12" class="stack-filter-row">
+            <input
+              v-model="stackPopover.filter"
+              type="text"
+              class="stack-filter-input"
+              placeholder="筛选文件夹内项目…"
+            />
+          </div>
           <div v-if="stackPopover.loading" class="stack-pop-empty">正在读取…</div>
           <div v-else-if="stackPopover.error" class="stack-pop-empty">{{ stackPopover.error }}</div>
-          <div v-else-if="stackPopover.entries.length === 0" class="stack-pop-empty">空文件夹</div>
+          <div v-else-if="filteredStackEntries.length === 0" class="stack-pop-empty">
+            {{ stackPopover.entries.length === 0 ? '空文件夹' : '无匹配项目' }}
+          </div>
           <div v-else class="stack-pop-grid">
             <button
-              v-for="sub in stackPopover.entries"
+              v-for="sub in filteredStackEntries"
               :key="sub.path"
               type="button"
               class="stack-pop-item"
@@ -935,6 +963,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   position: fixed;
   inset: 0;
   z-index: 210;
+  background: rgba(3, 5, 14, 0.25);
 }
 
 .folder-stack-popover {
@@ -952,6 +981,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .stack-pop-head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -960,6 +990,28 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   border-bottom: 1px solid var(--sw-hairline);
   font-size: 12px;
   font-weight: 600;
+}
+
+.stack-filter-row {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--sw-hairline);
+}
+
+.stack-filter-input {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--sw-hairline);
+  background: var(--sw-input-bg);
+  color: var(--sw-text);
+  font-size: 11.5px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.stack-filter-input:focus {
+  border-color: var(--sw-accent);
 }
 
 .stack-pop-title {
@@ -1012,10 +1064,13 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 }
 
 .stack-pop-grid {
+  flex: 1;
+  min-height: 0;
   padding: 10px;
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
   gap: 8px 6px;
 }
 

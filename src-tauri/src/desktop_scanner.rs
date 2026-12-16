@@ -162,8 +162,10 @@ pub fn resolve_lnk_target_path(path: &Path) -> Option<String> {
 
         let mut buf = [0u16; 520];
         let mut find_data = WIN32_FIND_DATAW::default();
-        link.GetPath(&mut buf, &mut find_data, SLGP_RAWPATH.0 as u32)
-            .ok()?;
+        if link.GetPath(&mut buf, &mut find_data, 0).is_err() {
+            link.GetPath(&mut buf, &mut find_data, SLGP_RAWPATH.0 as u32)
+                .ok()?;
+        }
 
         let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         let target = String::from_utf16_lossy(&buf[..len]);
