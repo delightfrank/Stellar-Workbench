@@ -14,6 +14,7 @@ const groups = [
     items: [
       { keys: 'Alt + Space', desc: '全局呼出 / 降下工作台并聚焦搜索' },
       { keys: 'Ctrl + K / /', desc: '打开全局命令与文件秒搜面板' },
+      { keys: 'Alt + V', desc: '呼出独立快捷剪贴板历史浮窗' },
       { keys: 'Space', desc: '选中文件后快速预览 (QuickLook)' },
       { keys: '?', desc: '打开 / 关闭快捷键速查面板' },
     ],
@@ -39,28 +40,66 @@ const groups = [
 </script>
 
 <template>
-  <div v-if="open" class="modal-mask" @click.self="emit('close')">
-    <div class="modal-card shortcuts-card">
-      <div class="shortcuts-head">
-        <h3>快捷键一览</h3>
-        <button class="mini-pill" type="button" @click="emit('close')">Esc</button>
-      </div>
-      <div class="shortcuts-groups">
-        <div v-for="group in groups" :key="group.title" class="shortcut-group">
-          <div class="shortcut-group-title">{{ group.title }}</div>
-          <div v-for="item in group.items" :key="item.keys" class="shortcut-row">
-            <span class="shortcut-desc">{{ item.desc }}</span>
-            <kbd class="shortcut-kbd">{{ item.keys === 'Alt + Space' ? hotkey : item.keys }}</kbd>
+  <Transition name="sw-modal">
+    <div v-if="open" class="sc-mask" @click.self="emit('close')">
+      <div class="sc-card">
+        <div class="shortcuts-head">
+          <h3>快捷键一览</h3>
+          <button class="sc-esc-btn" type="button" @click="emit('close')">Esc</button>
+        </div>
+        <div class="shortcuts-groups">
+          <div v-for="group in groups" :key="group.title" class="shortcut-group">
+            <div class="shortcut-group-title">{{ group.title }}</div>
+            <div v-for="item in group.items" :key="item.keys" class="shortcut-row">
+              <span class="shortcut-desc">{{ item.desc }}</span>
+              <kbd class="shortcut-kbd">{{ item.keys === 'Alt + Space' ? hotkey : item.keys }}</kbd>
+            </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <style scoped>
-.shortcuts-card {
+.sc-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 5, 14, 0.56);
+  backdrop-filter: blur(8px);
+}
+
+.sc-card {
   width: min(520px, 92vw);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--sw-card-sheen), var(--sw-surface-elevated);
+  backdrop-filter: blur(24px);
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 16px;
+  box-shadow: var(--sw-shadow-elevated), var(--sw-specular);
+  color: var(--sw-text);
+}
+
+.sc-esc-btn {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid var(--sw-border-strong);
+  background: var(--sw-input-bg);
+  color: var(--sw-starlight);
+  cursor: pointer;
+}
+
+.sc-esc-btn:hover {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
 }
 
 .shortcuts-head {
