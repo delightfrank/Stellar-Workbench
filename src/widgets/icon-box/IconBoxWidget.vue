@@ -784,24 +784,26 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           <div v-else-if="filteredStackEntries.length === 0" class="stack-pop-empty">
             {{ stackPopover.entries.length === 0 ? '空文件夹' : '无匹配项目' }}
           </div>
-          <div v-else class="stack-pop-grid">
-            <button
-              v-for="sub in filteredStackEntries"
-              :key="sub.path"
-              type="button"
-              class="stack-pop-item"
-              :title="sub.name"
-              @click="sub.isDir ? openFolderStack($event, sub.targetPath || sub.path, sub.name, true) : (emit('launch', sub.path, false), (stackPopover = null))"
-            >
-              <img
-                v-if="stackPopover.icons[sub.path]"
-                class="stack-pop-icon"
-                :src="stackPopover.icons[sub.path]"
-                :alt="sub.name"
-              />
-              <span v-else class="stack-pop-glyph">{{ sub.isDir ? '📁' : '📄' }}</span>
-              <span class="stack-pop-name">{{ sub.name }}</span>
-            </button>
+          <div v-else class="stack-pop-scroll">
+            <div class="stack-pop-grid">
+              <button
+                v-for="sub in filteredStackEntries"
+                :key="sub.path"
+                type="button"
+                class="stack-pop-item"
+                :title="sub.name"
+                @click="sub.isDir ? openFolderStack($event, sub.targetPath || sub.path, sub.name, true) : (emit('launch', sub.path, false), (stackPopover = null))"
+              >
+                <img
+                  v-if="stackPopover.icons[sub.path]"
+                  class="stack-pop-icon"
+                  :src="stackPopover.icons[sub.path]"
+                  :alt="sub.name"
+                />
+                <span v-else class="stack-pop-glyph">{{ sub.isDir ? '📁' : '📄' }}</span>
+                <span class="stack-pop-name">{{ sub.name }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1063,24 +1065,31 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   color: var(--sw-text-muted);
 }
 
-.stack-pop-grid {
+.stack-pop-scroll {
   flex: 1;
   min-height: 0;
-  padding: 10px;
+  max-height: 296px;
   overflow-y: auto;
+  padding: 10px;
+}
+
+.stack-pop-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-content: start;
-  gap: 8px 6px;
+  grid-auto-rows: max-content;
+  gap: 10px 6px;
 }
 
 .stack-pop-item {
   min-width: 0;
+  min-height: 76px;
+  height: auto;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: flex-start;
+  gap: 5px;
   padding: 7px 4px;
   border-radius: 8px;
   border: 1px solid transparent;
@@ -1109,8 +1118,10 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .stack-pop-name {
   width: 100%;
+  min-height: 28px;
   font-size: 10.5px;
   line-height: 1.3;
+  color: var(--sw-menu-text);
   text-align: center;
   display: -webkit-box;
   -webkit-line-clamp: 2;
