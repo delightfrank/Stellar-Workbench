@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.15.1] - 2026-12-17
+
+### 修复与重构
+- **彻底重构分流规则匹配引擎**：英文/数字关键词改用词边界匹配，且不再将 `Program Files` 等父目录路径拼入匹配，彻底消除 `Logitech` 误命中 `git`、`Display` 误命中 `isp`、`OBS Studio` 误命中 `studio` 等乱排问题。
+- **清理内置规则库与 `rule-sys` 黑洞**：移除 `rule-sys` 无差别吸走所有 `.lnk`/`.exe`/`.url` 的扩展名黑洞，改为精准系统与效率工具关键词，并自动平滑迁移老配置。
+- **规则预览重排支持范围切换**：新增「仅整理收件箱（推荐）」与「扫描全桌面所有盒」切换，并在列表右侧展示命中的具体规则名。
+
 ## [1.15.0] - 2026-12-16
 
 ### 新增

@@ -58,6 +58,36 @@ export function mergeDesktopAndExternal(
  * Evaluates enabled auto-route rules in order and returns the matching targetBoxId,
  * or null if no enabled rule matches or the target box does not exist.
  */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesKeywordPrecisely(haystack: string, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return false;
+  if (/^[a-z0-9\s._+-]+$/.test(kw)) {
+    const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(kw)}(?![a-z0-9])`, 'i');
+    return re.test(haystack);
+  }
+  return haystack.includes(kw);
+}
+
+function buildMatchHaystack(item: DesktopItem): string {
+  const parts: string[] = [];
+  if (item.alias) parts.push(item.alias);
+  if (item.name) parts.push(item.name);
+  if (item.targetPath) {
+    const tp = item.targetPath.trim();
+    if (/^[a-z]+:\/\//i.test(tp)) {
+      parts.push(tp);
+    } else {
+      const base = tp.split(/[\\/]/).pop();
+      if (base) parts.push(base);
+    }
+  }
+  return parts.join(' ').toLowerCase();
+}
+
 export function matchAutoRouteRule(
   item: DesktopItem,
   rules: AutoRouteRule[],
@@ -92,11 +122,8 @@ export function matchAutoRouteRule(
         .split(/[|,，]/)
         .map((k) => k.trim().toLowerCase())
         .filter(Boolean);
-      const haystack = [item.alias, item.name, item.targetPath]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      if (keywords.length === 0 || !keywords.some((kw) => haystack.includes(kw))) {
+      const haystack = buildMatchHaystack(item);
+      if (keywords.length === 0 || !keywords.some((kw) => matchesKeywordPrecisely(haystack, kw))) {
         continue;
       }
     }
@@ -572,6 +599,7 @@ export function computeRuleReorgPlan(
   data: WorkspacesData,
   mergedItems: DesktopItem[],
   config: WorkbenchConfig,
+  scope: 'inbox' | 'all' = 'inbox',
 ): RuleReorgSuggestion[] {
   const validBoxes = new Map<string, string>();
   for (const ws of data.workspaces) {
@@ -588,6 +616,7 @@ export function computeRuleReorgPlan(
   for (const ws of data.workspaces) {
     for (const w of ws.widgets) {
       if (w.mappedFolderPath || w.locked) continue;
+      if (scope === 'inbox' && !w.isInbox) continue;
       for (const path of w.itemPaths) {
         const item = itemLookup.get(path);
         if (!item) continue;

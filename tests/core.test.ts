@@ -963,8 +963,45 @@ test('computeRuleReorgPlan previews moves and skips locked or mapped boxes', asy
   cfg.autoRouteRules = [
     { id: 'r-apps', name: 'Apps', enabled: true, extensions: ['lnk'], targetBoxId: 'box-apps' },
   ];
-  const plan = computeRuleReorgPlan(ws, items, cfg);
+  const plan = computeRuleReorgPlan(ws, items, cfg, 'all');
   assert.equal(plan.length, 1);
   assert.equal(plan[0].toBoxId, 'box-apps');
   assert.equal(plan[0].name, 'Code');
+});
+
+test('matchAutoRouteRule uses ASCII word boundaries and ignores parent directory noise', () => {
+  const valid = new Set(['box-coding', 'box-embedded', 'box-media', 'box-sys']);
+  const rules = [
+    { id: 'r-emb', name: 'Embedded', enabled: true, keyword: 'isp|eda', targetBoxId: 'box-embedded' },
+    { id: 'r-code', name: 'Coding', enabled: true, keyword: 'git|vs code', targetBoxId: 'box-coding' },
+    { id: 'r-media', name: 'Media', enabled: true, keyword: 'obs studio|obs', targetBoxId: 'box-media' },
+  ];
+  const logitech: DesktopItem = {
+    path: 'C:\\Users\\Demo\\Desktop\\Logitech G HUB.lnk',
+    name: 'Logitech G HUB',
+    extension: 'lnk',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: 1,
+    targetPath: 'C:\\Program Files\\LGHUB\\lghub.exe',
+  };
+  const display: DesktopItem = {
+    path: 'C:\\Users\\Demo\\Desktop\\DisplayCAL.lnk',
+    name: 'DisplayCAL',
+    extension: 'lnk',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: 1,
+  };
+  const obs: DesktopItem = {
+    path: 'C:\\Users\\Demo\\Desktop\\OBS Studio.lnk',
+    name: 'OBS Studio',
+    extension: 'lnk',
+    source: 'user_desktop',
+    isDir: false,
+    modifiedMs: 1,
+  };
+  assert.equal(matchAutoRouteRule(logitech, rules, valid), null);
+  assert.equal(matchAutoRouteRule(display, rules, valid), null);
+  assert.equal(matchAutoRouteRule(obs, rules, valid), 'box-media');
 });
