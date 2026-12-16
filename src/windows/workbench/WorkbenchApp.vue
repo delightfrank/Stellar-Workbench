@@ -610,6 +610,7 @@ async function confirmRecycleBin(): Promise<void> {
       workspacesData.value = moveItemsToBox(workspacesData.value, [item.path], 'box-inbox');
     }
     await refreshDesktopItems();
+    void refreshCacheStats();
     showToast(`已将「${item.alias || item.name}」移入 Windows 回收站`);
   } catch (err) {
     showToast(`移入回收站失败：${err instanceof Error ? err.message : String(err)}`);
@@ -743,6 +744,28 @@ async function handleSetBoxAppearance(
     widget.customOpacity = patch.customOpacity === null ? undefined : patch.customOpacity;
   }
   await persistWorkspaces();
+}
+
+const cacheStats = ref<{ iconCacheBytes: number; clipboardCacheBytes: number; totalFiles: number } | null>(null);
+const clearingCache = ref(false);
+
+async function refreshCacheStats(): Promise<void> {
+  cacheStats.value = await tauriBridge.getCacheStats().catch(() => null);
+}
+
+async function handleClearCaches(): Promise<void> {
+  if (clearingCache.value) return;
+  clearingCache.value = true;
+  try {
+    const freed = await tauriBridge.clearAppCaches();
+    await refreshCacheStats();
+    const mb = (freed / (1024 * 1024)).toFixed(2);
+    showToast(`已清理本地缓存，释放 ${mb} MB`);
+  } catch (err) {
+    showToast(`清理缓存失败：${String(err)}`);
+  } finally {
+    clearingCache.value = false;
+  }
 }
 
 const isAdminElevated = ref(false);
@@ -1755,6 +1778,7 @@ async function handleImportBackup(e: Event): Promise<void> {
     await tauriBridge.setFloatingBallVisible(loadedConfig.floatingBallEnabled);
     await tauriBridge.updateGlobalHotkey(loadedConfig.hotkeyEnabled, loadedConfig.hotkey);
     await refreshDesktopItems();
+    void refreshCacheStats();
     showToast('已成功恢复配置与星域布局');
   } catch (err) {
     showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`);
@@ -2064,6 +2088,7 @@ onMounted(async () => {
     dataPaths.value = paths;
     indexStats.value = stats;
     await refreshDesktopItems();
+    void refreshCacheStats();
     isAdminElevated.value = await tauriBridge.isProcessElevated().catch(() => false);
     await syncTopologySnapshot(true);
     window.addEventListener('resize', scheduleTopologyHeal);
@@ -2680,8 +2705,28 @@ onUnmounted(() => {
                     <ToggleSwitch v-model="config.hideNativeIconsOnStart" @change="updateConfig" />
                   </div>
                   <div class="setting-row">
+                    <span>全屏游戏 / 演示时自动静默（防误触）</span>
+                    <ToggleSwitch v-model="config.fullscreenQuietMode" @change="updateConfig" />
+                  </div>
+                  <div class="setting-row">
                     <span>退出时恢复原生桌面图标</span>
                     <ToggleSwitch v-model="config.restoreNativeIconsOnExit" @change="updateConfig" />
+                  </div>
+                  <div class="setting-row">
+                    <span>
+                      本地图标与截图缓存
+                      <small v-if="cacheStats" style="opacity: 0.72; margin-left: 6px;">
+                        ({{ ((cacheStats.iconCacheBytes + cacheStats.clipboardCacheBytes) / (1024 * 1024)).toFixed(2) }} MB · {{ cacheStats.totalFiles }} 项)
+                      </small>
+                    </span>
+                    <button
+                      type="button"
+                      class="mini-pill"
+                      :disabled="clearingCache"
+                      @click="handleClearCaches"
+                    >
+                      {{ clearingCache ? '清理中...' : '一键清理缓存' }}
+                    </button>
                   </div>
                   <div v-if="monitors.length > 0" class="setting-row">
                     <span>显示所在屏幕</span>

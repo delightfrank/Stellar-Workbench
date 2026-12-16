@@ -41,6 +41,18 @@ fn quit_app(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    std::panic::set_hook(Box::new(|info| {
+        desktop_visibility::restore_native_desktop_icons_if_hidden();
+        if let Ok((dir, _)) = storage::ensure_data_dirs() {
+            let loc = info
+                .location()
+                .map(|l| format!("{}:{}", l.file(), l.line()))
+                .unwrap_or_else(|| "unknown".to_string());
+            let summary = format!("v{} panic at {}\n", env!("CARGO_PKG_VERSION"), loc);
+            let _ = std::fs::write(dir.join("backups").join("crash-last.log"), summary);
+        }
+    }));
+
     let Some(instance_guard) = single_instance::acquire_or_notify_existing() else {
         return;
     };
@@ -108,6 +120,14 @@ pub fn run() {
                 });
             }
             file_indexer::spawn_index_refresh(file_index_state, initial_search_dirs);
+            window_manager::start_desktop_guard(app.handle().clone());
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if let Ok((dir, _)) = storage::ensure_data_dirs() {
+                    storage::prune_cache_dir(&dir.join("icon-cache"), 30, 32 * 1024 * 1024);
+                    storage::prune_cache_dir(&dir.join("clipboard-cache"), 14, 48 * 1024 * 1024);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -170,6 +190,8 @@ pub fn run() {
             storage::save_workspaces,
             storage::export_backup_json,
             storage::import_backup_json,
+            storage::get_cache_stats,
+            storage::clear_app_caches,
             tray::show_orb_context_menu,
             window_control::list_external_windows,
             window_control::control_external_window,

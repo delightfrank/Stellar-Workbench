@@ -1,4 +1,57 @@
-use tauri::WebviewWindow;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+static HIDE_SUSPEND_GEN: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(windows)]
+pub fn schedule_webview_suspend(app: AppHandle, delay_secs: u64) {
+    let gen = HIDE_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(delay_secs));
+        if HIDE_SUSPEND_GEN.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        let Some(win) = app.get_webview_window("main") else {
+            return;
+        };
+        if win.is_visible().unwrap_or(true) {
+            return;
+        }
+        let _ = win.with_webview(|wv| {
+            use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+            use windows_core_wv2::Interface;
+            unsafe {
+                if let Ok(core) = wv.controller().CoreWebView2() {
+                    if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
+                        let _ = wv3.TrySuspend(None);
+                    }
+                }
+            }
+        });
+    });
+}
+
+#[cfg(not(windows))]
+pub fn schedule_webview_suspend(_app: AppHandle, _delay_secs: u64) {}
+
+#[cfg(windows)]
+pub fn resume_webview(win: &WebviewWindow) {
+    HIDE_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst);
+    let _ = win.with_webview(|wv| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+        use windows_core_wv2::Interface;
+        unsafe {
+            if let Ok(core) = wv.controller().CoreWebView2() {
+                if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
+                    let _ = wv3.Resume();
+                }
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn resume_webview(_win: &WebviewWindow) {}
 
 #[cfg(windows)]
 pub fn apply_webview_low_memory(win: &WebviewWindow) {
@@ -109,18 +162,15 @@ pub fn schedule_working_set_trim(delay_ms: u64) {
 }
 
 pub fn start_periodic_memory_trim() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(4));
-        trim_process_tree_working_set();
-        std::thread::sleep(std::time::Duration::from_secs(8));
+        std::thread::sleep(std::time::Duration::from_secs(6));
         trim_process_tree_working_set();
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(25));
+            std::thread::sleep(std::time::Duration::from_secs(90));
             trim_process_tree_working_set();
         }
     });
