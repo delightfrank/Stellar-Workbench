@@ -1707,22 +1707,47 @@ async function confirmImportBookmarks(): Promise<void> {
 }
 
 const ruleReorgModal = ref<{
+  scope: 'inbox' | 'all';
   suggestions: RuleReorgSuggestion[];
   selectedPaths: Set<string>;
 } | null>(null);
 
-function openRuleReorgPreview(): void {
-  if (!workspacesData.value || !config.value) return;
-  const suggestions = computeRuleReorgPlan(
+function loadRuleReorgForScope(scope: 'inbox' | 'all'): RuleReorgSuggestion[] {
+  if (!workspacesData.value || !config.value) return [];
+  return computeRuleReorgPlan(
     workspacesData.value,
     mergedItems.value,
     config.value,
+    scope,
   );
+}
+
+function openRuleReorgPreview(preferredScope: 'inbox' | 'all' = 'inbox'): void {
+  let scope: 'inbox' | 'all' = preferredScope;
+  let suggestions = loadRuleReorgForScope(scope);
+  if (suggestions.length === 0 && scope === 'inbox') {
+    const allSuggestions = loadRuleReorgForScope('all');
+    if (allSuggestions.length > 0) {
+      scope = 'all';
+      suggestions = allSuggestions;
+    }
+  }
   if (suggestions.length === 0) {
     showToast('当前桌面图标均已符合最新分流规则，无需调整');
     return;
   }
   ruleReorgModal.value = {
+    scope,
+    suggestions,
+    selectedPaths: new Set(suggestions.map((s) => s.path)),
+  };
+}
+
+function switchRuleReorgScope(scope: 'inbox' | 'all'): void {
+  if (!ruleReorgModal.value) return;
+  const suggestions = loadRuleReorgForScope(scope);
+  ruleReorgModal.value = {
+    scope,
     suggestions,
     selectedPaths: new Set(suggestions.map((s) => s.path)),
   };
@@ -2595,7 +2620,17 @@ onMounted(async () => {
     loadedConfig.autoStart = actualAutostart;
     loadedConfig.autoRouteRules = enrichAutoRouteRulesWithBuiltins(
       loadedConfig.autoRouteRules ?? [],
-    );
+    ).map((r) => {
+      if (r.id === 'rule-sys' && r.extensions && r.extensions.includes('lnk')) {
+        return {
+          ...r,
+          extensions: undefined,
+          keyword:
+            '向日葵|todesk|rustdesk|teamviewer|anydesk|everything|listary|7-zip|winrar|bandizip|clash|v2ray|mihomo|flclash|utools|powertoys|snipaste|pixpin|sharex|geek|dism|rufus|cpu-z|gpu-z|hwinfo|aida64|图吧工具箱|火绒|卡巴斯基|任务管理器|控制面板|terminal|powershell|wt',
+        };
+      }
+      return r;
+    });
     if (!loadedConfig.onboardingCompleted) {
       onboardingOpen.value = true;
     }
@@ -3657,7 +3692,7 @@ onUnmounted(() => {
                     <ToggleSwitch v-model="config.autoRouteEnabled" @change="updateConfig" />
                   </div>
                   <div class="update-actions-row" style="margin-top: 10px;">
-                    <button type="button" class="pill-btn primary" @click="openRuleReorgPreview">
+                    <button type="button" class="pill-btn primary" @click="openRuleReorgPreview()">
                       按规则预览重排
                     </button>
                     <button type="button" class="pill-btn" @click="bookmarkFileInputRef?.click()">
@@ -4148,6 +4183,24 @@ onUnmounted(() => {
     <div v-if="ruleReorgModal" class="modal-mask" @click.self="ruleReorgModal = null">
       <div class="modal-card" style="width: 540px; max-width: 94vw;">
         <h3>全桌面规则预览重排</h3>
+        <div style="display: flex; gap: 6px; margin-bottom: 4px;">
+          <button
+            type="button"
+            class="mini-pill"
+            :class="{ primary: ruleReorgModal.scope === 'inbox' }"
+            @click="switchRuleReorgScope('inbox')"
+          >
+            仅整理收件箱（推荐）
+          </button>
+          <button
+            type="button"
+            class="mini-pill"
+            :class="{ primary: ruleReorgModal.scope === 'all' }"
+            @click="switchRuleReorgScope('all')"
+          >
+            扫描全桌面所有盒
+          </button>
+        </div>
         <p class="modal-hint">
           扫描到 {{ ruleReorgModal.suggestions.length }} 项可按最新规则归类（已自动跳过隐私锁定盒与映射文件夹盒）：
         </p>
@@ -4166,7 +4219,7 @@ onUnmounted(() => {
               {{ sug.name }}
             </span>
             <span style="opacity: 0.78; font-size: 11px; flex-shrink: 0;">
-              {{ sug.fromBoxTitle }} → {{ sug.toBoxTitle }}
+              {{ sug.fromBoxTitle }} → {{ sug.toBoxTitle }} · {{ sug.ruleName }}
             </span>
           </label>
         </div>
