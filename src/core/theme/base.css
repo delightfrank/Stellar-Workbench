@@ -36,8 +36,7 @@ select {
 }
 
 .workbench-shell.is-elevated {
-  background: radial-gradient(circle at 50% 20%, rgba(18, 28, 56, 0.24), rgba(8, 12, 24, 0.34));
-  backdrop-filter: blur(4px);
+  background: rgba(8, 12, 24, 0.14);
 }
 
 /* Whisper-quiet scrollbars */
