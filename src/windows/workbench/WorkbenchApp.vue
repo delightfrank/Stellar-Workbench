@@ -822,6 +822,20 @@ async function handleRestoreSnapshot(filename: string): Promise<void> {
   }
 }
 
+async function handleDeleteSnapshot(filename: string): Promise<void> {
+  if (snapshotBusy.value) return;
+  snapshotBusy.value = true;
+  try {
+    await tauriBridge.deleteSnapshotBackup(filename);
+    await refreshSnapshotBackups();
+    showToast('已删除该历史快照');
+  } catch (err) {
+    showToast(`删除快照失败：${String(err)}`);
+  } finally {
+    snapshotBusy.value = false;
+  }
+}
+
 const installModeInfo = ref<{
   mode: 'installed' | 'portable' | 'standalone';
   exeDir: string;
@@ -3449,14 +3463,24 @@ onUnmounted(() => {
                         {{ new Date(snap.createdAtMs).toLocaleString() }}
                         <small style="opacity: 0.7; margin-left: 6px;">({{ (snap.sizeBytes / 1024).toFixed(1) }} KB)</small>
                       </span>
-                      <button
-                        type="button"
-                        class="mini-pill"
-                        :disabled="snapshotBusy"
-                        @click="handleRestoreSnapshot(snap.filename)"
-                      >
-                        恢复此快照
-                      </button>
+                      <div style="display: flex; gap: 6px; align-items: center;">
+                        <button
+                          type="button"
+                          class="mini-pill"
+                          :disabled="snapshotBusy"
+                          @click="handleRestoreSnapshot(snap.filename)"
+                        >
+                          恢复此快照
+                        </button>
+                        <button
+                          type="button"
+                          class="mini-pill danger"
+                          :disabled="snapshotBusy"
+                          @click="handleDeleteSnapshot(snap.filename)"
+                        >
+                          删除
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3590,7 +3614,8 @@ onUnmounted(() => {
           <button type="button" class="pill-btn" @click="closeUninstallModal">取消</button>
           <button
             type="button"
-            class="pill-btn danger"
+            class="pill-btn uninstall-confirm-btn"
+            :class="{ 'is-ready': canConfirmUninstall }"
             :disabled="!canConfirmUninstall"
             @click="confirmUninstallWorkbench"
           >
@@ -3765,6 +3790,28 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.uninstall-confirm-btn {
+  background: rgba(220, 38, 38, 0.22);
+  color: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  opacity: 0.65;
+  cursor: not-allowed;
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, opacity 220ms ease, box-shadow 220ms ease;
+}
+
+.uninstall-confirm-btn.is-ready {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #ef4444;
+  opacity: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.36);
+}
+
+.uninstall-confirm-btn.is-ready:hover {
+  background: #b91c1c;
 }
 
 .topbar {

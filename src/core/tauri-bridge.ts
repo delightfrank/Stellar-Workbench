@@ -925,4 +925,10 @@ export const tauriBridge = {
       await invokeTauri<void>('restore_snapshot_backup', { filename });
     }
   },
+
+  async deleteSnapshotBackup(filename: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invokeTauri<void>('delete_snapshot_backup', { filename });
+    }
+  },
 };
