@@ -37,6 +37,8 @@ const WORKBENCH_ACTIONS: Array<{ id: string; name: string; subtitle: string; key
   { id: 'toggle-theme', name: '快速切换深色 / 浅色主题', subtitle: '在星雾深空与浅雾白之间一键切换', keywords: '主题 浅色 深色 护眼 theme dark light' },
   { id: 'toggle-native-icons', name: '显示 / 隐藏原生桌面图标', subtitle: '切换 Windows 系统原生桌面图标可见性', keywords: '桌面 图标 隐藏 恢复 desktop icons' },
   { id: 'toggle-privacy-shield', name: '一键隐私保护', subtitle: '投屏或离席时一键遮罩上锁所有分类盒', keywords: '隐私 锁屏 投屏 遮罩 privacy lock' },
+  { id: 'preview-rule-reorg', name: '规则预览智能重排', subtitle: '按最新分流规则预览并整理全桌面分类盒', keywords: '规则 重排 整理 预览 归类 reorg rules' },
+  { id: 'import-bookmarks', name: '导入浏览器书签', subtitle: '从 Chrome / Edge / Firefox 书签 HTML 精选导入', keywords: '书签 导入 网页 chrome edge bookmarks' },
 ];
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';

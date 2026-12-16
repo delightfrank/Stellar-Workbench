@@ -557,3 +557,60 @@ export function moveWidgetToWorkspace(
   dstWs.widgets.push(widget);
   return { data: next, moved: true };
 }
+
+export interface RuleReorgSuggestion {
+  path: string;
+  name: string;
+  fromBoxId: string;
+  fromBoxTitle: string;
+  toBoxId: string;
+  toBoxTitle: string;
+  ruleName: string;
+}
+
+export function computeRuleReorgPlan(
+  data: WorkspacesData,
+  mergedItems: DesktopItem[],
+  config: WorkbenchConfig,
+): RuleReorgSuggestion[] {
+  const validBoxes = new Map<string, string>();
+  for (const ws of data.workspaces) {
+    for (const w of ws.widgets) {
+      if (!w.mappedFolderPath) {
+        validBoxes.set(w.id, w.title);
+      }
+    }
+  }
+  const validBoxIds = new Set(validBoxes.keys());
+  const itemLookup = new Map(mergedItems.map((i) => [i.path, i]));
+  const suggestions: RuleReorgSuggestion[] = [];
+
+  for (const ws of data.workspaces) {
+    for (const w of ws.widgets) {
+      if (w.mappedFolderPath || w.locked) continue;
+      for (const path of w.itemPaths) {
+        const item = itemLookup.get(path);
+        if (!item) continue;
+        const targetBoxId = matchAutoRouteRule(item, config.autoRouteRules, validBoxIds);
+        if (!targetBoxId || targetBoxId === w.id) continue;
+        const matchedRule = config.autoRouteRules.find(
+          (r) =>
+            r.enabled &&
+            r.targetBoxId === targetBoxId &&
+            matchAutoRouteRule(item, [r], validBoxIds) === targetBoxId,
+        );
+        suggestions.push({
+          path,
+          name: item.alias || item.name,
+          fromBoxId: w.id,
+          fromBoxTitle: w.title,
+          toBoxId: targetBoxId,
+          toBoxTitle: validBoxes.get(targetBoxId) || targetBoxId,
+          ruleName: matchedRule?.name || '分流规则',
+        });
+      }
+    }
+  }
+
+  return suggestions;
+}
