@@ -1,9 +1,62 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 static ORB_ANIM_GEN: AtomicU64 = AtomicU64::new(0);
+static MAIN_BOTTOM_LOCKED: AtomicBool = AtomicBool::new(true);
+static ORIG_MAIN_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+
+pub fn set_main_bottom_locked(locked: bool) {
+    MAIN_BOTTOM_LOCKED.store(locked, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn main_bottom_wndproc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallWindowProcW, HWND_BOTTOM, SWP_NOZORDER, WINDOWPOS, WM_WINDOWPOSCHANGING, WNDPROC,
+    };
+
+    if msg == WM_WINDOWPOSCHANGING && MAIN_BOTTOM_LOCKED.load(Ordering::Relaxed) && lparam.0 != 0 {
+        let wp = &mut *(lparam.0 as *mut WINDOWPOS);
+        wp.hwndInsertAfter = HWND_BOTTOM;
+        wp.flags &= !SWP_NOZORDER;
+    }
+
+    let orig = ORIG_MAIN_WNDPROC.load(Ordering::Relaxed);
+    if orig != 0 {
+        let orig_fn: WNDPROC = Some(std::mem::transmute(orig));
+        return CallWindowProcW(orig_fn, hwnd, msg, wparam, lparam);
+    }
+    windows::Win32::Foundation::LRESULT(0)
+}
+
+#[cfg(windows)]
+pub fn install_main_bottom_lock_hook(win: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_WNDPROC};
+
+    if ORIG_MAIN_WNDPROC.load(Ordering::SeqCst) != 0 {
+        return;
+    }
+    if let Ok(raw_hwnd) = win.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        unsafe {
+            let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, main_bottom_wndproc as isize);
+            if prev != 0 {
+                ORIG_MAIN_WNDPROC.store(prev, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn install_main_bottom_lock_hook(_win: &WebviewWindow) {}
 
 pub struct WorkbenchRuntimeState {
     pub hidden_by_user: Mutex<bool>,
@@ -336,6 +389,7 @@ struct ElevationPayload {
 }
 
 fn emit_elevation(app: &AppHandle, elevated: bool, open_palette: bool) {
+    set_main_bottom_locked(!elevated);
     let _ = app.emit(
         "stellar://elevation-changed",
         ElevationPayload {
@@ -373,6 +427,7 @@ pub fn apply_initial_window_state(
         }
         let _ = main_win.set_always_on_top(false);
         shield_from_show_desktop(&main_win);
+        install_main_bottom_lock_hook(&main_win);
         crate::memory_optimizer::apply_webview_low_memory(&main_win);
         let _ = main_win.show();
         send_window_to_bottom(&main_win);
@@ -449,6 +504,7 @@ fn hotkey_summon_inner(app: &AppHandle, state: &WorkbenchRuntimeState) -> Result
     fit_main_to_work_area_with_cursor(&win, true);
     clear_desktop_owner(&win);
     let _ = win.show();
+    set_main_bottom_locked(false);
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
     emit_visibility(app, true);
@@ -546,7 +602,8 @@ pub fn toggle_workbench(
             }
             clear_desktop_owner(&win);
             win.show().map_err(|e| e.to_string())?;
-            let _ = win.set_always_on_top(true);
+            set_main_bottom_locked(false);
+    let _ = win.set_always_on_top(true);
             let _ = win.set_focus();
             emit_visibility(&app, true);
             emit_elevation(&app, true, false);
@@ -596,7 +653,8 @@ pub fn toggle_workbench(
             *restore = false;
         }
         clear_desktop_owner(&win);
-        let _ = win.set_always_on_top(true);
+        set_main_bottom_locked(false);
+    let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
         emit_elevation(&app, true, false);
         return Ok(true);
@@ -645,7 +703,8 @@ pub fn summon_existing_workbench(app: &AppHandle) {
         }
         clear_desktop_owner(&win);
         let _ = win.show();
-        let _ = win.set_always_on_top(true);
+        set_main_bottom_locked(false);
+    let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
         emit_visibility(app, true);
         emit_elevation(app, true, false);

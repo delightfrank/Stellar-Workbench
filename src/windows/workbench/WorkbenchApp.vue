@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { initWorkbenchVisibilityListener } from '@/core/ui/useWindowVisibility';
-import StarfieldCanvas from '@/core/ui/StarfieldCanvas.vue';
 import {
   applyPageTopologySnapshot,
   buildTopologyKey,
@@ -2819,6 +2818,32 @@ onMounted(async () => {
   }
 });
 
+let wheelZoomAt = 0;
+function onShellWheel(e: WheelEvent): void {
+  if (!e.ctrlKey || !config.value) return;
+  if (settingsOpen.value || paletteOpen.value || hubOpen.value || quickLookPath.value) return;
+  e.preventDefault();
+  const now = Date.now();
+  if (now - wheelZoomAt < 240) return;
+  wheelZoomAt = now;
+
+  const order: Array<'compact' | 'standard' | 'large'> = ['compact', 'standard', 'large'];
+  const labels: Record<'compact' | 'standard' | 'large', string> = {
+    compact: '紧凑',
+    standard: '标准',
+    large: '大图标',
+  };
+  const cur = (config.value.iconSize ?? 'standard') as 'compact' | 'standard' | 'large';
+  const idx = order.indexOf(cur);
+  const nextIdx = e.deltaY < 0 ? Math.min(order.length - 1, idx + 1) : Math.max(0, idx - 1);
+  if (nextIdx === idx) return;
+  const nextSize = order[nextIdx];
+  config.value.iconSize = nextSize;
+  applyThemeToRoot(config.value, activeWorkspace.value?.accentColor);
+  void updateConfig();
+  showToast(`图标尺寸：${labels[nextSize]}`);
+}
+
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   if (unlistenDesktopChanged) unlistenDesktopChanged();
@@ -2841,14 +2866,9 @@ onUnmounted(() => {
     @click="onShellClick"
     @dblclick.self="onEmptyDoubleClick"
     @contextmenu="openCanvasContextMenu"
+    @wheel="onShellWheel"
   >
     <div v-if="activeWorkspace?.background && activeWorkspace.background.mode !== 'system'" class="workspace-bg-layer" :style="workspaceBgStyle" />
-    <StarfieldCanvas
-      :enabled="config?.starfieldEnabled !== false"
-      :intensity="config?.starfieldIntensity ?? 55"
-      :immersive="Boolean(config?.minimalChrome)"
-      :is-light-theme="config?.themeId === 'frost-light' || config?.themeId === 'frosted-slate'"
-    />
     <!-- Topbar (always visible) -->
     <div class="top-dock-area">
       <header class="topbar is-visible" @click.stop>
@@ -3693,23 +3713,6 @@ onUnmounted(() => {
                   <label class="setting-row">
                     <span>观星沉浸态（隐匿顶栏 · 无框浮空）</span>
                     <ToggleSwitch v-model="config.minimalChrome" @change="updateConfig" />
-                  </label>
-                  <label class="setting-row">
-                    <span>星穹微尘与流星动效</span>
-                    <ToggleSwitch v-model="config.starfieldEnabled" @change="updateConfig" />
-                  </label>
-                  <label v-if="config.starfieldEnabled !== false" class="setting-slider-row">
-                    <span class="slider-label">星空氛围浓度</span>
-                    <input
-                      v-model.number="config.starfieldIntensity"
-                      class="sw-range"
-                      type="range"
-                      min="10"
-                      max="100"
-                      step="5"
-                      @change="updateConfig"
-                    />
-                    <span class="slider-val">{{ config.starfieldIntensity ?? 55 }}%</span>
                   </label>
                   </template>
                 </div>
@@ -4696,7 +4699,7 @@ onUnmounted(() => {
   font-weight: 600;
   border-color: var(--sw-border-strong);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 6px rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 12px rgba(138, 180, 255, 0.24), inset 0 -1.5px 0 var(--sw-accent);
 }
 
 .tab-btn.is-drop-target {

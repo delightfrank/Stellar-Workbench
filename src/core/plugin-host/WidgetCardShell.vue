@@ -102,18 +102,39 @@ function onCardMouseMove(e: MouseEvent): void {
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  padding: 1px;
   pointer-events: none;
   opacity: 0;
   background: radial-gradient(
-    240px circle at var(--star-mx, 50%) var(--star-my, 50%),
-    rgba(138, 180, 255, 0.14),
+    220px circle at var(--star-mx, 50%) var(--star-my, 50%),
+    rgba(168, 212, 255, 0.72),
+    transparent 60%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity 200ms ease;
+  z-index: 2;
+}
+
+.widget-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--star-mx, 50%) var(--star-my, 50%),
+    rgba(138, 180, 255, 0.08),
     transparent 65%
   );
   transition: opacity 220ms ease;
   z-index: 0;
 }
 
-.widget-shell:hover::before {
+.widget-shell:hover::before,
+.widget-shell:hover::after {
   opacity: 1;
 }
 
