@@ -89,22 +89,6 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   border-color: var(--sw-border-strong);
 }
 
-:global(.is-minimal-chrome) .widget-shell:not(.is-collapsed):not(:hover):not(:focus-within) .widget-header {
-  max-height: 0;
-  min-height: 0;
-  opacity: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-bottom-color: transparent;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-:global(.is-minimal-chrome) .widget-header {
-  max-height: 44px;
-  transition: max-height 180ms ease, opacity 160ms ease, padding 180ms ease;
-}
-
 .widget-shell.is-collapsed {
   height: 44px;
 }
