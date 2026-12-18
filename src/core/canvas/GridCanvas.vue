@@ -29,6 +29,8 @@ const props = defineProps<{
   otherWorkspaces?: Array<{ id: string; name: string }>;
   searchActive?: boolean;
   externalHoverBoxId?: string | null;
+  isStellarMode?: boolean;
+  topFrequentPaths?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -271,6 +273,8 @@ onUnmounted(() => {
           :same-workspace-boxes="sameWorkspaceBoxes"
           :other-workspaces="otherWorkspaces"
           :external-hover-box-id="externalHoverBoxId"
+          :is-stellar-mode="isStellarMode"
+          :top-frequent-paths="topFrequentPaths"
           @launch="(p: string, admin: boolean) => emit('launch', p, admin)"
           @reveal="(p: string) => emit('reveal', p)"
           @select-item="(p, multi) => emit('selectItem', p, multi)"

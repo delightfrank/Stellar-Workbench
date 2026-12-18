@@ -25,6 +25,8 @@ const props = defineProps<{
   sameWorkspaceBoxes?: BoxTargetOption[];
   otherWorkspaces?: Array<{ id: string; name: string }>;
   externalHoverBoxId?: string | null;
+  isStellarMode?: boolean;
+  topFrequentPaths?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -316,6 +318,34 @@ const contextItem = ref<{
 } | null>(null);
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
+const orbitHoveredName = ref<string>('');
+
+const orbitNodes = computed(() => {
+  const list = displayItems.value.slice(0, 12);
+  const innerCount = Math.min(6, list.length);
+  const outerCount = Math.max(0, list.length - 6);
+  return list.map((item, idx) => {
+    const isOuter = idx >= 6;
+    const ringIdx = isOuter ? idx - 6 : idx;
+    const ringTotal = isOuter ? outerCount : innerCount;
+    const radius = isOuter ? 42 : 28;
+    const angle = (ringIdx / Math.max(1, ringTotal)) * Math.PI * 2 - Math.PI / 2;
+    const x = 50 + Math.cos(angle) * radius;
+    const y = 50 + Math.sin(angle) * radius;
+    return { item, x, y };
+  });
+});
+
+const folderOrbitNodes = computed(() => {
+  const entries = filteredStackEntries.value.slice(0, 8);
+  const total = entries.length;
+  return entries.map((sub, idx) => {
+    const angle = (idx / Math.max(1, total)) * Math.PI * 2 - Math.PI / 2;
+    const x = 50 + Math.cos(angle) * 35;
+    const y = 50 + Math.sin(angle) * 35;
+    return { sub, x, y };
+  });
+});
 const isDragOver = computed(
   () =>
     (pointerDragState.active && pointerDragState.hoveredBoxId === props.widget.id) ||
@@ -725,10 +755,10 @@ function onBoxMouseMove(e: MouseEvent): void {
         <button
           class="icon-btn"
           type="button"
-          :title="viewMode === 'grid' ? '切换列表视图' : '切换网格视图'"
+          :title="viewMode === 'grid' ? '切换列表视图' : viewMode === 'list' ? (isStellarMode ? '切换星轨环绕视图' : '切换网格视图') : '切换网格视图'"
           @click.stop="emit('toggleViewMode', widget.id)"
         >
-          {{ viewMode === 'grid' ? '☰' : '⊞' }}
+          {{ viewMode === 'grid' ? '☰' : viewMode === 'list' ? (isStellarMode ? '✦' : '⊞') : '⊞' }}
         </button>
         <button
           class="icon-btn"
@@ -756,6 +786,41 @@ function onBoxMouseMove(e: MouseEvent): void {
     </div>
 
     <div v-else-if="bodyVisible" class="box-body" :class="viewMode">
+      <div v-if="viewMode === 'orbit'" class="orbit-stage">
+        <svg class="orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <circle cx="50" cy="50" r="28" fill="none" stroke="rgba(138, 180, 255, 0.24)" stroke-width="0.45" stroke-dasharray="1.8 2" />
+          <circle v-if="displayItems.length > 6" cx="50" cy="50" r="42" fill="none" stroke="rgba(232, 201, 138, 0.2)" stroke-width="0.4" stroke-dasharray="1.5 2.4" />
+        </svg>
+        <div class="orbit-core">
+          <span class="orbit-core-title">{{ orbitHoveredName || widget.title }}</span>
+        </div>
+        <button
+          v-for="node in orbitNodes"
+          :key="node.item.path"
+          type="button"
+          class="orbit-sat"
+          :class="{ 'is-launching': launchingPath === node.item.path }"
+          :style="{ left: `${node.x}%`, top: `${node.y}%` }"
+          :title="`${node.item.alias || node.item.name}\n${node.item.path}`"
+          @mouseenter="orbitHoveredName = node.item.alias || node.item.name"
+          @mouseleave="orbitHoveredName = ''"
+          @click.stop="onItemClick($event, node.item)"
+          @dblclick.stop="triggerItemLaunch(node.item.path, false)"
+          @contextmenu.prevent.stop="openContextMenu($event, node.item)"
+        >
+          <img v-if="node.item.iconDataUrl" class="orbit-sat-img" :src="node.item.iconDataUrl" :alt="node.item.name" />
+          <span v-else class="orbit-sat-glyph">{{ glyphFor(node.item) }}</span>
+        </button>
+        <button
+          v-if="displayItems.length > 12"
+          type="button"
+          class="orbit-more-pill"
+          @click.stop="emit('toggleViewMode', widget.id)"
+        >
+          +{{ displayItems.length - 12 }} 星团
+        </button>
+      </div>
+      <template v-else>
       <div v-if="displayItems.length === 0" class="empty-hint">
         {{ widget.mappedFolderPath ? (loadingMapped ? '正在读取目录…' : '该文件夹为空') : widget.isInbox ? '拖入此处移回星尘收件箱' : '拖拽图标到此处进行收纳' }}
       </div>
@@ -801,7 +866,13 @@ function onBoxMouseMove(e: MouseEvent): void {
         />
         <span v-else class="fallback-glyph">{{ glyphFor(item) }}</span>
         <span class="item-name">{{ item.alias || item.name }}</span>
+        <span
+          v-if="isStellarMode && topFrequentPaths?.has(item.path)"
+          class="top-star-dot"
+          title="高频一等星"
+        />
       </button>
+      </template>
     </div>
 
     <Teleport to="body">
@@ -992,6 +1063,37 @@ function onBoxMouseMove(e: MouseEvent): void {
           <div v-else-if="stackPopover.error" class="stack-pop-empty">{{ stackPopover.error }}</div>
           <div v-else-if="filteredStackEntries.length === 0" class="stack-pop-empty">
             {{ stackPopover.entries.length === 0 ? '空文件夹' : '无匹配项目' }}
+          </div>
+          <div v-else-if="isStellarMode && stackPopover.entries.length <= 8 && !stackPopover.filter.trim()" class="folder-orbit-stage">
+            <svg class="orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <circle cx="50" cy="50" r="35" fill="none" stroke="rgba(138, 180, 255, 0.28)" stroke-width="0.5" stroke-dasharray="1.8 2" />
+              <line
+                v-for="n in folderOrbitNodes"
+                :key="n.sub.path"
+                x1="50"
+                y1="50"
+                :x2="n.x"
+                :y2="n.y"
+                stroke="rgba(138, 180, 255, 0.18)"
+                stroke-width="0.4"
+              />
+            </svg>
+            <div class="orbit-core folder-core">
+              <span>{{ stackPopover.name }}</span>
+            </div>
+            <button
+              v-for="n in folderOrbitNodes"
+              :key="n.sub.path"
+              type="button"
+              class="orbit-sat folder-sat"
+              :style="{ left: `${n.x}%`, top: `${n.y}%` }"
+              :title="n.sub.name"
+              @click="n.sub.isDir ? openFolderStack($event, n.sub.targetPath || n.sub.path, n.sub.name, true) : (emit('launch', n.sub.path, false), stackPopover = null)"
+            >
+              <img v-if="n.sub.iconDataUrl" class="orbit-sat-img" :src="n.sub.iconDataUrl" :alt="n.sub.name" />
+              <span v-else class="orbit-sat-glyph">{{ n.sub.isDir ? '📁' : '📄' }}</span>
+              <span class="folder-sat-label">{{ n.sub.name }}</span>
+            </button>
           </div>
           <div v-else class="stack-pop-scroll">
             <div class="stack-pop-grid">
@@ -1915,5 +2017,120 @@ function onBoxMouseMove(e: MouseEvent): void {
 
 .resize-handle:hover::after {
   border-color: var(--sw-accent);
+}
+
+.top-star-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #e8c98a;
+  box-shadow: 0 0 6px rgba(232, 201, 138, 0.9);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.orbit-stage,
+.folder-orbit-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 210px;
+}
+
+.folder-orbit-stage {
+  min-height: 250px;
+}
+
+.orbit-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.orbit-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 96px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(138, 180, 255, 0.22), rgba(14, 22, 42, 0.72));
+  border: 1px solid rgba(232, 201, 138, 0.45);
+  box-shadow: 0 0 16px rgba(138, 180, 255, 0.25);
+  text-align: center;
+  pointer-events: none;
+}
+
+.orbit-core-title,
+.folder-core span {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sw-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.orbit-sat {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(138, 180, 255, 0.28);
+  background: var(--sw-surface-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.orbit-sat:hover {
+  transform: translate(-50%, -50%) scale(1.16);
+  border-color: #e8c98a;
+  box-shadow: 0 0 12px rgba(138, 180, 255, 0.35);
+  z-index: 4;
+}
+
+.orbit-sat-img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.orbit-sat-glyph {
+  font-size: 16px;
+}
+
+.orbit-more-pill {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid rgba(232, 201, 138, 0.45);
+  background: var(--sw-surface-elevated);
+  color: #e8c98a;
+  cursor: pointer;
+}
+
+.folder-sat-label {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 72px;
+  font-size: 10px;
+  color: var(--sw-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 </style>

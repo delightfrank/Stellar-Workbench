@@ -42,6 +42,9 @@ const WORKBENCH_ACTIONS: Array<{ id: string; name: string; subtitle: string; key
   { id: 'preview-rule-reorg', name: '规则预览智能重排', subtitle: '按最新分流规则预览并整理全桌面分类盒', keywords: '规则 重排 整理 预览 归类 reorg rules' },
   { id: 'import-bookmarks', name: '导入浏览器书签', subtitle: '从 Chrome / Edge / Firefox 书签 HTML 精选导入', keywords: '书签 导入 网页 chrome edge bookmarks' },
   { id: 'toggle-minimal-chrome', name: '切换观星沉浸态', subtitle: '隐匿顶栏与盒框，进入极简星空桌面', keywords: '极简 沉浸 观星 星空 minimal zen star' },
+  { id: 'toggle-workbench-mode', name: '切换工作台形态（毛玻璃 / 星空）', subtitle: '在经典毛玻璃分类盒与正宗星空工作台之间一键切换', keywords: '形态 模式 星空 毛玻璃 stellar glass mode' },
+  { id: 'open-gravity-ring', name: '打开引力星环（文件中转站）', subtitle: '跨目录暂存文件并一键复制粘贴至微信/网页 (Alt+G)', keywords: '引力 星环 中转 文件 复制 gravity ring' },
+  { id: 'open-meteor-capture', name: '打开流星速记（灵感胶囊）', subtitle: '快速记录待办或随记直写星笺 (Alt+Q)', keywords: '流星 速记 灵感 待办 便签 meteor' },
 ];
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';

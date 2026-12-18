@@ -48,6 +48,10 @@ fn default_starfield_intensity() -> u32 {
     55
 }
 
+fn default_workbench_mode() -> String {
+    "glass".to_string()
+}
+
 fn default_search_dirs() -> Vec<String> {
     let mut out = Vec::new();
     for dir in [dirs::desktop_dir(), dirs::document_dir(), dirs::download_dir()]
@@ -140,6 +144,8 @@ pub struct WorkbenchConfig {
     pub starfield_enabled: bool,
     #[serde(default = "default_starfield_intensity")]
     pub starfield_intensity: u32,
+    #[serde(default = "default_workbench_mode")]
+    pub workbench_mode: String,
 }
 
 impl Default for WorkbenchConfig {
@@ -179,6 +185,7 @@ impl Default for WorkbenchConfig {
             minimal_chrome: false,
             starfield_enabled: true,
             starfield_intensity: 55,
+            workbench_mode: "glass".to_string(),
         }
     }
 }
