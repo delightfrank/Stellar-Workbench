@@ -231,6 +231,7 @@ function openCanvasContextMenu(e: MouseEvent): void {
   }
   e.preventDefault();
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   const menuW = 224;
   const menuH = 420;
   canvasContextMenu.value = {
@@ -2061,6 +2062,7 @@ async function switchWorkspace(id: string): Promise<void> {
 
 async function setWorkspaceAccentColor(id: string, color?: string): Promise<void> {
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   const ws = workspacesData.value?.workspaces.find((w) => w.id === id);
   if (!ws) return;
   ws.accentColor = color;
@@ -2322,6 +2324,7 @@ async function handleApplyAiCategorize(plan: AiCategorizeSuggestion[]): Promise<
 
 function startRenameWorkspace(id: string, currentName: string): void {
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   editingWorkspaceId.value = id;
   workspaceTitleDraft.value = currentName;
 }
@@ -2351,6 +2354,7 @@ function openWorkspaceContextMenu(e: MouseEvent, ws: { id: string; name: string 
 
 async function handleMoveWorkspace(id: string, dir: -1 | 1): Promise<void> {
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   if (!workspacesData.value) return;
   workspacesData.value = moveWorkspacePage(workspacesData.value, id, dir);
   await persistWorkspaces();
@@ -2358,6 +2362,7 @@ async function handleMoveWorkspace(id: string, dir: -1 | 1): Promise<void> {
 
 function requestDeleteWorkspace(id: string, name: string): void {
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   if (id === 'ws-home') {
     showToast('「星穹首页」受保护，不可删除');
     return;
@@ -2521,6 +2526,7 @@ async function handleOneClickHide(): Promise<void> {
   addMenuOpen.value = false;
   paletteOpen.value = false;
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   isElevated.value = false;
   await tauriBridge.hideWorkbench();
 }
@@ -2529,6 +2535,7 @@ function onShellClick(): void {
   selectedPaths.value = new Set();
   addMenuOpen.value = false;
   wsContextMenu.value = null;
+  canvasContextMenu.value = null;
   if (isElevated.value) {
     isElevated.value = false;
     void tauriBridge.dropWorkbench();
@@ -2615,6 +2622,7 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       externalModal.value.open = false;
     } else if (wsContextMenu.value) {
       wsContextMenu.value = null;
+  canvasContextMenu.value = null;
     } else if (canvasContextMenu.value) {
       canvasContextMenu.value = null;
     } else if (addMenuOpen.value) {
@@ -2671,6 +2679,8 @@ async function pollBackgroundClipboard(): Promise<void> {
 
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown);
+  window.addEventListener('mousedown', onGlobalMouseDown, { capture: true });
+  window.addEventListener('blur', onGlobalBlur);
   unlistenVisibility = await initWorkbenchVisibilityListener();
   registerBuiltinPluginTools(
     (pluginId) => activeWorkspace.value?.widgets.find((w) => w.pluginId === pluginId)?.id ?? null,
@@ -2818,6 +2828,21 @@ onMounted(async () => {
   }
 });
 
+function onGlobalMouseDown(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (canvasContextMenu.value && !target?.closest('.canvas-ctx-menu')) {
+    canvasContextMenu.value = null;
+  }
+  if (wsContextMenu.value && !target?.closest('.ws-context-menu')) {
+    wsContextMenu.value = null;
+  }
+}
+
+function onGlobalBlur(): void {
+  canvasContextMenu.value = null;
+  wsContextMenu.value = null;
+}
+
 let wheelZoomAt = 0;
 function onShellWheel(e: WheelEvent): void {
   if (!e.ctrlKey || !config.value) return;
@@ -2846,6 +2871,8 @@ function onShellWheel(e: WheelEvent): void {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
+  window.removeEventListener('mousedown', onGlobalMouseDown, { capture: true });
+  window.removeEventListener('blur', onGlobalBlur);
   if (unlistenDesktopChanged) unlistenDesktopChanged();
   if (unlistenTopology) unlistenTopology();
   window.removeEventListener('resize', scheduleTopologyHeal);
