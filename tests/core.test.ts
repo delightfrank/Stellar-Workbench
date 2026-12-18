@@ -1005,3 +1005,67 @@ test('matchAutoRouteRule uses ASCII word boundaries and ignores parent directory
   assert.equal(matchAutoRouteRule(display, rules, valid), null);
   assert.equal(matchAutoRouteRule(obs, rules, valid), 'box-media');
 });
+
+test('parseReleaseSha256Map extracts installer and portable SHA-256 hashes', async () => {
+  const { parseReleaseSha256Map } = await import('../src/core/update/versionCheck.ts');
+  const body = [
+    '### SHA256 校验',
+    '- `Stellar Workbench_1.17.0_x64-setup.exe`: `2E08971B88FC1B95F69427D618B5E13850E9C09B0C8D5D725E1722DF7CDC6F97`',
+    '- `EA041EBAD3FF5A9A94E283D2A8007651919278D470BA2ED69C840D85BBB3CB49`  Stellar-Workbench-1.17.0-portable-x64.zip',
+  ].join('\n');
+  const parsed = parseReleaseSha256Map(body);
+  assert.equal(parsed.installerSha256, '2e08971b88fc1b95f69427d618b5e13850e9c09b0c8d5d725e1722df7cdc6f97');
+  assert.equal(parsed.portableSha256, 'ea041ebad3ff5a9a94e283d2a8007651919278d470ba2ed69c840d85bbb3cb49');
+  const empty = parseReleaseSha256Map('no hashes here');
+  assert.equal(empty.installerSha256, undefined);
+  assert.equal(empty.portableSha256, undefined);
+});
+
+test('reconcileWorkspaceState emits autoRoutedEvents only on live refresh', () => {
+  const cfg = {
+    schemaVersion: 2,
+    hotkeyEnabled: true,
+    hotkey: 'Alt+Space',
+    floatingBallEnabled: true,
+    autoStart: false,
+    restoreNativeIconsOnExit: true,
+    autoRouteEnabled: true,
+    autoRouteRules: [
+      { id: 'r1', name: '文档', enabled: true, extensions: ['pdf'], targetBoxId: 'box-docs' },
+    ],
+  };
+  cfg.autoRouteEnabled = true;
+  cfg.autoRouteRules = [
+    { id: 'r1', name: '文档', enabled: true, extensions: ['pdf'], targetBoxId: 'box-docs' },
+  ];
+  const data = {
+    schemaVersion: 2,
+    activeWorkspaceId: 'ws-1',
+    workspaces: [
+      {
+        id: 'ws-1',
+        name: '主星域',
+        widgets: [
+          { id: 'inbox', pluginId: 'icon-box', title: '收件箱', col: 0, row: 0, w: 4, h: 4, isInbox: true, itemPaths: [] },
+          { id: 'box-docs', pluginId: 'icon-box', title: '文档盒', col: 4, row: 0, w: 4, h: 4, itemPaths: [] },
+        ],
+      },
+    ],
+    seenPaths: [],
+    externalEntries: [],
+    hiddenPaths: [],
+    pinnedPaths: [],
+    itemAliases: {},
+  };
+  const items: DesktopItem[] = [
+    { path: 'C:\\Users\\Demo\\Desktop\\spec.pdf', name: 'spec.pdf', extension: 'pdf', source: 'user_desktop', isDir: false, modifiedMs: 1 },
+  ];
+  const cold = reconcileWorkspaceState(data, items, cfg);
+  assert.equal(cold.autoRoutedCount, 1);
+  assert.equal(cold.autoRoutedEvents.length, 0);
+
+  const live = reconcileWorkspaceState(data, items, cfg, { isLiveRefresh: true });
+  assert.equal(live.autoRoutedCount, 1);
+  assert.equal(live.autoRoutedEvents.length, 1);
+  assert.equal(live.autoRoutedEvents[0].targetBoxTitle, '文档盒');
+});

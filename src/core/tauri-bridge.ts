@@ -801,9 +801,15 @@ export const tauriBridge = {
     urls: string[],
     isPortable: boolean,
     version: string,
+    expectedSha256?: string,
   ): Promise<void> {
     if (isTauriRuntime()) {
-      await invokeTauri<void>('download_and_apply_update', { urls, isPortable, version });
+      await invokeTauri<void>('download_and_apply_update', {
+        urls,
+        isPortable,
+        version,
+        expectedSha256: expectedSha256 ?? null,
+      });
     }
   },
 

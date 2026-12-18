@@ -339,6 +339,12 @@ function isHttpUrl(path: string): boolean {
   return path.startsWith('http://') || path.startsWith('https://');
 }
 
+function canRunAsAdmin(item: DesktopItem): boolean {
+  if (item.isDir || isHttpUrl(item.path)) return false;
+  const ext = (item.extension || '').toLowerCase();
+  return ['exe', 'lnk', 'bat', 'cmd', 'ps1', 'msi', 'msc'].includes(ext);
+}
+
 function isNewItem(path: string): boolean {
   return Boolean(props.newPaths?.has(path));
 }
@@ -791,7 +797,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
           打开
         </button>
         <button
-          v-if="!isHttpUrl(contextItem.item.path)"
+          v-if="canRunAsAdmin(contextItem.item)"
           type="button"
           @click="emit('launch', contextItem.item.path, true); closeContextMenu()"
         >
@@ -1044,6 +1050,22 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
 
 .box-header:active {
   cursor: grabbing;
+}
+
+:global(.is-minimal-chrome) .icon-box:not(.is-collapsed):not(:hover):not(:focus-within) .box-header {
+  max-height: 0;
+  min-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom-color: transparent;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+:global(.is-minimal-chrome) .box-header {
+  max-height: 44px;
+  transition: max-height 180ms ease, opacity 160ms ease, padding 180ms ease;
 }
 
 .box-title-group {

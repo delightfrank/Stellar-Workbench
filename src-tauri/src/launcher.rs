@@ -37,16 +37,55 @@ pub fn launch_item(path: String, as_admin: Option<bool>) -> Result<(), String> {
 
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         use windows::core::PCWSTR;
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let trimmed = path.trim();
+        let lower = trimmed.to_ascii_lowercase();
+
+        // UWP / shell:AppsFolder items must be launched via explorer.exe
+        if lower.starts_with("shell:") {
+            std::process::Command::new("explorer.exe")
+                .arg(trimmed)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("启动系统应用失败: {e}"))?;
+            return Ok(());
+        }
+
+        // PowerShell scripts (.ps1) with Run as Admin: elevate powershell.exe -File "<path>"
+        if admin && lower.ends_with(".ps1") {
+            let verb = to_wide_null("runas");
+            let ps_exe = to_wide_null("powershell.exe");
+            let args = to_wide_null(&format!(
+                "-NoProfile -ExecutionPolicy Bypass -File \"{}\"",
+                trimmed.replace('"', "`\"")
+            ));
+            let res = unsafe {
+                ShellExecuteW(
+                    None,
+                    PCWSTR(verb.as_ptr()),
+                    PCWSTR(ps_exe.as_ptr()),
+                    PCWSTR(args.as_ptr()),
+                    PCWSTR::null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            if (res.0 as isize) <= 32 {
+                return Err(format!("ShellExecuteW failed with code {}", res.0 as isize));
+            }
+            return Ok(());
+        }
 
         let verb = if admin {
             to_wide_null("runas")
         } else {
             to_wide_null("open")
         };
-        let target = to_wide_null(&path);
+        let target = to_wide_null(trimmed);
 
         let res = unsafe {
             ShellExecuteW(
@@ -60,6 +99,17 @@ pub fn launch_item(path: String, as_admin: Option<bool>) -> Result<(), String> {
         };
 
         if (res.0 as isize) <= 32 {
+            // Fallback to explorer.exe for Store/UWP .lnk shortcuts in normal mode
+            if !admin {
+                if std::process::Command::new("explorer.exe")
+                    .arg(trimmed)
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .is_ok()
+                {
+                    return Ok(());
+                }
+            }
             return Err(format!("ShellExecuteW failed with code {}", res.0 as isize));
         }
         Ok(())

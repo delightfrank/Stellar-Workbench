@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { initWorkbenchVisibilityListener } from '@/core/ui/useWindowVisibility';
 import {
   applyPageTopologySnapshot,
@@ -166,10 +166,14 @@ async function handleOneClickUpdate(): Promise<void> {
     error: '',
   };
   try {
+    const expectedSha256 = isPortable
+      ? updateState.value.portableSha256
+      : updateState.value.installerSha256;
     await tauriBridge.downloadAndApplyUpdate(
       urls,
       isPortable,
       updateState.value.latestVersion || 'latest',
+      expectedSha256,
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -465,7 +469,7 @@ function mergeIconCache(icons: Record<string, string>): void {
   iconCache.value = next;
 }
 
-async function refreshDesktopItems(): Promise<void> {
+async function refreshDesktopItems(isLiveRefresh = false): Promise<void> {
   try {
     scannedItems.value = await tauriBridge.scanDesktopItems();
 
@@ -474,10 +478,15 @@ async function refreshDesktopItems(): Promise<void> {
       const external = workspacesData.value.externalEntries ?? [];
       const hidden = workspacesData.value.hiddenPaths ?? [];
       const merged = mergeDesktopAndExternal(scannedItems.value, external, aliases, hidden);
-      const result = reconcileWorkspaceState(workspacesData.value, merged, config.value);
+      const result = reconcileWorkspaceState(workspacesData.value, merged, config.value, {
+        isLiveRefresh,
+      });
 
       const prevJson = JSON.stringify(workspacesData.value);
       const nextJson = JSON.stringify(result.data);
+      if (isLiveRefresh && result.autoRoutedEvents.length > 0) {
+        undoStack.push('自动归类新图标', workspacesData.value);
+      }
       workspacesData.value = result.data;
 
       if (result.newInboxPaths.length > 0) {
@@ -490,7 +499,14 @@ async function refreshDesktopItems(): Promise<void> {
         await persistWorkspaces();
       }
 
-      if (result.autoRoutedCount > 0) {
+      if (isLiveRefresh && result.autoRoutedEvents.length > 0) {
+        const first = result.autoRoutedEvents[0];
+        const msg =
+          result.autoRoutedEvents.length === 1
+            ? `已自动归入「${first.targetBoxTitle}」：${first.name}`
+            : `已自动归类 ${result.autoRoutedEvents.length} 个新桌面图标`;
+        showToast(msg, true);
+      } else if (result.autoRoutedCount > 0) {
         showToast(`已自动分类 ${result.autoRoutedCount} 个桌面图标`);
       }
     }
@@ -890,6 +906,15 @@ const installModeInfo = ref<{
   dataDir: string;
   hasUninstaller: boolean;
 } | null>(null);
+const UninstallModal = defineAsyncComponent(
+  () => import('./components/UninstallModal.vue'),
+);
+const BookmarkImportModal = defineAsyncComponent(
+  () => import('./components/BookmarkImportModal.vue'),
+);
+const RulePreviewModal = defineAsyncComponent(
+  () => import('./components/RulePreviewModal.vue'),
+);
 const uninstallModalOpen = ref(false);
 const uninstallDeleteData = ref(false);
 const uninstallConfirmInput = ref('');
@@ -2690,7 +2715,7 @@ onMounted(async () => {
     window.addEventListener('resize', scheduleTopologyHeal);
     unlistenTopology = await tauriBridge.onDisplayTopologyChanged(scheduleTopologyHeal);
     unlistenDesktopChanged = await tauriBridge.onDesktopChanged(() => {
-      void refreshDesktopItems();
+      void refreshDesktopItems(true);
     });
     unlistenOpenAi = await tauriBridge.onOpenAiAssistant(() => {
       aiOpen.value = true;
@@ -2804,7 +2829,7 @@ onUnmounted(() => {
 <template>
   <div
     class="workbench-shell"
-    :class="{ 'is-elevated': isElevated }"
+    :class="{ 'is-elevated': isElevated, 'is-minimal-chrome': Boolean(config?.minimalChrome) }"
     @click="onShellClick"
     @dblclick.self="onEmptyDoubleClick"
     @contextmenu="openCanvasContextMenu"
@@ -2973,8 +2998,14 @@ onUnmounted(() => {
         <button type="button" @click="handleToggleAllBoxesCollapse(); canvasContextMenu = null">
           <span>{{ allCurrentBoxesCollapsed ? '全部展开分类盒' : '全部折叠分类盒' }}</span>
         </button>
-        <button type="button" @click="refreshDesktopItems(); canvasContextMenu = null">
+        <button type="button" @click="refreshDesktopItems(true); canvasContextMenu = null">
           <span>刷新桌面图标</span>
+        </button>
+        <button
+          type="button"
+          @click="if (config) { config.minimalChrome = !config.minimalChrome; updateConfig(); } canvasContextMenu = null"
+        >
+          <span>{{ config?.minimalChrome ? '显示盒标题栏' : '极简沉浸态' }}</span>
         </button>
         <div class="ctx-divider" />
         <button type="button" @click="paletteOpen = true; canvasContextMenu = null">
@@ -3175,6 +3206,8 @@ onUnmounted(() => {
       @ask-ai="handleAskAiFromPalette"
       @quick-capture="handleQuickCapture"
       @run-workbench-action="handleWorkbenchPaletteAction"
+      @quick-look="(p) => { quickLookPath = p; }"
+      @pin-to-dock="handleTogglePin"
     />
 
     <QuickLookModal
@@ -3343,7 +3376,7 @@ onUnmounted(() => {
                 <div class="settings-group">
                   <div class="quick-tools-grid">
                     <button class="pill-btn" type="button" @click="shortcutsOpen = true">快捷键一览 (?)</button>
-                    <button class="pill-btn" type="button" @click="refreshDesktopItems">刷新桌面图标</button>
+                    <button class="pill-btn" type="button" @click="refreshDesktopItems(true)">刷新桌面图标</button>
                     <button class="pill-btn" type="button" @click="tauriBridge.toggleNativeDesktopIcons()">
                       原生桌面图标开关
                     </button>
@@ -3633,6 +3666,10 @@ onUnmounted(() => {
                       @change="updateConfig"
                     />
                     <span class="slider-val">{{ (config.dockShadow ?? 35) === 0 ? '无阴影' : `${config.dockShadow ?? 35}%` }}</span>
+                  </label>
+                  <label class="setting-row">
+                    <span>极简沉浸态（悬停浮现标题栏）</span>
+                    <ToggleSwitch v-model="config.minimalChrome" @change="updateConfig" />
                   </label>
                   </template>
                 </div>
@@ -4211,125 +4248,38 @@ onUnmounted(() => {
     </div>
 
     <!-- Browser Bookmark Import Modal -->
-    <div v-if="bookmarkModal" class="modal-mask" @click.self="bookmarkModal = null">
-      <div class="modal-card" style="width: 560px; max-width: 94vw;">
-        <h3>精选导入浏览器书签</h3>
-        <p class="modal-hint">
-          共解析 {{ bookmarkModal.items.length }} 条书签，已选 {{ bookmarkModal.selectedUrls.size }} 条。
-        </p>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <input
-            v-model="bookmarkModal.search"
-            class="modal-input"
-            type="text"
-            placeholder="搜索书签标题、网址或文件夹…"
-            style="flex: 1; min-width: 180px;"
-          />
-          <select v-model="bookmarkModal.folder" class="batch-select">
-            <option value="__all__">全部文件夹</option>
-            <option v-for="f in bookmarkFolders" :key="f" :value="f">{{ f }}</option>
-          </select>
-          <select v-model="bookmarkModal.targetBoxId" class="batch-select">
-            <option
-              v-for="b in allCategoryBoxes.filter((x) => !workspacesData?.workspaces.flatMap((w) => w.widgets).find((w) => w.id === x.id)?.mappedFolderPath)"
-              :key="b.id"
-              :value="b.id"
-            >
-              导入至：{{ b.label }}
-            </option>
-          </select>
-        </div>
-        <div style="display: flex; gap: 8px;">
-          <button type="button" class="mini-pill" @click="selectAllFilteredBookmarks">全选当前筛选</button>
-          <button type="button" class="mini-pill" @click="bookmarkModal.selectedUrls = new Set()">清空勾选</button>
-        </div>
-        <div style="max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;">
-          <label
-            v-for="bm in filteredBookmarks.slice(0, 150)"
-            :key="bm.url"
-            style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--sw-modal-card); cursor: pointer; font-size: 12px;"
-          >
-            <input
-              type="checkbox"
-              :checked="bookmarkModal.selectedUrls.has(bm.url)"
-              @change="toggleBookmarkSelect(bm.url)"
-            />
-            <img v-if="bm.iconDataUrl" :src="bm.iconDataUrl" alt="" style="width: 16px; height: 16px; flex-shrink: 0;" />
-            <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ bm.title }}</span>
-            <span style="opacity: 0.65; font-size: 11px; flex-shrink: 0;">{{ bm.folder }}</span>
-          </label>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="pill-btn" @click="bookmarkModal = null">取消</button>
-          <button
-            type="button"
-            class="pill-btn primary"
-            :disabled="bookmarkModal.selectedUrls.size === 0"
-            @click="confirmImportBookmarks"
-          >
-            导入已选 ({{ bookmarkModal.selectedUrls.size }})
-          </button>
-        </div>
-      </div>
-    </div>
+    <BookmarkImportModal
+      v-if="bookmarkModal"
+      :total-count="bookmarkModal.items.length"
+      :selected-count="bookmarkModal.selectedUrls.size"
+      :search="bookmarkModal.search"
+      :folder="bookmarkModal.folder"
+      :target-box-id="bookmarkModal.targetBoxId"
+      :folders="bookmarkFolders"
+      :target-boxes="allCategoryBoxes.filter((x) => !workspacesData?.workspaces.flatMap((w) => w.widgets).find((w) => w.id === x.id)?.mappedFolderPath)"
+      :filtered-bookmarks="filteredBookmarks"
+      :selected-urls="bookmarkModal.selectedUrls"
+      @update:search="bookmarkModal.search = $event"
+      @update:folder="bookmarkModal.folder = $event"
+      @update:target-box-id="bookmarkModal.targetBoxId = $event"
+      @select-all="selectAllFilteredBookmarks"
+      @clear-selection="bookmarkModal.selectedUrls = new Set()"
+      @toggle-select="toggleBookmarkSelect"
+      @close="bookmarkModal = null"
+      @confirm="confirmImportBookmarks"
+    />
 
     <!-- Rule Reorg Preview Modal -->
-    <div v-if="ruleReorgModal" class="modal-mask" @click.self="ruleReorgModal = null">
-      <div class="modal-card" style="width: 540px; max-width: 94vw;">
-        <h3>全桌面规则预览重排</h3>
-        <div style="display: flex; gap: 6px; margin-bottom: 4px;">
-          <button
-            type="button"
-            class="mini-pill"
-            :class="{ primary: ruleReorgModal.scope === 'inbox' }"
-            @click="switchRuleReorgScope('inbox')"
-          >
-            仅整理收件箱（推荐）
-          </button>
-          <button
-            type="button"
-            class="mini-pill"
-            :class="{ primary: ruleReorgModal.scope === 'all' }"
-            @click="switchRuleReorgScope('all')"
-          >
-            扫描全桌面所有盒
-          </button>
-        </div>
-        <p class="modal-hint">
-          扫描到 {{ ruleReorgModal.suggestions.length }} 项可按最新规则归类（已自动跳过隐私锁定盒与映射文件夹盒）：
-        </p>
-        <div style="max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
-          <label
-            v-for="sug in ruleReorgModal.suggestions"
-            :key="sug.path"
-            style="display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--sw-modal-card); cursor: pointer; font-size: 12px;"
-          >
-            <input
-              type="checkbox"
-              :checked="ruleReorgModal.selectedPaths.has(sug.path)"
-              @change="toggleRuleReorgSelect(sug.path)"
-            />
-            <span style="flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-              {{ sug.name }}
-            </span>
-            <span style="opacity: 0.78; font-size: 11px; flex-shrink: 0;">
-              {{ sug.fromBoxTitle }} → {{ sug.toBoxTitle }} · {{ sug.ruleName }}
-            </span>
-          </label>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="pill-btn" @click="ruleReorgModal = null">取消</button>
-          <button
-            type="button"
-            class="pill-btn primary"
-            :disabled="ruleReorgModal.selectedPaths.size === 0"
-            @click="applyRuleReorgPlan"
-          >
-            应用已选 ({{ ruleReorgModal.selectedPaths.size }})
-          </button>
-        </div>
-      </div>
-    </div>
+    <RulePreviewModal
+      v-if="ruleReorgModal"
+      :scope="ruleReorgModal.scope"
+      :suggestions="ruleReorgModal.suggestions"
+      :selected-paths="ruleReorgModal.selectedPaths"
+      @switch-scope="switchRuleReorgScope"
+      @toggle-select="toggleRuleReorgSelect"
+      @close="ruleReorgModal = null"
+      @confirm="applyRuleReorgPlan"
+    />
 
     <!-- Mapped Folder Drop Modal -->
     <div v-if="mappedDropModal" class="modal-mask" @click.self="mappedDropModal = null">
@@ -4364,53 +4314,18 @@ onUnmounted(() => {
     </div>
 
     <!-- Uninstall Confirmation Modal -->
-    <div v-if="uninstallModalOpen" class="modal-mask" @click.self="closeUninstallModal">
-      <div class="modal-card" style="max-width: 440px;">
-        <h3>卸载星空工作台</h3>
-        <p class="modal-hint" style="line-height: 1.6;">
-          卸载前将自动关闭开机自启并恢复 Windows 原生桌面图标，<strong>绝不会删除你桌面上的任何原文件</strong>。
-        </p>
-        <div
-          v-if="installModeInfo"
-          style="font-size: 12px; padding: 8px 10px; border-radius: 8px; background: var(--sw-panel-inset); margin-bottom: 10px;"
-        >
-          <div>
-            运行模式：{{
-              installModeInfo.mode === 'installed'
-                ? '安装版（将调用卸载程序清理）'
-                : installModeInfo.mode === 'portable'
-                  ? '便携版（仅清理工作台程序文件）'
-                  : '独立运行模式（仅退出并按需清理配置）'
-            }}
-          </div>
-          <div style="opacity: 0.72; margin-top: 4px; word-break: break-all;">
-            数据目录：{{ installModeInfo.dataDir }}
-          </div>
-        </div>
-        <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 10px;">
-          <input v-model="uninstallDeleteData" type="checkbox" />
-          <span>同时删除本地配置、星域布局、自定义别名与缓存</span>
-        </label>
-        <div v-if="uninstallDeleteData" style="margin-bottom: 10px;">
-          <p class="modal-hint" style="margin-bottom: 6px; color: var(--sw-danger);">
-            请输入 <strong>卸载</strong> 二字以确认连同用户数据一并清理：
-          </p>
-          <input v-model="uninstallConfirmInput" class="modal-input" type="text" placeholder="请输入：卸载" />
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="pill-btn" @click="closeUninstallModal">取消</button>
-          <button
-            type="button"
-            class="pill-btn uninstall-confirm-btn"
-            :class="{ 'is-ready': canConfirmUninstall }"
-            :disabled="!canConfirmUninstall"
-            @click="confirmUninstallWorkbench"
-          >
-            {{ uninstallCountdown > 0 ? `确认卸载 (${uninstallCountdown}s)` : '确认卸载' }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <UninstallModal
+      v-if="uninstallModalOpen"
+      :install-mode-info="installModeInfo"
+      :delete-data="uninstallDeleteData"
+      :confirm-input="uninstallConfirmInput"
+      :countdown="uninstallCountdown"
+      :can-confirm="canConfirmUninstall"
+      @update:delete-data="uninstallDeleteData = $event"
+      @update:confirm-input="uninstallConfirmInput = $event"
+      @close="closeUninstallModal"
+      @confirm="confirmUninstallWorkbench"
+    />
 
     <!-- Virtual Alias Modal -->
     <div v-if="aliasModal" class="modal-mask" @click.self="aliasModal = null">

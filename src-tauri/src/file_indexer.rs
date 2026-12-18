@@ -146,6 +146,7 @@ pub struct IndexStats {
     pub total_files: usize,
     pub indexing: bool,
     pub version: u64,
+    pub everything_available: bool,
 }
 
 #[derive(Clone, Default)]
@@ -439,6 +440,161 @@ pub fn rebuild_file_index(state: State<'_, FileIndexState>, dirs: Vec<String>) -
     Ok(())
 }
 
+#[cfg(windows)]
+fn locate_everything_cli() -> Option<&'static PathBuf> {
+    static ES_PATH: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    ES_PATH
+        .get_or_init(|| {
+            let mut candidates: Vec<PathBuf> = Vec::new();
+            if let Ok(pf) = std::env::var("ProgramFiles") {
+                candidates.push(PathBuf::from(pf).join("Everything").join("es.exe"));
+            }
+            if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+                candidates.push(PathBuf::from(pf86).join("Everything").join("es.exe"));
+            }
+            if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                candidates.push(PathBuf::from(local).join("Everything").join("es.exe"));
+            }
+            if let Ok(profile) = std::env::var("USERPROFILE") {
+                candidates.push(PathBuf::from(profile).join("scoop").join("shims").join("es.exe"));
+            }
+            for c in candidates {
+                if c.is_file() {
+                    return Some(c);
+                }
+            }
+            if let Ok(path_env) = std::env::var("PATH") {
+                for dir in std::env::split_paths(&path_env) {
+                    let p = dir.join("es.exe");
+                    if p.is_file() {
+                        return Some(p);
+                    }
+                }
+            }
+            None
+        })
+        .as_ref()
+}
+
+#[cfg(windows)]
+fn search_via_everything(
+    query: &str,
+    category: Option<&str>,
+    limit: usize,
+) -> Option<Vec<IndexedFile>> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let es = locate_everything_cli()?;
+    let trimmed = query.trim();
+    if trimmed.len() < 2 {
+        return None;
+    }
+    let fetch_limit = (limit * 2).clamp(20, 100);
+    let mut child = Command::new(es)
+        .args(["-n", &fetch_limit.to_string(), trimmed])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .ok()?;
+
+    let deadline = Instant::now() + Duration::from_millis(350);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                break;
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            Err(_) => return None,
+        }
+    }
+
+    let mut raw = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut raw);
+    }
+    if raw.trim().is_empty() {
+        return None;
+    }
+
+    let mut results = Vec::new();
+    for line in raw.lines() {
+        let p_str = line.trim();
+        if p_str.is_empty() {
+            continue;
+        }
+        let path = PathBuf::from(p_str);
+        let is_dir = path.is_dir();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(p_str)
+            .to_string();
+        let extension = if is_dir {
+            String::new()
+        } else {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        };
+        let cat = classify_entry(is_dir, &extension).to_string();
+        if let Some(want) = category {
+            if want != "all" && cat != want {
+                continue;
+            }
+        }
+        let parent_dir = path
+            .parent()
+            .and_then(|p| p.to_str())
+            .unwrap_or("")
+            .to_string();
+        let modified_ms = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        results.push(IndexedFile {
+            path: p_str.to_string(),
+            name,
+            extension,
+            is_dir,
+            category: cat,
+            parent_dir,
+            modified_ms,
+            search_initials: String::new(),
+        });
+        if results.len() >= limit {
+            break;
+        }
+    }
+    Some(results)
+}
+
+#[cfg(not(windows))]
+fn search_via_everything(
+    _query: &str,
+    _category: Option<&str>,
+    _limit: usize,
+) -> Option<Vec<IndexedFile>> {
+    None
+}
+
 #[tauri::command]
 pub fn search_indexed_files(
     state: State<'_, FileIndexState>,
@@ -446,10 +602,16 @@ pub fn search_indexed_files(
     category: Option<String>,
     limit: Option<usize>,
 ) -> Vec<IndexedFile> {
+    let max_hits = limit.unwrap_or(40);
+    if let Some(es_hits) = search_via_everything(&query, category.as_deref(), max_hits) {
+        if !es_hits.is_empty() {
+            return es_hits;
+        }
+    }
     let Ok(guard) = state.entries.read() else {
         return Vec::new();
     };
-    search_entries(&guard, &query, category.as_deref(), limit.unwrap_or(40))
+    search_entries(&guard, &query, category.as_deref(), max_hits)
 }
 
 #[tauri::command]
@@ -457,10 +619,15 @@ pub fn get_index_stats(state: State<'_, FileIndexState>) -> IndexStats {
     let total_files = state.entries.read().map(|g| g.len()).unwrap_or(0);
     let indexing = state.indexing.load(Ordering::SeqCst);
     let version = state.version.load(Ordering::SeqCst);
+    #[cfg(windows)]
+    let everything_available = locate_everything_cli().is_some();
+    #[cfg(not(windows))]
+    let everything_available = false;
     IndexStats {
         total_files,
         indexing,
         version,
+        everything_available,
     }
 }
 
