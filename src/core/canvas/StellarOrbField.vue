@@ -8,6 +8,7 @@ import neptuneImg from '@/assets/planets/neptune.png';
 import saturnImg from '@/assets/planets/saturn.png';
 import moonImg from '@/assets/planets/moon.png';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
+import type { BoxSortMode } from '@/core/workspace/reconciler';
 
 const props = defineProps<{
   workspaceId: string;
@@ -24,17 +25,36 @@ const emit = defineEmits<{
   moveItems: [paths: string[], targetBoxId: string];
   hideItems: [paths: string[]];
   togglePin: [path: string];
+  deleteBox: [widgetId: string];
+  renameBox: [widgetId: string, title: string];
+  sortBox: [widgetId: string, mode: BoxSortMode];
+  autoRouteInbox: [];
 }>();
 
 type Formation = 'wings' | 'arc' | 'ring';
+type PlanetId = 'jupiter' | 'venus' | 'mars' | 'neptune' | 'saturn' | 'moon';
 
+const PLANET_CHOICES: Array<{ id: PlanetId; name: string; src: string }> = [
+  { id: 'jupiter', name: '木星', src: jupiterImg },
+  { id: 'venus', name: '金星', src: venusImg },
+  { id: 'mars', name: '火星', src: marsImg },
+  { id: 'neptune', name: '海王星', src: neptuneImg },
+  { id: 'saturn', name: '土星', src: saturnImg },
+  { id: 'moon', name: '月球', src: moonImg },
+];
 const PLANET_POOL = [jupiterImg, venusImg, marsImg, neptuneImg, saturnImg];
+const planetOverrides = ref<Record<string, PlanetId>>({});
 
 const orbBoxes = computed(() =>
   props.widgets.filter((w) => w.pluginId === 'com.stellar.icon-box'),
 );
 
 function planetForBox(w: GridWidgetPlacement, idx: number): string {
+  const override = planetOverrides.value[w.id];
+  if (override) {
+    const found = PLANET_CHOICES.find((p) => p.id === override);
+    if (found) return found.src;
+  }
   if (w.isInbox) return moonImg;
   return PLANET_POOL[idx % PLANET_POOL.length];
 }
@@ -46,6 +66,8 @@ const currentPage = ref(0);
 const orbitAngle = ref(0);
 const hoveredSatPath = ref<string | null>(null);
 const contextSat = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
+const orbContext = ref<{ widget: GridWidgetPlacement; x: number; y: number } | null>(null);
+const renameModal = ref<{ widgetId: string; draft: string } | null>(null);
 
 function computeFormation(count: number, form: Formation): Array<{ x: number; y: number }> {
   if (count <= 0) return [];
@@ -91,6 +113,13 @@ async function loadPositions(): Promise<void> {
     'com.stellar.starfield',
     'positions',
   );
+  const savedPlanets = await tauriBridge.pluginStorageGet<Record<string, PlanetId>>(
+    'com.stellar.starfield',
+    'planets',
+  );
+  if (savedPlanets) {
+    planetOverrides.value = savedPlanets;
+  }
   const wsSaved = saved?.[props.workspaceId] ?? {};
   const defaults = computeFormation(orbBoxes.value.length, props.formation);
   const next: Record<string, { x: number; y: number }> = {};
@@ -296,16 +325,20 @@ const expandedSatellites = computed(() => {
 function stepRing(delta: number): void {
   const pages = totalPages.value;
   if (pages <= 1) {
-    orbitAngle.value += delta * 0.42;
+    orbitAngle.value += delta * 0.45;
     return;
   }
   currentPage.value = (((currentPage.value + delta) % pages) + pages) % pages;
-  orbitAngle.value += delta * 0.32;
+  orbitAngle.value += delta * 0.45;
 }
 
+let lastWheelAt = 0;
 function onRingWheel(e: WheelEvent): void {
   if (!expandedId.value) return;
   e.preventDefault();
+  const now = Date.now();
+  if (now - lastWheelAt < 180) return;
+  lastWheelAt = now;
   stepRing(e.deltaY > 0 ? 1 : -1);
 }
 
@@ -322,24 +355,67 @@ function canRunAsAdmin(item: DesktopItem): boolean {
 function openSatContext(e: MouseEvent, item: DesktopItem): void {
   e.preventDefault();
   e.stopPropagation();
+  orbContext.value = null;
   const x = Math.min(Math.max(8, e.clientX), Math.max(8, window.innerWidth - 190));
   const y = Math.min(Math.max(8, e.clientY), Math.max(8, window.innerHeight - 240));
   contextSat.value = { item, x, y };
 }
 
+function openOrbContext(e: MouseEvent, w: GridWidgetPlacement): void {
+  e.preventDefault();
+  e.stopPropagation();
+  contextSat.value = null;
+  const x = Math.min(Math.max(8, e.clientX), Math.max(8, window.innerWidth - 210));
+  const y = Math.min(Math.max(8, e.clientY), Math.max(8, window.innerHeight - 290));
+  orbContext.value = { widget: w, x, y };
+}
+
+async function setPlanetSprite(widgetId: string, planetId: PlanetId): Promise<void> {
+  planetOverrides.value = { ...planetOverrides.value, [widgetId]: planetId };
+  await tauriBridge.pluginStorageSet('com.stellar.starfield', 'planets', planetOverrides.value);
+}
+
+function commitOrbRename(): void {
+  if (!renameModal.value) return;
+  const title = renameModal.value.draft.trim();
+  if (title) {
+    emit('renameBox', renameModal.value.widgetId, title);
+  }
+  renameModal.value = null;
+}
+
+function onGlobalMouseDown(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('.stellar-context-menu')) {
+    contextSat.value = null;
+    orbContext.value = null;
+  }
+}
+
+function onGlobalBlur(): void {
+  contextSat.value = null;
+  orbContext.value = null;
+}
+
 function onGlobalKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     contextSat.value = null;
+    orbContext.value = null;
+    renameModal.value = null;
     expandedId.value = null;
   }
 }
 
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown);
+  window.addEventListener('mousedown', onGlobalMouseDown, { capture: true });
+  window.addEventListener('blur', onGlobalBlur);
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
+  window.removeEventListener('mousedown', onGlobalMouseDown, { capture: true });
+  window.removeEventListener('blur', onGlobalBlur);
   window.removeEventListener('mousemove', onOrbMouseMove);
   window.removeEventListener('mouseup', onOrbMouseUp);
 });
@@ -383,6 +459,7 @@ onUnmounted(() => {
       @mouseenter="hoveredOrbId = w.id"
       @mouseleave="hoveredOrbId = null"
       @mousedown.stop="onOrbMouseDown($event, w)"
+      @contextmenu.prevent.stop="openOrbContext($event, w)"
     >
       <div
         class="planet-orb-shell"
@@ -398,117 +475,124 @@ onUnmounted(() => {
     </div>
 
     <!-- Expanded 3D Tilted Saturn Ring (Strict 6-Slot Zero-Overlap) -->
-    <div
-      v-if="expandedOrb"
-      class="saturn-ring-stage"
-      :style="{ left: `${expandedCenterPx.x}px`, top: `${expandedCenterPx.y}px` }"
-      @wheel.prevent="onRingWheel"
-      @click.stop
-    >
-      <!-- Layer 1: Back Arc + Back Satellites (Behind Planet) -->
-      <svg class="saturn-svg saturn-back-svg" viewBox="-275 -135 550 270">
-        <path
-          d="M -235 0 A 235 94 0 0 1 235 0"
-          transform="rotate(-16)"
-          fill="none"
-          stroke="rgba(165, 200, 255, 0.24)"
-          stroke-width="1.3"
-          stroke-dasharray="4 4"
-        />
-      </svg>
-      <button
-        v-for="s in expandedSatellites.filter((x) => !x.isFront)"
-        :key="s.item.path"
-        type="button"
-        class="saturn-sat is-back"
-        :class="{ 'is-hovered': hoveredSatPath === s.item.path }"
-        :style="{
-          transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.18 : s.scale})`,
-          opacity: hoveredSatPath === s.item.path ? 1 : s.opacity,
-          zIndex: hoveredSatPath === s.item.path ? 35 : 3,
-        }"
-        :title="`${s.item.alias || s.item.name}\n${s.item.path}`"
-        @mouseenter="hoveredSatPath = s.item.path"
-        @mouseleave="hoveredSatPath = null"
-        @click.stop="emit('launch', s.item.path, false)"
-        @contextmenu.prevent.stop="openSatContext($event, s.item)"
+    <Transition name="saturn-bloom">
+      <div
+        v-if="expandedOrb"
+        class="saturn-ring-stage"
+        :style="{ left: `${expandedCenterPx.x}px`, top: `${expandedCenterPx.y}px` }"
+        @wheel.prevent="onRingWheel"
+        @click.stop
       >
-        <img v-if="s.item.iconDataUrl" class="sat-img" :src="s.item.iconDataUrl" :alt="s.item.name" />
-        <span v-else class="sat-glyph">{{ s.item.isDir ? '📁' : '📄' }}</span>
-        <span class="sat-label">{{ s.item.alias || s.item.name }}</span>
-      </button>
-
-      <!-- Layer 2: Central Photorealistic Planet -->
-      <button
-        type="button"
-        class="saturn-center-orb"
-        title="点击收起星环"
-        @click.stop="expandedId = null"
-      >
-        <img
-          class="planet-img"
-          :src="planetForBox(expandedOrb, expandedOrbIndex)"
-          :alt="expandedOrb.title"
-          draggable="false"
-        />
-        <span class="center-orb-title">{{ expandedOrb.title }}</span>
-      </button>
-
-      <!-- Layer 3: Front Arc + Front Satellites (In Front of Planet Shadow Line) -->
-      <svg class="saturn-svg saturn-front-svg" viewBox="-275 -135 550 270">
-        <defs>
-          <linearGradient id="saturnFrontGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="rgba(138, 180, 255, 0.35)" />
-            <stop offset="50%" stop-color="rgba(232, 201, 138, 0.88)" />
-            <stop offset="100%" stop-color="rgba(138, 180, 255, 0.35)" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M 235 0 A 235 94 0 0 1 -235 0"
-          transform="rotate(-16)"
-          fill="none"
-          stroke="url(#saturnFrontGrad)"
-          stroke-width="1.8"
-        />
-      </svg>
-      <button
-        v-for="s in expandedSatellites.filter((x) => x.isFront)"
-        :key="s.item.path"
-        type="button"
-        class="saturn-sat is-front"
-        :class="{ 'is-hovered': hoveredSatPath === s.item.path }"
-        :style="{
-          transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.2 : s.scale})`,
-          zIndex: hoveredSatPath === s.item.path ? 35 : 22,
-        }"
-        :title="`${s.item.alias || s.item.name}\n${s.item.path}`"
-        @mouseenter="hoveredSatPath = s.item.path"
-        @mouseleave="hoveredSatPath = null"
-        @click.stop="emit('launch', s.item.path, false)"
-        @contextmenu.prevent.stop="openSatContext($event, s.item)"
-      >
-        <img v-if="s.item.iconDataUrl" class="sat-img" :src="s.item.iconDataUrl" :alt="s.item.name" />
-        <span v-else class="sat-glyph">{{ s.item.isDir ? '📁' : '📄' }}</span>
-        <span class="sat-label">{{ s.item.alias || s.item.name }}</span>
-      </button>
-
-      <!-- Minimal Pager for >6 Items -->
-      <div v-if="expandedTotalItems > 6" class="saturn-pager">
-        <button type="button" class="pager-btn" @click.stop="stepRing(-1)">‹</button>
-        <span>第 {{ currentPage + 1 }}/{{ totalPages }} 页 · {{ pageRangeStart }}–{{ pageRangeEnd }} / {{ expandedTotalItems }}</span>
-        <span class="pager-dots">
-          <button
-            v-for="p in totalPages"
-            :key="p"
-            type="button"
-            class="pager-dot"
-            :class="{ active: currentPage === p - 1 }"
-            @click.stop="currentPage = p - 1"
+        <!-- Layer 1: Back Arc + Back Satellites (Behind Planet) -->
+        <svg class="saturn-svg saturn-back-svg" viewBox="-275 -135 550 270">
+          <path
+            d="M -235 0 A 235 94 0 0 1 235 0"
+            transform="rotate(-16)"
+            fill="none"
+            stroke="rgba(165, 200, 255, 0.24)"
+            stroke-width="1.3"
+            stroke-dasharray="4 4"
           />
-        </span>
-        <button type="button" class="pager-btn" @click.stop="stepRing(1)">›</button>
+        </svg>
+        <TransitionGroup name="sat-fade">
+          <button
+            v-for="s in expandedSatellites.filter((x) => !x.isFront)"
+            :key="s.item.path"
+            type="button"
+            class="saturn-sat is-back"
+            :class="{ 'is-hovered': hoveredSatPath === s.item.path }"
+            :style="{
+              transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.18 : s.scale})`,
+              opacity: hoveredSatPath === s.item.path ? 1 : s.opacity,
+              zIndex: hoveredSatPath === s.item.path ? 35 : 3,
+            }"
+            :title="`${s.item.alias || s.item.name}\n${s.item.path}`"
+            @mouseenter="hoveredSatPath = s.item.path"
+            @mouseleave="hoveredSatPath = null"
+            @click.stop="emit('launch', s.item.path, false)"
+            @contextmenu.prevent.stop="openSatContext($event, s.item)"
+          >
+            <img v-if="s.item.iconDataUrl" class="sat-img" :src="s.item.iconDataUrl" :alt="s.item.name" />
+            <span v-else class="sat-glyph">{{ s.item.isDir ? '📁' : '📄' }}</span>
+            <span class="sat-label">{{ s.item.alias || s.item.name }}</span>
+          </button>
+        </TransitionGroup>
+
+        <!-- Layer 2: Central Photorealistic Planet -->
+        <button
+          type="button"
+          class="saturn-center-orb"
+          title="点击收起星环 · 右键管理星球"
+          @click.stop="expandedId = null"
+          @contextmenu.prevent.stop="openOrbContext($event, expandedOrb)"
+        >
+          <img
+            class="planet-img"
+            :src="planetForBox(expandedOrb, expandedOrbIndex)"
+            :alt="expandedOrb.title"
+            draggable="false"
+          />
+          <span class="center-orb-title">{{ expandedOrb.title }}</span>
+        </button>
+
+        <!-- Layer 3: Front Arc + Front Satellites (In Front of Planet Shadow Line) -->
+        <svg class="saturn-svg saturn-front-svg" viewBox="-275 -135 550 270">
+          <defs>
+            <linearGradient id="saturnFrontGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="rgba(138, 180, 255, 0.35)" />
+              <stop offset="50%" stop-color="rgba(232, 201, 138, 0.88)" />
+              <stop offset="100%" stop-color="rgba(138, 180, 255, 0.35)" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 235 0 A 235 94 0 0 1 -235 0"
+            transform="rotate(-16)"
+            fill="none"
+            stroke="url(#saturnFrontGrad)"
+            stroke-width="1.8"
+          />
+        </svg>
+        <TransitionGroup name="sat-fade">
+          <button
+            v-for="s in expandedSatellites.filter((x) => x.isFront)"
+            :key="s.item.path"
+            type="button"
+            class="saturn-sat is-front"
+            :class="{ 'is-hovered': hoveredSatPath === s.item.path }"
+            :style="{
+              transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.2 : s.scale})`,
+              zIndex: hoveredSatPath === s.item.path ? 35 : 22,
+            }"
+            :title="`${s.item.alias || s.item.name}\n${s.item.path}`"
+            @mouseenter="hoveredSatPath = s.item.path"
+            @mouseleave="hoveredSatPath = null"
+            @click.stop="emit('launch', s.item.path, false)"
+            @contextmenu.prevent.stop="openSatContext($event, s.item)"
+          >
+            <img v-if="s.item.iconDataUrl" class="sat-img" :src="s.item.iconDataUrl" :alt="s.item.name" />
+            <span v-else class="sat-glyph">{{ s.item.isDir ? '📁' : '📄' }}</span>
+            <span class="sat-label">{{ s.item.alias || s.item.name }}</span>
+          </button>
+        </TransitionGroup>
+
+        <!-- Minimal Pager for >6 Items -->
+        <div v-if="expandedTotalItems > 6" class="saturn-pager">
+          <button type="button" class="pager-btn" @click.stop="stepRing(-1)">‹</button>
+          <span>第 {{ currentPage + 1 }}/{{ totalPages }} 页 · {{ pageRangeStart }}–{{ pageRangeEnd }} / {{ expandedTotalItems }}</span>
+          <span class="pager-dots">
+            <button
+              v-for="p in totalPages"
+              :key="p"
+              type="button"
+              class="pager-dot"
+              :class="{ active: currentPage === p - 1 }"
+              @click.stop="currentPage = p - 1"
+            />
+          </span>
+          <button type="button" class="pager-btn" @click.stop="stepRing(1)">›</button>
+        </div>
       </div>
-    </div>
+    </Transition>
 
     <!-- Satellite Context Menu -->
     <Teleport to="body">
@@ -555,6 +639,80 @@ onUnmounted(() => {
         >
           从工作台隐藏
         </button>
+      </div>
+
+      <!-- Planet Orb Context Menu -->
+      <div
+        v-if="orbContext"
+        class="stellar-context-menu"
+        :style="{ left: `${orbContext.x}px`, top: `${orbContext.y}px`, zIndex: 240 }"
+        @mousedown.stop
+        @click.stop
+      >
+        <button type="button" @click="toggleExpand(orbContext.widget.id); orbContext = null">
+          {{ expandedId === orbContext.widget.id ? '收起星环' : '展开星环' }}
+        </button>
+        <button
+          v-if="!orbContext.widget.isInbox"
+          type="button"
+          @click="renameModal = { widgetId: orbContext.widget.id, draft: orbContext.widget.title }; orbContext = null"
+        >
+          重命名星球…
+        </button>
+        <div class="planet-pick-row">
+          <button
+            v-for="p in PLANET_CHOICES"
+            :key="p.id"
+            type="button"
+            class="planet-pick-dot"
+            :title="`切换外观：${p.name}`"
+            @click="setPlanetSprite(orbContext.widget.id, p.id); orbContext = null"
+          >
+            <img :src="p.src" :alt="p.name" />
+          </button>
+        </div>
+        <button type="button" @click="emit('sortBox', orbContext.widget.id, 'name'); orbContext = null">
+          按名称排序
+        </button>
+        <button type="button" @click="emit('sortBox', orbContext.widget.id, 'freq'); orbContext = null">
+          按频率排序
+        </button>
+        <button
+          v-if="orbContext.widget.isInbox"
+          type="button"
+          @click="emit('autoRouteInbox'); orbContext = null"
+        >
+          按规则智能整理
+        </button>
+        <template v-if="!orbContext.widget.isInbox">
+          <div class="ctx-divider" />
+          <button
+            type="button"
+            class="danger-item"
+            @click="if (expandedId === orbContext.widget.id) expandedId = null; emit('deleteBox', orbContext.widget.id); orbContext = null"
+          >
+            删除星球（图标退回收件箱）
+          </button>
+        </template>
+      </div>
+
+      <!-- Inline Rename Planet Modal -->
+      <div v-if="renameModal" class="modal-mask" @click.self="renameModal = null">
+        <div class="modal-card" style="max-width: 360px;">
+          <h3>重命名星球</h3>
+          <input
+            v-model="renameModal.draft"
+            class="modal-input"
+            type="text"
+            autofocus
+            @keydown.enter="commitOrbRename"
+            @keydown.esc="renameModal = null"
+          />
+          <div class="modal-actions">
+            <button type="button" class="pill-btn" @click="renameModal = null">取消</button>
+            <button type="button" class="pill-btn primary" @click="commitOrbRename">保存</button>
+          </div>
+        </div>
       </div>
     </Teleport>
   </div>
@@ -814,5 +972,58 @@ onUnmounted(() => {
 .pager-dot.active {
   background: #e8c98a;
   box-shadow: 0 0 6px rgba(232, 201, 138, 0.85);
+}
+
+.saturn-bloom-enter-active,
+.saturn-bloom-leave-active {
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.saturn-bloom-enter-from,
+.saturn-bloom-leave-to {
+  opacity: 0;
+  transform: scale(0.65);
+}
+
+.sat-fade-enter-active,
+.sat-fade-leave-active {
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sat-fade-enter-from,
+.sat-fade-leave-to {
+  opacity: 0 !important;
+}
+
+.planet-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 8px;
+}
+
+.planet-pick-dot {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(138, 180, 255, 0.3);
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.planet-pick-dot:hover {
+  transform: scale(1.18);
+  border-color: #e8c98a;
+}
+
+.planet-pick-dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 </style>
