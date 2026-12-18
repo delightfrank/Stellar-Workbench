@@ -3306,6 +3306,10 @@ onUnmounted(() => {
       @move-items="handleMoveItems"
       @hide-items="handleHideItems"
       @toggle-pin="handleTogglePin"
+      @delete-box="handleDeleteBox"
+      @rename-box="handleRenameBox"
+      @sort-box="handleSortBox"
+      @auto-route-inbox="handleResetAndReorganize"
     />
 
     <GridCanvas
