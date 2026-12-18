@@ -622,7 +622,7 @@ import { WORKSPACE_GRADIENTS } from '../src/core/theme/themes.ts';
 
 test('applyLayoutPreset arranges widgets cleanly for hero-left, three-col, and compact-grid', () => {
   const ws = makeWorkspaces().workspaces[0].widgets;
-  assert.equal(WORKSPACE_GRADIENTS.length, 6);
+  assert.equal(WORKSPACE_GRADIENTS.length, 9);
 
   const hero = applyLayoutPreset(ws, 'hero-left');
   assert.equal(hero[0].col, 1);

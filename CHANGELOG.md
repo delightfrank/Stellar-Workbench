@@ -2,6 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.18.2] - 2026-12-18
+
+### 修复
+- **彻底修复空白处右键菜单点击外部不消失的问题**：在 `onShellClick`、全局捕获阶段 `mousedown` 与窗口 `blur` 事件中统一自动收起 `canvasContextMenu` 与 `wsContextMenu`。
+
 ## [1.18.1] - 2026-12-18
 
 ### 修复与升级
