@@ -209,6 +209,44 @@ const newSearchDirDraft = ref('');
 const editingWorkspaceId = ref<string | null>(null);
 const workspaceTitleDraft = ref('');
 const wsContextMenu = ref<{ id: string; name: string; x: number; y: number } | null>(null);
+const canvasContextMenu = ref<{ x: number; y: number } | null>(null);
+
+const allCurrentBoxesCollapsed = computed(() => {
+  const boxes = activeWorkspace.value?.widgets.filter((w) => w.pluginId === 'com.stellar.icon-box') ?? [];
+  return boxes.length > 0 && boxes.every((w) => Boolean(w.collapsed));
+});
+
+function openCanvasContextMenu(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (
+    target?.closest(
+      '.icon-box, .widget-card, .topbar, .dock-rail, .modal-mask, .ws-ctx-menu, .canvas-ctx-menu, .batch-action-bar, input, textarea, select',
+    )
+  ) {
+    return;
+  }
+  e.preventDefault();
+  wsContextMenu.value = null;
+  const menuW = 224;
+  const menuH = 420;
+  canvasContextMenu.value = {
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - menuW - 8)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - menuH - 8)),
+  };
+}
+
+async function handleToggleAllBoxesCollapse(): Promise<void> {
+  if (!activeWorkspace.value) return;
+  const nextCollapsed = !allCurrentBoxesCollapsed.value;
+  pushUndo(nextCollapsed ? '全部折叠分类盒' : '全部展开分类盒');
+  for (const w of activeWorkspace.value.widgets) {
+    if (w.pluginId === 'com.stellar.icon-box') {
+      w.collapsed = nextCollapsed;
+    }
+  }
+  await persistWorkspaces();
+  showToast(nextCollapsed ? '已折叠当前星域全部分类盒' : '已展开当前星域全部分类盒');
+}
 const deleteWorkspaceModal = ref<{ id: string; name: string } | null>(null);
 
 // Item modals
@@ -2545,6 +2583,8 @@ function onGlobalKeydown(e: KeyboardEvent): void {
       externalModal.value.open = false;
     } else if (wsContextMenu.value) {
       wsContextMenu.value = null;
+    } else if (canvasContextMenu.value) {
+      canvasContextMenu.value = null;
     } else if (addMenuOpen.value) {
       addMenuOpen.value = false;
     } else if (settingsOpen.value) {
@@ -2767,6 +2807,7 @@ onUnmounted(() => {
     :class="{ 'is-elevated': isElevated }"
     @click="onShellClick"
     @dblclick.self="onEmptyDoubleClick"
+    @contextmenu="openCanvasContextMenu"
   >
     <div v-if="activeWorkspace?.background && activeWorkspace.background.mode !== 'system'" class="workspace-bg-layer" :style="workspaceBgStyle" />
     <!-- Topbar (always visible) -->
@@ -2910,6 +2951,59 @@ onUnmounted(() => {
 
     <!-- Workspace Tab Right-Click Menu -->
     <Teleport to="body">
+    <!-- Canvas Empty Area Context Menu -->
+    <Teleport to="body">
+      <div
+        v-if="canvasContextMenu"
+        class="canvas-ctx-menu"
+        :style="{ left: `${canvasContextMenu.x}px`, top: `${canvasContextMenu.y}px` }"
+        @click.stop
+        @contextmenu.prevent
+      >
+        <button type="button" @click="hubOpen = true; canvasContextMenu = null">
+          <span>星域组装中心（新建盒/组件）</span>
+        </button>
+        <button type="button" @click="externalEntryOpen = true; canvasContextMenu = null">
+          <span>添加网址 / 外部入口</span>
+        </button>
+        <div class="ctx-divider" />
+        <button type="button" @click="handleCompactAlign(); canvasContextMenu = null">
+          <span>紧凑自动对齐（消空隙）</span>
+        </button>
+        <button type="button" @click="handleToggleAllBoxesCollapse(); canvasContextMenu = null">
+          <span>{{ allCurrentBoxesCollapsed ? '全部展开分类盒' : '全部折叠分类盒' }}</span>
+        </button>
+        <button type="button" @click="refreshDesktopItems(); canvasContextMenu = null">
+          <span>刷新桌面图标</span>
+        </button>
+        <div class="ctx-divider" />
+        <button type="button" @click="paletteOpen = true; canvasContextMenu = null">
+          <span>超级命令台</span>
+          <kbd class="ctx-kbd">Ctrl+K</kbd>
+        </button>
+        <button type="button" @click="quickPasteOpen = true; canvasContextMenu = null">
+          <span>图文剪贴板</span>
+          <kbd class="ctx-kbd">Alt+V</kbd>
+        </button>
+        <button type="button" @click="aiOpen = true; canvasContextMenu = null">
+          <span>AI 工作台助手</span>
+        </button>
+        <div class="ctx-divider" />
+        <button type="button" @click="handleTogglePrivacyShield(); canvasContextMenu = null">
+          <span>{{ privacyShieldActive ? '解除一键隐私保护' : '一键隐私保护' }}</span>
+        </button>
+        <button type="button" @click="tauriBridge.toggleNativeDesktopIcons(); canvasContextMenu = null">
+          <span>显示 / 隐藏原生桌面图标</span>
+        </button>
+        <button type="button" @click="settingsOpen = true; canvasContextMenu = null">
+          <span>打开设置中心</span>
+        </button>
+        <button type="button" @click="onEmptyDoubleClick(); canvasContextMenu = null">
+          <span>隐藏工作台</span>
+        </button>
+      </div>
+    </Teleport>
+
       <div
         v-if="wsContextMenu"
         class="ws-context-menu"
@@ -4539,6 +4633,53 @@ onUnmounted(() => {
   color: var(--sw-modal-text);
   font-size: 12px;
   outline: none;
+}
+
+.canvas-ctx-menu {
+  position: fixed;
+  z-index: 9400;
+  width: 224px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--sw-menu-bg);
+  color: var(--sw-menu-text);
+  border: 1px solid var(--sw-border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.canvas-ctx-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sw-menu-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.canvas-ctx-menu button:hover {
+  background: var(--sw-surface-hover);
+}
+
+.ctx-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--sw-hairline);
+}
+
+.ctx-kbd {
+  font-size: 10.5px;
+  opacity: 0.65;
+  font-family: inherit;
 }
 
 .topbar {
