@@ -165,6 +165,24 @@ export const WORKSPACE_GRADIENTS: WorkspaceGradientPreset[] = [
     preview: 'linear-gradient(135deg, #0e201a, #1b382e)',
     css: 'radial-gradient(circle at 80% 30%, rgba(74, 222, 128, 0.18), transparent 52%), linear-gradient(145deg, #091410 0%, #11261e 55%, #0a1712 100%)',
   },
+  {
+    id: 'orion-nebula',
+    name: '猎户深空',
+    preview: 'linear-gradient(135deg, #0b1026, #281e4d)',
+    css: 'radial-gradient(ellipse at 22% 18%, rgba(108, 142, 255, 0.24), transparent 52%), radial-gradient(ellipse at 78% 76%, rgba(168, 85, 247, 0.16), transparent 48%), linear-gradient(155deg, #070a18 0%, #0f1530 52%, #090c1a 100%)',
+  },
+  {
+    id: 'aurora-polar',
+    name: '极夜极光',
+    preview: 'linear-gradient(135deg, #061822, #123c4a)',
+    css: 'radial-gradient(ellipse at 65% 15%, rgba(56, 189, 248, 0.22), transparent 48%), radial-gradient(ellipse at 25% 75%, rgba(45, 212, 191, 0.14), transparent 52%), linear-gradient(160deg, #040c14 0%, #091e2c 55%, #050f18 100%)',
+  },
+  {
+    id: 'eclipse-indigo',
+    name: '星蚀靛蓝',
+    preview: 'linear-gradient(135deg, #080c1c, #182346)',
+    css: 'radial-gradient(circle at 50% 35%, rgba(129, 140, 248, 0.2), transparent 54%), linear-gradient(165deg, #050711 0%, #0c1328 55%, #060914 100%)',
+  },
 ];
 
 export function computeThemeCssVars(
