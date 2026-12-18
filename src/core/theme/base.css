@@ -189,3 +189,9 @@ select {
 .workbench-shell.is-stellar-mode .clock-block .moon-pill {
   color: #e8c98a;
 }
+
+.workbench-shell.is-stellar-mode .topbar {
+  background: rgba(10, 15, 28, 0.36);
+  border-color: rgba(138, 180, 255, 0.16);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
+}

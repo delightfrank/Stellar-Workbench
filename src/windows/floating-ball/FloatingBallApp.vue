@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { isTauriRuntime, tauriBridge } from '@/core/tauri-bridge';
+import neptuneImg from '@/assets/planets/neptune.png';
 import type { OrbStylePreset } from '@/core/plugin-host/types';
 
 const menuOpen = ref(false);
@@ -247,22 +248,7 @@ onUnmounted(() => {
         <span class="cpu-text">{{ cpuPercent }}%</span>
       </template>
       <span v-else-if="orbStyle === 'pill'" class="pill-bar" />
-      <svg v-else class="orb-svg" viewBox="0 0 32 32" aria-hidden="true">
-        <ellipse
-          cx="16"
-          cy="16"
-          rx="12"
-          ry="4.2"
-          transform="rotate(-28 16 16)"
-          fill="none"
-          stroke="rgba(138, 200, 255, 0.72)"
-          stroke-width="1.35"
-        />
-        <path
-          d="M16 5.5 Q16.8 15.2 26.5 16 Q16.8 16.8 16 26.5 Q15.2 16.8 5.5 16 Q15.2 15.2 16 5.5 Z"
-          fill="#eef6ff"
-        />
-      </svg>
+      <img v-else class="orb-planet-img" :src="neptuneImg" alt="Stellar Orb" draggable="false" />
     </button>
 
     <div v-if="menuOpen" class="orb-menu">
@@ -292,15 +278,12 @@ onUnmounted(() => {
 .stellar-orb {
   width: 100%;
   height: 100%;
+  padding: 0;
+  overflow: hidden;
   border-radius: 50%;
-  border: 1.5px solid rgba(176, 204, 255, 0.62);
-  background: radial-gradient(
-    circle at 32% 28%,
-    rgba(96, 134, 232, 0.94),
-    rgba(20, 28, 56, 0.94) 68%,
-    rgba(10, 14, 30, 0.96)
-  );
-  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(185, 220, 255, 0.42);
+  background: transparent;
+  box-shadow: inset 0 1px 2px rgba(200, 230, 255, 0.45), 0 2px 10px rgba(0, 0, 0, 0.45);
   color: #f3f7ff;
   cursor: pointer;
   display: grid;
@@ -308,6 +291,15 @@ onUnmounted(() => {
   opacity: 0.96;
   position: relative;
   transition: opacity 220ms ease, border-color 150ms ease, transform 140ms ease;
+}
+
+.orb-planet-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
 }
 
 .stellar-orb.is-tucked {
