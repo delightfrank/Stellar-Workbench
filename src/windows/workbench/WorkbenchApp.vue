@@ -700,7 +700,12 @@ async function handleToggleAutoRollup(widgetId: string): Promise<void> {
 async function handleToggleViewMode(widgetId: string): Promise<void> {
   const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
   if (!widget) return;
-  widget.viewMode = widget.viewMode === 'list' ? 'grid' : 'list';
+  const cur = widget.viewMode ?? 'grid';
+  if (config.value?.workbenchMode === 'stellar') {
+    widget.viewMode = cur === 'grid' ? 'list' : cur === 'list' ? 'orbit' : 'grid';
+  } else {
+    widget.viewMode = cur === 'list' ? 'grid' : 'list';
+  }
   await persistWorkspaces();
 }
 
@@ -916,6 +921,15 @@ const BookmarkImportModal = defineAsyncComponent(
 const RulePreviewModal = defineAsyncComponent(
   () => import('./components/RulePreviewModal.vue'),
 );
+const GravityRingModal = defineAsyncComponent(
+  () => import('@/widgets/gravity-ring/GravityRingModal.vue'),
+);
+const MeteorCaptureModal = defineAsyncComponent(
+  () => import('@/widgets/meteor-capture/MeteorCaptureModal.vue'),
+);
+const gravityRingOpen = ref(false);
+const gravityRingPaths = ref<string[]>([]);
+const meteorCaptureOpen = ref(false);
 const uninstallModalOpen = ref(false);
 const uninstallDeleteData = ref(false);
 const uninstallConfirmInput = ref('');
@@ -1880,6 +1894,17 @@ async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
         showToast(config.value.minimalChrome ? '已进入观星沉浸态（鼠标贴顶可呼出顶栏）' : '已退出观星沉浸态');
       }
       break;
+    case 'toggle-workbench-mode':
+      if (config.value) {
+        await setWorkbenchMode(config.value.workbenchMode === 'stellar' ? 'glass' : 'stellar');
+      }
+      break;
+    case 'open-gravity-ring':
+      gravityRingOpen.value = true;
+      break;
+    case 'open-meteor-capture':
+      meteorCaptureOpen.value = true;
+      break;
     case 'toggle-native-icons':
       await tauriBridge.toggleNativeDesktopIcons();
       break;
@@ -2411,6 +2436,23 @@ async function updateConfig(): Promise<void> {
   }
 }
 
+async function setWorkbenchMode(mode: 'glass' | 'stellar'): Promise<void> {
+  if (!config.value) return;
+  config.value.workbenchMode = mode;
+  await updateConfig();
+  showToast(mode === 'stellar' ? '已切换至「✦ 星空工作台」' : '已切换至「▣ 毛玻璃分类盒」');
+}
+
+const topFrequentPaths = computed<Set<string>>(() => {
+  const counts = workspacesData.value?.launchCounts ?? {};
+  const sorted = Object.entries(counts)
+    .filter(([, c]) => c > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([p]) => p);
+  return new Set(sorted);
+});
+
 async function pickSearchDir(): Promise<void> {
   const picked = await tauriBridge.pickPathDialog(true);
   if (picked) {
@@ -2558,6 +2600,12 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping)) {
     e.preventDefault();
     paletteOpen.value = true;
+  } else if (e.altKey && e.key.toLowerCase() === 'g' && !isTyping) {
+    e.preventDefault();
+    gravityRingOpen.value = !gravityRingOpen.value;
+  } else if (e.altKey && e.key.toLowerCase() === 'q' && !isTyping) {
+    e.preventDefault();
+    meteorCaptureOpen.value = !meteorCaptureOpen.value;
   } else if (e.ctrlKey && e.key.toLowerCase() === 'z' && !isTyping) {
     e.preventDefault();
     void performUndo();
@@ -2889,7 +2937,11 @@ onUnmounted(() => {
 <template>
   <div
     class="workbench-shell"
-    :class="{ 'is-elevated': isElevated, 'is-minimal-chrome': Boolean(config?.minimalChrome) }"
+    :class="{
+      'is-elevated': isElevated,
+      'is-minimal-chrome': Boolean(config?.minimalChrome),
+      'is-stellar-mode': config?.workbenchMode === 'stellar',
+    }"
     @click="onShellClick"
     @dblclick.self="onEmptyDoubleClick"
     @contextmenu="openCanvasContextMenu"
@@ -2947,6 +2999,14 @@ onUnmounted(() => {
         </div>
 
         <div class="top-actions">
+          <button
+            class="icon-pill-btn mode-switch-pill"
+            type="button"
+            :title="config?.workbenchMode === 'stellar' ? '当前：星空工作台（点击切换毛玻璃分类盒）' : '当前：毛玻璃分类盒（点击切换星空工作台）'"
+            @click="setWorkbenchMode(config?.workbenchMode === 'stellar' ? 'glass' : 'stellar')"
+          >
+            <span>{{ config?.workbenchMode === 'stellar' ? '✦ 星空' : '▣ 玻璃' }}</span>
+          </button>
           <div class="add-menu-wrap">
             <button
               class="icon-pill-btn"
@@ -3054,6 +3114,12 @@ onUnmounted(() => {
           <span>退出观星沉浸态</span>
         </button>
         <div v-if="config?.minimalChrome" class="ctx-divider" />
+        <button
+          type="button"
+          @click="setWorkbenchMode(config?.workbenchMode === 'stellar' ? 'glass' : 'stellar'); canvasContextMenu = null"
+        >
+          <span>{{ config?.workbenchMode === 'stellar' ? '▣ 切换为毛玻璃分类盒' : '✦ 切换为星空工作台' }}</span>
+        </button>
         <button type="button" @click="hubOpen = true; canvasContextMenu = null">
           <span>星域组装中心（新建盒/组件）</span>
         </button>
@@ -3085,6 +3151,14 @@ onUnmounted(() => {
         <button type="button" @click="quickPasteOpen = true; canvasContextMenu = null">
           <span>图文剪贴板</span>
           <kbd class="ctx-kbd">Alt+V</kbd>
+        </button>
+        <button type="button" @click="gravityRingOpen = true; canvasContextMenu = null">
+          <span>引力星环（文件中转）</span>
+          <kbd class="ctx-kbd">Alt+G</kbd>
+        </button>
+        <button type="button" @click="meteorCaptureOpen = true; canvasContextMenu = null">
+          <span>流星速记（灵感胶囊）</span>
+          <kbd class="ctx-kbd">Alt+Q</kbd>
         </button>
         <button type="button" @click="aiOpen = true; canvasContextMenu = null">
           <span>AI 工作台助手</span>
@@ -3216,6 +3290,8 @@ onUnmounted(() => {
       :other-workspaces="otherWorkspaces"
       :search-active="false"
       :external-hover-box-id="externalHoverBoxId"
+      :is-stellar-mode="config?.workbenchMode === 'stellar'"
+      :top-frequent-paths="topFrequentPaths"
       @select-item="handleSelectItem"
       @launch="handleLaunch"
       @reveal="handleReveal"
@@ -3443,6 +3519,40 @@ onUnmounted(() => {
 
             <div class="settings-main-body">
               <template v-if="settingsTab === 'general'">
+                <div class="settings-group">
+                  <div class="mode-selector-grid">
+                    <button
+                      type="button"
+                      class="mode-card"
+                      :class="{ active: (config.workbenchMode ?? 'glass') === 'glass' }"
+                      @click="setWorkbenchMode('glass')"
+                    >
+                      <div class="mode-card-preview glass-preview">
+                        <span class="mp-box" />
+                        <span class="mp-box" />
+                      </div>
+                      <div class="mode-card-info">
+                        <strong>▣ 毛玻璃分类盒</strong>
+                        <span>经典 Win11 磨砂质感，稳健克制</span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      class="mode-card"
+                      :class="{ active: config.workbenchMode === 'stellar' }"
+                      @click="setWorkbenchMode('stellar')"
+                    >
+                      <div class="mode-card-preview stellar-preview">
+                        <span class="mp-orbit" />
+                        <span class="mp-star" />
+                      </div>
+                      <div class="mode-card-info">
+                        <strong>✦ 星空工作台</strong>
+                        <span>星图仪边框 · 星轨环绕 · 星座/引力/流星</span>
+                      </div>
+                    </button>
+                  </div>
+                </div>
                 <div class="settings-group">
                   <div class="quick-tools-grid">
                     <button class="pill-btn" type="button" @click="shortcutsOpen = true">快捷键一览 (?)</button>
@@ -4384,6 +4494,23 @@ onUnmounted(() => {
     </div>
 
     <!-- Uninstall Confirmation Modal -->
+    <GravityRingModal
+      v-if="gravityRingOpen"
+      :paths="gravityRingPaths"
+      @close="gravityRingOpen = false"
+      @add-files="(ps) => { gravityRingPaths = Array.from(new Set([...gravityRingPaths, ...ps])); }"
+      @remove-file="(p) => { gravityRingPaths = gravityRingPaths.filter((x) => x !== p); }"
+      @clear-all="gravityRingPaths = []; showToast('已释放引力星环')"
+      @copy-all="tauriBridge.copyFilesToClipboard(gravityRingPaths); showToast(`已复制 ${gravityRingPaths.length} 个文件，可直接 Ctrl+V 粘贴`)"
+      @launch-file="(p) => handleLaunch(p, false)"
+    />
+
+    <MeteorCaptureModal
+      v-if="meteorCaptureOpen"
+      @close="meteorCaptureOpen = false"
+      @capture="(payload) => { handleQuickCapture(payload); showToast('✦ 已化作微光收进星笺'); }"
+    />
+
     <UninstallModal
       v-if="uninstallModalOpen"
       :install-mode-info="installModeInfo"
@@ -5895,5 +6022,104 @@ onUnmounted(() => {
   color: var(--sw-muted);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.mode-switch-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 10px;
+  letter-spacing: 0.02em;
+}
+
+.mode-selector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mode-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--sw-modal-border);
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.mode-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--sw-accent);
+}
+
+.mode-card.active {
+  border-color: var(--sw-accent);
+  box-shadow: 0 0 0 1px var(--sw-accent), 0 6px 18px rgba(138, 180, 255, 0.18);
+}
+
+.mode-card-preview {
+  width: 44px;
+  height: 36px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.glass-preview {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.25), rgba(100, 116, 139, 0.18));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.glass-preview .mp-box {
+  width: 14px;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.stellar-preview {
+  background: radial-gradient(circle at 50% 50%, rgba(138, 180, 255, 0.24), rgba(12, 18, 36, 0.92));
+  border: 1px solid rgba(138, 180, 255, 0.45);
+}
+
+.stellar-preview .mp-orbit {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px dashed rgba(138, 180, 255, 0.6);
+}
+
+.stellar-preview .mp-star {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e8c98a;
+  box-shadow: 0 0 8px #e8c98a;
+}
+
+.mode-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mode-card-info strong {
+  font-size: 13px;
+}
+
+.mode-card-info span {
+  font-size: 11px;
+  color: var(--sw-modal-muted);
 }
 </style>

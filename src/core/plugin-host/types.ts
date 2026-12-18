@@ -33,6 +33,7 @@ export type ThemeId =
 export type IconSizePreset = 'compact' | 'standard' | 'large';
 export type FontScalePreset = 'small' | 'standard' | 'large';
 export type OrbStylePreset = 'orb' | 'pill' | 'cpu-ring';
+export type WorkbenchMode = 'glass' | 'stellar';
 
 export interface WorkflowScene {
   id: string;
@@ -76,6 +77,7 @@ export interface WorkbenchConfig {
   minimalChrome?: boolean;
   starfieldEnabled?: boolean;
   starfieldIntensity?: number;
+  workbenchMode?: WorkbenchMode;
 }
 
 export interface GridWidgetPlacement {
@@ -88,7 +90,7 @@ export interface GridWidgetPlacement {
   h: number;
   collapsed?: boolean;
   autoRollup?: boolean;
-  viewMode?: 'grid' | 'list';
+  viewMode?: 'grid' | 'list' | 'orbit';
   isInbox?: boolean;
   accentColor?: string;
   locked?: boolean;
