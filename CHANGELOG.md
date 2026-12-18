@@ -2,6 +2,11 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)，分支模型采用 GitFlow（`main` 稳定发布 / `develop` 日常集成 / `feature/*` 功能 / `release/*` 发布 / `hotfix/*` 紧急修复）。
 
+## [1.17.1] - 2026-12-18
+
+### 修复
+- **修复「极简沉浸态」开启后工作台整体消失且无法退出的严重 Bug**：将极简沉浸态样式从 `<style scoped>` 移至全局 `base.css`，避免 Vue scoped CSS 剥离后代选择器导致 `.is-minimal-chrome` 直接隐藏整个工作台；同时在 Rust `WorkbenchConfig` 补齐 `minimal_chrome` 持久化字段。
+
 ## [1.17.0] - 2026-12-18
 
 ### 新增与升级

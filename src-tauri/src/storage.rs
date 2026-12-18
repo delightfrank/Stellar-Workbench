@@ -130,6 +130,8 @@ pub struct WorkbenchConfig {
     pub preferred_monitor_index: Option<usize>,
     #[serde(default)]
     pub onboarding_completed: bool,
+    #[serde(default)]
+    pub minimal_chrome: bool,
 }
 
 impl Default for WorkbenchConfig {
@@ -166,6 +168,7 @@ impl Default for WorkbenchConfig {
             privacy_pin: None,
             preferred_monitor_index: None,
             onboarding_completed: false,
+            minimal_chrome: false,
         }
     }
 }

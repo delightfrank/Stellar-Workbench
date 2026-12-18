@@ -1052,22 +1052,6 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   cursor: grabbing;
 }
 
-:global(.is-minimal-chrome) .icon-box:not(.is-collapsed):not(:hover):not(:focus-within) .box-header {
-  max-height: 0;
-  min-height: 0;
-  opacity: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-bottom-color: transparent;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-:global(.is-minimal-chrome) .box-header {
-  max-height: 44px;
-  transition: max-height 180ms ease, opacity 160ms ease, padding 180ms ease;
-}
-
 .box-title-group {
   display: flex;
   align-items: center;
