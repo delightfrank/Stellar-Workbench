@@ -700,12 +700,7 @@ async function handleToggleAutoRollup(widgetId: string): Promise<void> {
 async function handleToggleViewMode(widgetId: string): Promise<void> {
   const widget = activeWorkspace.value?.widgets.find((w) => w.id === widgetId);
   if (!widget) return;
-  const cur = widget.viewMode ?? 'grid';
-  if (config.value?.workbenchMode === 'stellar') {
-    widget.viewMode = cur === 'grid' ? 'list' : cur === 'list' ? 'orbit' : 'grid';
-  } else {
-    widget.viewMode = cur === 'list' ? 'grid' : 'list';
-  }
+  widget.viewMode = widget.viewMode === 'list' ? 'grid' : 'list';
   await persistWorkspaces();
 }
 
@@ -921,15 +916,14 @@ const BookmarkImportModal = defineAsyncComponent(
 const RulePreviewModal = defineAsyncComponent(
   () => import('./components/RulePreviewModal.vue'),
 );
-const GravityRingModal = defineAsyncComponent(
-  () => import('@/widgets/gravity-ring/GravityRingModal.vue'),
-);
 const MeteorCaptureModal = defineAsyncComponent(
   () => import('@/widgets/meteor-capture/MeteorCaptureModal.vue'),
 );
-const gravityRingOpen = ref(false);
-const gravityRingPaths = ref<string[]>([]);
+const StellarOrbField = defineAsyncComponent(
+  () => import('@/core/canvas/StellarOrbField.vue'),
+);
 const meteorCaptureOpen = ref(false);
+const starFormation = ref<'wings' | 'arc' | 'ring'>('wings');
 const uninstallModalOpen = ref(false);
 const uninstallDeleteData = ref(false);
 const uninstallConfirmInput = ref('');
@@ -1899,9 +1893,6 @@ async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
         await setWorkbenchMode(config.value.workbenchMode === 'stellar' ? 'glass' : 'stellar');
       }
       break;
-    case 'open-gravity-ring':
-      gravityRingOpen.value = true;
-      break;
     case 'open-meteor-capture':
       meteorCaptureOpen.value = true;
       break;
@@ -2600,9 +2591,6 @@ function onGlobalKeydown(e: KeyboardEvent): void {
   if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !isTyping)) {
     e.preventDefault();
     paletteOpen.value = true;
-  } else if (e.altKey && e.key.toLowerCase() === 'g' && !isTyping) {
-    e.preventDefault();
-    gravityRingOpen.value = !gravityRingOpen.value;
   } else if (e.altKey && e.key.toLowerCase() === 'q' && !isTyping) {
     e.preventDefault();
     meteorCaptureOpen.value = !meteorCaptureOpen.value;
@@ -2999,14 +2987,6 @@ onUnmounted(() => {
         </div>
 
         <div class="top-actions">
-          <button
-            class="icon-pill-btn mode-switch-pill"
-            type="button"
-            :title="config?.workbenchMode === 'stellar' ? '当前：星空工作台（点击切换毛玻璃分类盒）' : '当前：毛玻璃分类盒（点击切换星空工作台）'"
-            @click="setWorkbenchMode(config?.workbenchMode === 'stellar' ? 'glass' : 'stellar')"
-          >
-            <span>{{ config?.workbenchMode === 'stellar' ? '✦ 星空' : '▣ 玻璃' }}</span>
-          </button>
           <div class="add-menu-wrap">
             <button
               class="icon-pill-btn"
@@ -3120,6 +3100,17 @@ onUnmounted(() => {
         >
           <span>{{ config?.workbenchMode === 'stellar' ? '▣ 切换为毛玻璃分类盒' : '✦ 切换为星空工作台' }}</span>
         </button>
+        <template v-if="config?.workbenchMode === 'stellar'">
+          <button type="button" @click="starFormation = 'wings'; canvasContextMenu = null">
+            <span>阵型：双翼环抱{{ starFormation === 'wings' ? ' ✓' : '' }}</span>
+          </button>
+          <button type="button" @click="starFormation = 'arc'; canvasContextMenu = null">
+            <span>阵型：星穹弧线{{ starFormation === 'arc' ? ' ✓' : '' }}</span>
+          </button>
+          <button type="button" @click="starFormation = 'ring'; canvasContextMenu = null">
+            <span>阵型：环形星阵{{ starFormation === 'ring' ? ' ✓' : '' }}</span>
+          </button>
+        </template>
         <button type="button" @click="hubOpen = true; canvasContextMenu = null">
           <span>星域组装中心（新建盒/组件）</span>
         </button>
@@ -3151,10 +3142,6 @@ onUnmounted(() => {
         <button type="button" @click="quickPasteOpen = true; canvasContextMenu = null">
           <span>图文剪贴板</span>
           <kbd class="ctx-kbd">Alt+V</kbd>
-        </button>
-        <button type="button" @click="gravityRingOpen = true; canvasContextMenu = null">
-          <span>引力星环（文件中转）</span>
-          <kbd class="ctx-kbd">Alt+G</kbd>
         </button>
         <button type="button" @click="meteorCaptureOpen = true; canvasContextMenu = null">
           <span>流星速记（灵感胶囊）</span>
@@ -3279,8 +3266,23 @@ onUnmounted(() => {
       @exit-zen="zenMode = false"
     />
 
+    <StellarOrbField
+      v-if="activeWorkspace && !zenMode && config?.workbenchMode === 'stellar'"
+      :workspace-id="activeWorkspace.id"
+      :widgets="activeWorkspace.widgets"
+      :items-by-widget="itemsByWidget"
+      :all-boxes="allCategoryBoxes"
+      :formation="starFormation"
+      :external-hover-box-id="externalHoverBoxId"
+      @launch="handleLaunch"
+      @reveal="handleReveal"
+      @move-items="handleMoveItems"
+      @hide-items="handleHideItems"
+      @toggle-pin="handleTogglePin"
+    />
+
     <GridCanvas
-      v-if="activeWorkspace && !zenMode"
+      v-else-if="activeWorkspace && !zenMode"
       :widgets="activeWorkspace.widgets"
       :items-by-widget="itemsByWidget"
       :new-paths="newPaths"
@@ -4494,17 +4496,6 @@ onUnmounted(() => {
     </div>
 
     <!-- Uninstall Confirmation Modal -->
-    <GravityRingModal
-      v-if="gravityRingOpen"
-      :paths="gravityRingPaths"
-      @close="gravityRingOpen = false"
-      @add-files="(ps) => { gravityRingPaths = Array.from(new Set([...gravityRingPaths, ...ps])); }"
-      @remove-file="(p) => { gravityRingPaths = gravityRingPaths.filter((x) => x !== p); }"
-      @clear-all="gravityRingPaths = []; showToast('已释放引力星环')"
-      @copy-all="tauriBridge.copyFilesToClipboard(gravityRingPaths); showToast(`已复制 ${gravityRingPaths.length} 个文件，可直接 Ctrl+V 粘贴`)"
-      @launch-file="(p) => handleLaunch(p, false)"
-    />
-
     <MeteorCaptureModal
       v-if="meteorCaptureOpen"
       @close="meteorCaptureOpen = false"
