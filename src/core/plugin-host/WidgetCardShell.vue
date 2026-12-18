@@ -20,10 +20,18 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
   if (target?.closest('.widget-actions') || target?.closest('button')) return;
   emit('startMove', widgetId, e);
 }
+
+function onCardMouseMove(e: MouseEvent): void {
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty('--star-mx', `${e.clientX - rect.left}px`);
+  el.style.setProperty('--star-my', `${e.clientY - rect.top}px`);
+}
 </script>
 
 <template>
-  <section class="widget-shell" :class="{ 'is-collapsed': widget.collapsed }">
+  <section class="widget-shell" :class="{ 'is-collapsed': widget.collapsed }" @mousemove="onCardMouseMove">
     <header
       class="widget-header"
       title="按住标题栏可拖动位置"
@@ -87,6 +95,26 @@ function onHeaderMouseDown(e: MouseEvent, widgetId: string): void {
 
 .widget-shell:hover {
   border-color: var(--sw-border-strong);
+}
+
+.widget-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--star-mx, 50%) var(--star-my, 50%),
+    rgba(138, 180, 255, 0.14),
+    transparent 65%
+  );
+  transition: opacity 220ms ease;
+  z-index: 0;
+}
+
+.widget-shell:hover::before {
+  opacity: 1;
 }
 
 .widget-shell.is-collapsed {

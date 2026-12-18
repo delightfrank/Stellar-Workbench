@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { initWorkbenchVisibilityListener } from '@/core/ui/useWindowVisibility';
+import StarfieldCanvas from '@/core/ui/StarfieldCanvas.vue';
 import {
   applyPageTopologySnapshot,
   buildTopologyKey,
@@ -1872,6 +1873,13 @@ async function handleWorkbenchPaletteAction(actionId: string): Promise<void> {
         showToast(`已切换为${config.value.themeId === 'frost-light' ? '浅雾白' : '星雾深空'}主题`);
       }
       break;
+    case 'toggle-minimal-chrome':
+      if (config.value) {
+        config.value.minimalChrome = !config.value.minimalChrome;
+        await updateConfig();
+        showToast(config.value.minimalChrome ? '已进入观星沉浸态（鼠标贴顶可呼出顶栏）' : '已退出观星沉浸态');
+      }
+      break;
     case 'toggle-native-icons':
       await tauriBridge.toggleNativeDesktopIcons();
       break;
@@ -2835,6 +2843,12 @@ onUnmounted(() => {
     @contextmenu="openCanvasContextMenu"
   >
     <div v-if="activeWorkspace?.background && activeWorkspace.background.mode !== 'system'" class="workspace-bg-layer" :style="workspaceBgStyle" />
+    <StarfieldCanvas
+      :enabled="config?.starfieldEnabled !== false"
+      :intensity="config?.starfieldIntensity ?? 55"
+      :immersive="Boolean(config?.minimalChrome)"
+      :is-light-theme="config?.themeId === 'frost-light' || config?.themeId === 'frosted-slate'"
+    />
     <!-- Topbar (always visible) -->
     <div class="top-dock-area">
       <header class="topbar is-visible" @click.stop>
@@ -2985,6 +2999,14 @@ onUnmounted(() => {
         @click.stop
         @contextmenu.prevent
       >
+        <button
+          v-if="config?.minimalChrome"
+          type="button"
+          @click="config.minimalChrome = false; updateConfig(); canvasContextMenu = null"
+        >
+          <span>退出观星沉浸态</span>
+        </button>
+        <div v-if="config?.minimalChrome" class="ctx-divider" />
         <button type="button" @click="hubOpen = true; canvasContextMenu = null">
           <span>星域组装中心（新建盒/组件）</span>
         </button>
@@ -3002,10 +3024,11 @@ onUnmounted(() => {
           <span>刷新桌面图标</span>
         </button>
         <button
+          v-if="!config?.minimalChrome"
           type="button"
-          @click="if (config) { config.minimalChrome = !config.minimalChrome; updateConfig(); } canvasContextMenu = null"
+          @click="if (config) { config.minimalChrome = true; updateConfig(); } canvasContextMenu = null"
         >
-          <span>{{ config?.minimalChrome ? '显示盒标题栏' : '极简沉浸态' }}</span>
+          <span>观星沉浸态</span>
         </button>
         <div class="ctx-divider" />
         <button type="button" @click="paletteOpen = true; canvasContextMenu = null">
@@ -3668,8 +3691,25 @@ onUnmounted(() => {
                     <span class="slider-val">{{ (config.dockShadow ?? 35) === 0 ? '无阴影' : `${config.dockShadow ?? 35}%` }}</span>
                   </label>
                   <label class="setting-row">
-                    <span>极简沉浸态（悬停浮现标题栏）</span>
+                    <span>观星沉浸态（隐匿顶栏 · 无框浮空）</span>
                     <ToggleSwitch v-model="config.minimalChrome" @change="updateConfig" />
+                  </label>
+                  <label class="setting-row">
+                    <span>星穹微尘与流星动效</span>
+                    <ToggleSwitch v-model="config.starfieldEnabled" @change="updateConfig" />
+                  </label>
+                  <label v-if="config.starfieldEnabled !== false" class="setting-slider-row">
+                    <span class="slider-label">星空氛围浓度</span>
+                    <input
+                      v-model.number="config.starfieldIntensity"
+                      class="sw-range"
+                      type="range"
+                      min="10"
+                      max="100"
+                      step="5"
+                      @change="updateConfig"
+                    />
+                    <span class="slider-val">{{ config.starfieldIntensity ?? 55 }}%</span>
                   </label>
                   </template>
                 </div>

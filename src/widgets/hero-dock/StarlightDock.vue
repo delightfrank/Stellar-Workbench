@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useWorkbenchVisible } from '@/core/ui/useWindowVisibility';
+import { getMoonPhaseInfo } from '@/core/ui/moonPhase';
 import { pointerDragState } from '@/core/canvas/usePointerItemDrag';
 import { tauriBridge } from '@/core/tauri-bridge';
 import type { DesktopItem } from '@/core/plugin-host/types';
@@ -68,6 +69,8 @@ const dateText = computed(() => {
   return `${now.value.getMonth() + 1}月${now.value.getDate()}日 · ${days[now.value.getDay()]}`;
 });
 
+const moonPhase = computed(() => getMoonPhaseInfo(now.value));
+
 function isPinned(path: string): boolean {
   return props.pinnedPaths.includes(path);
 }
@@ -115,7 +118,15 @@ onUnmounted(() => {
   <section class="hero-stage" :class="{ 'is-zen': zenMode }" @click="ctxItem = null">
     <div v-if="showClock || zenMode" class="clock-block">
       <div class="clock-time" :class="{ 'zen-time': zenMode }">{{ timeText }}</div>
-      <div class="clock-date">{{ dateText }}</div>
+      <div class="clock-date">
+        <span>{{ dateText }}</span>
+        <span
+          class="moon-pill"
+          :title="`当前月相：${moonPhase.name}（照明度 ${moonPhase.illumination}%）`"
+        >
+          {{ moonPhase.emoji }} {{ moonPhase.name }}
+        </span>
+      </div>
     </div>
 
     <div v-if="zenMode" class="zen-focus-card" @click.stop>
@@ -229,6 +240,7 @@ onUnmounted(() => {
 .clock-date {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   margin-top: 8px;
   padding: 3px 12px;
   border-radius: 999px;
@@ -305,6 +317,7 @@ onUnmounted(() => {
 }
 
 .dock-rail {
+  position: relative;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -421,5 +434,23 @@ onUnmounted(() => {
 
 .stellar-dock-menu button.danger-item {
   color: var(--sw-danger);
+}
+.dock-rail::after {
+  content: '';
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--sw-accent), transparent);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.moon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.92;
 }
 </style>
