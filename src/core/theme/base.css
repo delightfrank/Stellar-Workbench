@@ -87,20 +87,51 @@ select {
   transform: scale(0.97);
 }
 
-.workbench-shell.is-minimal-chrome .icon-box .box-header,
-.workbench-shell.is-minimal-chrome .widget-shell .widget-header {
-  max-height: 44px;
-  transition: max-height 180ms ease, opacity 160ms ease, padding 180ms ease;
+/* Observatory Immersive Mode (观星沉浸态) — zero-jitter overlay headers & frameless boxes */
+.workbench-shell.is-minimal-chrome .top-dock-area {
+  position: relative;
+  z-index: 30;
 }
 
-.workbench-shell.is-minimal-chrome .icon-box:not(.is-collapsed):not(:hover):not(:focus-within) .box-header,
-.workbench-shell.is-minimal-chrome .widget-shell:not(.is-collapsed):not(:hover):not(:focus-within) .widget-header {
-  max-height: 0;
-  min-height: 0;
+.workbench-shell.is-minimal-chrome .top-dock-area:not(:hover):not(:focus-within) .topbar {
+  transform: translateY(-108%);
   opacity: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-bottom-color: transparent;
-  overflow: hidden;
   pointer-events: none;
+}
+
+.workbench-shell.is-minimal-chrome .topbar {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.workbench-shell.is-minimal-chrome .icon-box:not(.is-collapsed):not(:hover):not(:focus-within),
+.workbench-shell.is-minimal-chrome .widget-shell:not(.is-collapsed):not(:hover):not(:focus-within) {
+  background: rgba(15, 22, 38, 0.06);
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.workbench-shell.is-minimal-chrome .icon-box:not(.is-collapsed) .box-header,
+.workbench-shell.is-minimal-chrome .widget-shell:not(.is-collapsed) .widget-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 12;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  background: var(--sw-surface-elevated);
+  border-bottom: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius) var(--sw-radius) 0 0;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.workbench-shell.is-minimal-chrome .icon-box:not(.is-collapsed):hover .box-header,
+.workbench-shell.is-minimal-chrome .icon-box:not(.is-collapsed):focus-within .box-header,
+.workbench-shell.is-minimal-chrome .widget-shell:not(.is-collapsed):hover .widget-header,
+.workbench-shell.is-minimal-chrome .widget-shell:not(.is-collapsed):focus-within .widget-header {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }

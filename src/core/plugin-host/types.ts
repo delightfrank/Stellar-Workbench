@@ -74,6 +74,8 @@ export interface WorkbenchConfig {
   preferredMonitorIndex?: number | null;
   onboardingCompleted?: boolean;
   minimalChrome?: boolean;
+  starfieldEnabled?: boolean;
+  starfieldIntensity?: number;
 }
 
 export interface GridWidgetPlacement {

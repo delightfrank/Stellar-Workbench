@@ -44,6 +44,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_starfield_intensity() -> u32 {
+    55
+}
+
 fn default_search_dirs() -> Vec<String> {
     let mut out = Vec::new();
     for dir in [dirs::desktop_dir(), dirs::document_dir(), dirs::download_dir()]
@@ -132,6 +136,10 @@ pub struct WorkbenchConfig {
     pub onboarding_completed: bool,
     #[serde(default)]
     pub minimal_chrome: bool,
+    #[serde(default = "default_true")]
+    pub starfield_enabled: bool,
+    #[serde(default = "default_starfield_intensity")]
+    pub starfield_intensity: u32,
 }
 
 impl Default for WorkbenchConfig {
@@ -169,6 +177,8 @@ impl Default for WorkbenchConfig {
             preferred_monitor_index: None,
             onboarding_completed: false,
             minimal_chrome: false,
+            starfield_enabled: true,
+            starfield_intensity: 55,
         }
     }
 }

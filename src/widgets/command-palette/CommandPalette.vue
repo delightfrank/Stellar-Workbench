@@ -41,6 +41,7 @@ const WORKBENCH_ACTIONS: Array<{ id: string; name: string; subtitle: string; key
   { id: 'toggle-privacy-shield', name: '一键隐私保护', subtitle: '投屏或离席时一键遮罩上锁所有分类盒', keywords: '隐私 锁屏 投屏 遮罩 privacy lock' },
   { id: 'preview-rule-reorg', name: '规则预览智能重排', subtitle: '按最新分流规则预览并整理全桌面分类盒', keywords: '规则 重排 整理 预览 归类 reorg rules' },
   { id: 'import-bookmarks', name: '导入浏览器书签', subtitle: '从 Chrome / Edge / Firefox 书签 HTML 精选导入', keywords: '书签 导入 网页 chrome edge bookmarks' },
+  { id: 'toggle-minimal-chrome', name: '切换观星沉浸态', subtitle: '隐匿顶栏与盒框，进入极简星空桌面', keywords: '极简 沉浸 观星 星空 minimal zen star' },
 ];
 
 type CategoryFilter = 'all' | 'app' | 'doc' | 'folder';

@@ -1069,3 +1069,14 @@ test('reconcileWorkspaceState emits autoRoutedEvents only on live refresh', () =
   assert.equal(live.autoRoutedEvents.length, 1);
   assert.equal(live.autoRoutedEvents[0].targetBoxTitle, '文档盒');
 });
+
+test('getMoonPhaseInfo computes accurate new moon and full moon phases', async () => {
+  const { getMoonPhaseInfo } = await import('../src/core/ui/moonPhase.ts');
+  const newMoon = getMoonPhaseInfo(new Date(Date.UTC(2000, 0, 6, 18, 14, 0)));
+  assert.equal(newMoon.name, '新月');
+  assert.equal(newMoon.illumination, 0);
+
+  const fullMoon = getMoonPhaseInfo(new Date(Date.UTC(2000, 0, 21, 4, 40, 0)));
+  assert.equal(fullMoon.name, '满月');
+  assert.ok(fullMoon.illumination >= 98);
+});

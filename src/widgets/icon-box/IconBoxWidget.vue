@@ -448,6 +448,23 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   closeContextMenu();
   emit('selectItem', item.path, e.ctrlKey || e.metaKey);
 }
+
+const launchingPath = ref<string | null>(null);
+function triggerItemLaunch(path: string, asAdmin: boolean): void {
+  launchingPath.value = path;
+  setTimeout(() => {
+    if (launchingPath.value === path) launchingPath.value = null;
+  }, 340);
+  emit('launch', path, asAdmin);
+}
+
+function onBoxMouseMove(e: MouseEvent): void {
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty('--star-mx', `${e.clientX - rect.left}px`);
+  el.style.setProperty('--star-my', `${e.clientY - rect.top}px`);
+}
 </script>
 
 <template>
@@ -462,6 +479,7 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
     :style="boxCustomStyle"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
+    @mousemove="onBoxMouseMove"
     @click="onBoxClick"
   >
     <header
@@ -752,14 +770,15 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
             pointerDragState.sourceWidgetId === widget.id &&
             pointerDragState.hoveredItemPath === item.path &&
             !widget.isInbox,
+          'is-launching': launchingPath === item.path,
         }"
         :data-drop-item="item.path"
         type="button"
         :title="`${item.alias || item.name}\n${item.path}`"
         @mousedown="onItemMouseDown($event, item)"
         @click.stop="onItemClick($event, item)"
-        @dblclick.stop="emit('launch', item.path, false)"
-        @keydown.enter.prevent="emit('launch', item.path, false)"
+        @dblclick.stop="triggerItemLaunch(item.path, false)"
+        @keydown.enter.prevent="triggerItemLaunch(item.path, false)"
         @contextmenu="openContextMenu($event, item)"
       >
         <span v-if="isNewItem(item.path)" class="new-badge" title="新发现图标">NEW</span>
@@ -1020,6 +1039,51 @@ function onItemClick(e: MouseEvent, item: DesktopItem): void {
   box-shadow: var(--sw-shadow), var(--sw-specular);
   overflow: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.icon-box::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--star-mx, 50%) var(--star-my, 50%),
+    rgba(138, 180, 255, 0.14),
+    transparent 65%
+  );
+  transition: opacity 220ms ease;
+  z-index: 0;
+}
+
+.icon-box:hover::before {
+  opacity: 1;
+}
+
+.icon-tile.is-launching {
+  position: relative;
+}
+
+.icon-tile.is-launching::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 12px;
+  border: 1.5px solid var(--sw-accent);
+  pointer-events: none;
+  animation: starlight-ripple 340ms ease-out forwards;
+}
+
+@keyframes starlight-ripple {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.86);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
 }
 
 .icon-box.is-collapsed {
