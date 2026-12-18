@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { tauriBridge } from '@/core/tauri-bridge';
-import MinimalIcon, { type MinimalIconName } from '@/core/ui/MinimalIcon.vue';
+import jupiterImg from '@/assets/planets/jupiter.png';
+import marsImg from '@/assets/planets/mars.png';
+import venusImg from '@/assets/planets/venus.png';
+import neptuneImg from '@/assets/planets/neptune.png';
+import saturnImg from '@/assets/planets/saturn.png';
+import moonImg from '@/assets/planets/moon.png';
 import type { DesktopItem, GridWidgetPlacement } from '@/core/plugin-host/types';
 
 const props = defineProps<{
@@ -23,13 +28,21 @@ const emit = defineEmits<{
 
 type Formation = 'wings' | 'arc' | 'ring';
 
+const PLANET_POOL = [jupiterImg, venusImg, marsImg, neptuneImg, saturnImg];
+
 const orbBoxes = computed(() =>
   props.widgets.filter((w) => w.pluginId === 'com.stellar.icon-box'),
 );
 
+function planetForBox(w: GridWidgetPlacement, idx: number): string {
+  if (w.isInbox) return moonImg;
+  return PLANET_POOL[idx % PLANET_POOL.length];
+}
+
 const positions = ref<Record<string, { x: number; y: number }>>({});
 const hoveredOrbId = ref<string | null>(null);
 const expandedId = ref<string | null>(null);
+const pageOffset = ref(0);
 const orbitAngle = ref(0);
 const hoveredSatPath = ref<string | null>(null);
 const contextSat = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
@@ -63,7 +76,6 @@ function computeFormation(count: number, form: Formation): Array<{ x: number; y:
     }
     return out;
   }
-  // 'ring'
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
     out.push({
@@ -143,10 +155,9 @@ const guideLines = computed(() => {
 
 function orbSizePx(w: GridWidgetPlacement): number {
   const count = props.itemsByWidget[w.id]?.length ?? 0;
-  return Math.min(76, Math.max(62, 60 + Math.floor(count / 3) * 2));
+  return Math.min(80, Math.max(66, 64 + Math.floor(count / 3) * 2));
 }
 
-// Dragging vs Clicking an Orb
 let dragState: {
   id: string;
   startX: number;
@@ -209,12 +220,17 @@ function toggleExpand(id: string): void {
     expandedId.value = null;
   } else {
     expandedId.value = id;
+    pageOffset.value = 0;
     orbitAngle.value = 0;
   }
 }
 
+const expandedOrbIndex = computed(() =>
+  orbBoxes.value.findIndex((w) => w.id === expandedId.value),
+);
+
 const expandedOrb = computed(() =>
-  orbBoxes.value.find((w) => w.id === expandedId.value) ?? null,
+  expandedOrbIndex.value >= 0 ? orbBoxes.value[expandedOrbIndex.value] : null,
 );
 
 const expandedCenterPx = computed(() => {
@@ -225,41 +241,62 @@ const expandedCenterPx = computed(() => {
   const rawX = (pos.x / 100) * vw;
   const rawY = (pos.y / 100) * vh;
   return {
-    x: Math.min(Math.max(240, rawX), Math.max(240, vw - 240)),
-    y: Math.min(Math.max(185, rawY), Math.max(185, vh - 175)),
+    x: Math.min(Math.max(280, rawX), Math.max(280, vw - 280)),
+    y: Math.min(Math.max(200, rawY), Math.max(200, vh - 190)),
   };
 });
 
+const VISIBLE_SLOTS = 6;
 const TILT_RAD = (-16 * Math.PI) / 180;
-const RX = 195;
-const RY = 76;
+const RX = 235;
+const RY = 94;
+
+const expandedTotalItems = computed(() =>
+  expandedOrb.value ? (props.itemsByWidget[expandedOrb.value.id]?.length ?? 0) : 0,
+);
 
 const expandedSatellites = computed(() => {
   if (!expandedOrb.value) return [];
-  const items = props.itemsByWidget[expandedOrb.value.id] ?? [];
-  const count = items.length;
-  if (count === 0) return [];
+  const allItems = props.itemsByWidget[expandedOrb.value.id] ?? [];
+  const total = allItems.length;
+  if (total === 0) return [];
+
+  const showCount = Math.min(VISIBLE_SLOTS, total);
+  const start = ((pageOffset.value % total) + total) % total;
   const cosT = Math.cos(TILT_RAD);
   const sinT = Math.sin(TILT_RAD);
 
-  return items.map((item, idx) => {
-    const theta = (idx / count) * Math.PI * 2 + orbitAngle.value;
+  const result = [];
+  for (let i = 0; i < showCount; i += 1) {
+    const item = allItems[(start + i) % total];
+    const theta = (i / showCount) * Math.PI * 2 + orbitAngle.value;
     const lx = Math.cos(theta) * RX;
     const ly = Math.sin(theta) * RY;
     const x = lx * cosT - ly * sinT;
     const y = lx * sinT + ly * cosT;
-    const depth = Math.sin(theta); // -1 (back) .. +1 (front)
+    const depth = Math.sin(theta);
     const isFront = depth >= 0;
-    const scale = 0.8 + ((depth + 1) / 2) * 0.34; // 0.80 .. 1.14
-    const opacity = isFront ? 1 : 0.72 + ((depth + 1) / 2) * 0.2;
-    return { item, x, y, depth, isFront, scale, opacity };
-  });
+    const scale = 0.82 + ((depth + 1) / 2) * 0.34;
+    const opacity = isFront ? 1 : 0.78 + ((depth + 1) / 2) * 0.18;
+    result.push({ item, x, y, depth, isFront, scale, opacity });
+  }
+  return result;
 });
+
+function stepRing(delta: number): void {
+  const total = expandedTotalItems.value;
+  if (total <= VISIBLE_SLOTS) {
+    orbitAngle.value += delta * 0.42;
+    return;
+  }
+  pageOffset.value = (((pageOffset.value + delta) % total) + total) % total;
+  orbitAngle.value += delta * 0.32;
+}
 
 function onRingWheel(e: WheelEvent): void {
   if (!expandedId.value) return;
   e.preventDefault();
-  orbitAngle.value += e.deltaY > 0 ? 0.36 : -0.36;
+  stepRing(e.deltaY > 0 ? 1 : -1);
 }
 
 function isHttpUrl(path: string): boolean {
@@ -300,8 +337,11 @@ onUnmounted(() => {
 
 <template>
   <div class="stellar-orb-field" @click.self="expandedId = null; contextSat = null">
-    <!-- Subtle Constellation Guide Lines -->
-    <svg class="constellation-guides" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <!-- Apple-Astronomy Style Vector Astrolabe Backdrop -->
+    <svg class="astrolabe-backdrop" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <circle cx="50" cy="52" r="24" fill="none" stroke="rgba(165, 200, 255, 0.1)" stroke-width="0.12" />
+      <circle cx="50" cy="52" r="38" fill="none" stroke="rgba(165, 200, 255, 0.08)" stroke-width="0.12" stroke-dasharray="0.5 0.9" />
+      <circle cx="50" cy="52" r="54" fill="none" stroke="rgba(232, 201, 138, 0.07)" stroke-width="0.1" />
       <line
         v-for="l in guideLines"
         :key="l.id"
@@ -309,15 +349,15 @@ onUnmounted(() => {
         :y1="l.y1"
         :x2="l.x2"
         :y2="l.y2"
-        :stroke="l.active ? 'rgba(138, 180, 255, 0.48)' : 'rgba(138, 180, 255, 0.13)'"
-        stroke-width="0.16"
-        stroke-dasharray="0.6 0.8"
+        :stroke="l.active ? 'rgba(138, 180, 255, 0.42)' : 'rgba(138, 180, 255, 0.11)'"
+        stroke-width="0.14"
+        stroke-dasharray="0.5 0.7"
       />
     </svg>
 
-    <!-- Floating 3D Star Orbs -->
+    <!-- Photorealistic Floating Planet Orbs -->
     <div
-      v-for="w in orbBoxes"
+      v-for="(w, idx) in orbBoxes"
       :key="w.id"
       class="star-orb-wrap"
       :class="{
@@ -335,28 +375,19 @@ onUnmounted(() => {
       @mousedown.stop="onOrbMouseDown($event, w)"
     >
       <div
-        class="star-orb-sphere"
-        :class="{ 'is-inbox': w.isInbox }"
-        :style="{
-          width: `${orbSizePx(w)}px`,
-          height: `${orbSizePx(w)}px`,
-          '--orb-accent': w.accentColor || (w.isInbox ? '#e8c98a' : '#8ab4ff'),
-        }"
+        class="planet-orb-shell"
+        :style="{ width: `${orbSizePx(w)}px`, height: `${orbSizePx(w)}px` }"
       >
+        <img class="planet-img" :src="planetForBox(w, idx)" :alt="w.title" draggable="false" />
         <div class="orb-tilted-halo" />
-        <MinimalIcon
-          :name="((w.boxIcon && w.boxIcon !== 'dot' ? w.boxIcon : w.isInbox ? 'inbox' : 'sparkle') as MinimalIconName)"
-          :size="22"
-          class="orb-center-icon"
-        />
       </div>
       <div class="orb-caption">
         <span class="orb-name">{{ w.title }}</span>
-        <span class="orb-count">{{ (itemsByWidget[w.id] ?? []).length }}</span>
+        <span class="orb-count">· {{ (itemsByWidget[w.id] ?? []).length }}</span>
       </div>
     </div>
 
-    <!-- Expanded 3D Tilted Saturn Ring Overlay -->
+    <!-- Expanded 3D Tilted Saturn Ring (Strict 6-Slot Zero-Overlap) -->
     <div
       v-if="expandedOrb"
       class="saturn-ring-stage"
@@ -364,14 +395,14 @@ onUnmounted(() => {
       @wheel.prevent="onRingWheel"
       @click.stop
     >
-      <!-- Layer 1: Back Arc + Back Satellites (Behind Sphere) -->
-      <svg class="saturn-svg saturn-back-svg" viewBox="-230 -115 460 230">
+      <!-- Layer 1: Back Arc + Back Satellites (Behind Planet) -->
+      <svg class="saturn-svg saturn-back-svg" viewBox="-275 -135 550 270">
         <path
-          d="M -195 0 A 195 76 0 0 1 195 0"
+          d="M -235 0 A 235 94 0 0 1 235 0"
           transform="rotate(-16)"
           fill="none"
-          stroke="rgba(138, 180, 255, 0.25)"
-          stroke-width="1.4"
+          stroke="rgba(165, 200, 255, 0.24)"
+          stroke-width="1.3"
           stroke-dasharray="4 4"
         />
       </svg>
@@ -382,7 +413,7 @@ onUnmounted(() => {
         class="saturn-sat is-back"
         :class="{ 'is-hovered': hoveredSatPath === s.item.path }"
         :style="{
-          transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.16 : s.scale})`,
+          transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.18 : s.scale})`,
           opacity: hoveredSatPath === s.item.path ? 1 : s.opacity,
           zIndex: hoveredSatPath === s.item.path ? 35 : 3,
         }"
@@ -397,36 +428,37 @@ onUnmounted(() => {
         <span class="sat-label">{{ s.item.alias || s.item.name }}</span>
       </button>
 
-      <!-- Layer 2: Central 3D Glowing Star Sphere -->
+      <!-- Layer 2: Central Photorealistic Planet -->
       <button
         type="button"
         class="saturn-center-orb"
-        :style="{ '--orb-accent': expandedOrb.accentColor || (expandedOrb.isInbox ? '#e8c98a' : '#8ab4ff') }"
         title="点击收起星环"
         @click.stop="expandedId = null"
       >
-        <MinimalIcon
-          :name="((expandedOrb.boxIcon && expandedOrb.boxIcon !== 'dot' ? expandedOrb.boxIcon : expandedOrb.isInbox ? 'inbox' : 'sparkle') as MinimalIconName)"
-          :size="28"
+        <img
+          class="planet-img"
+          :src="planetForBox(expandedOrb, expandedOrbIndex)"
+          :alt="expandedOrb.title"
+          draggable="false"
         />
         <span class="center-orb-title">{{ expandedOrb.title }}</span>
       </button>
 
-      <!-- Layer 3: Front Arc + Front Satellites (In Front of Sphere Shadow Line) -->
-      <svg class="saturn-svg saturn-front-svg" viewBox="-230 -115 460 230">
+      <!-- Layer 3: Front Arc + Front Satellites (In Front of Planet Shadow Line) -->
+      <svg class="saturn-svg saturn-front-svg" viewBox="-275 -135 550 270">
         <defs>
           <linearGradient id="saturnFrontGrad" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stop-color="rgba(138, 180, 255, 0.35)" />
-            <stop offset="50%" stop-color="rgba(232, 201, 138, 0.85)" />
+            <stop offset="50%" stop-color="rgba(232, 201, 138, 0.88)" />
             <stop offset="100%" stop-color="rgba(138, 180, 255, 0.35)" />
           </linearGradient>
         </defs>
         <path
-          d="M 195 0 A 195 76 0 0 1 -195 0"
+          d="M 235 0 A 235 94 0 0 1 -235 0"
           transform="rotate(-16)"
           fill="none"
           stroke="url(#saturnFrontGrad)"
-          stroke-width="2"
+          stroke-width="1.8"
         />
       </svg>
       <button
@@ -436,7 +468,7 @@ onUnmounted(() => {
         class="saturn-sat is-front"
         :class="{ 'is-hovered': hoveredSatPath === s.item.path }"
         :style="{
-          transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.18 : s.scale})`,
+          transform: `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${hoveredSatPath === s.item.path ? 1.2 : s.scale})`,
           zIndex: hoveredSatPath === s.item.path ? 35 : 22,
         }"
         :title="`${s.item.alias || s.item.name}\n${s.item.path}`"
@@ -450,8 +482,11 @@ onUnmounted(() => {
         <span class="sat-label">{{ s.item.alias || s.item.name }}</span>
       </button>
 
-      <div v-if="(itemsByWidget[expandedOrb.id]?.length ?? 0) > 6" class="saturn-hint">
-        滚轮可 3D 旋转星环 · 共 {{ itemsByWidget[expandedOrb.id]?.length ?? 0 }} 项
+      <!-- Minimal Pager for >6 Items -->
+      <div v-if="expandedTotalItems > 6" class="saturn-pager">
+        <button type="button" class="pager-btn" @click.stop="stepRing(-1)">‹</button>
+        <span>1–6 / {{ expandedTotalItems }} · 滚轮旋转</span>
+        <button type="button" class="pager-btn" @click.stop="stepRing(1)">›</button>
       </div>
     </div>
 
@@ -513,7 +548,7 @@ onUnmounted(() => {
   min-height: 420px;
 }
 
-.constellation-guides {
+.astrolabe-backdrop {
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -528,7 +563,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   cursor: grab;
   z-index: 8;
   transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -544,7 +579,7 @@ onUnmounted(() => {
 }
 
 .star-orb-wrap.is-dimmed {
-  opacity: 0.26;
+  opacity: 0.25;
   transform: translate(-50%, -50%) scale(0.86);
 }
 
@@ -553,58 +588,59 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.star-orb-sphere {
+.planet-orb-shell {
   position: relative;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #f8fbff;
-  background:
-    radial-gradient(circle at 30% 28%, rgba(255, 255, 255, 0.55), transparent 36%),
-    radial-gradient(circle at 72% 76%, rgba(4, 8, 18, 0.86), transparent 58%),
-    radial-gradient(circle at 45% 45%, var(--orb-accent, #8ab4ff), rgba(14, 22, 46, 0.92));
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow:
-    inset -6px -8px 16px rgba(4, 8, 18, 0.72),
-    0 0 24px color-mix(in srgb, var(--orb-accent, #8ab4ff) 42%, transparent);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), filter 200ms ease;
 }
 
-.star-orb-wrap:hover .star-orb-sphere,
-.star-orb-wrap.is-drag-over .star-orb-sphere {
+.planet-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.star-orb-wrap:hover .planet-orb-shell,
+.star-orb-wrap.is-drag-over .planet-orb-shell {
   transform: scale(1.22);
-  box-shadow:
-    inset -6px -8px 16px rgba(4, 8, 18, 0.72),
-    0 0 36px color-mix(in srgb, var(--orb-accent, #8ab4ff) 72%, transparent);
+  filter: drop-shadow(0 0 18px rgba(168, 210, 255, 0.48));
 }
 
 .orb-tilted-halo {
   position: absolute;
-  width: 148%;
-  height: 148%;
+  left: -22%;
+  top: -22%;
+  width: 144%;
+  height: 144%;
   border-radius: 50%;
-  border: 1px solid rgba(232, 201, 138, 0.32);
+  border: 1px solid rgba(232, 201, 138, 0.28);
   transform: rotate(-16deg) scaleY(0.36);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.star-orb-wrap:hover .orb-tilted-halo {
+  opacity: 1;
 }
 
 .orb-caption {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(10, 15, 28, 0.68);
-  border: 1px solid rgba(138, 180, 255, 0.22);
-  font-size: 11.5px;
-  color: #e8eefc;
-  backdrop-filter: blur(8px);
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f4f8ff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.65);
 }
 
 .orb-count {
   color: #e8c98a;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -618,10 +654,10 @@ onUnmounted(() => {
 
 .saturn-svg {
   position: absolute;
-  left: -230px;
-  top: -115px;
-  width: 460px;
-  height: 230px;
+  left: -275px;
+  top: -135px;
+  width: 550px;
+  height: 270px;
   pointer-events: none;
 }
 
@@ -638,97 +674,104 @@ onUnmounted(() => {
   left: 0;
   top: 0;
   transform: translate(-50%, -50%);
-  width: 96px;
-  height: 96px;
+  width: 104px;
+  height: 104px;
+  padding: 0;
   border-radius: 50%;
   z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: #fff;
+  border: none;
+  background: transparent;
   cursor: pointer;
-  background:
-    radial-gradient(circle at 28% 26%, rgba(255, 255, 255, 0.6), transparent 36%),
-    radial-gradient(circle at 74% 78%, rgba(4, 8, 18, 0.88), transparent 58%),
-    radial-gradient(circle at 45% 45%, var(--orb-accent, #8ab4ff), rgba(14, 22, 46, 0.94));
-  border: 1px solid rgba(232, 201, 138, 0.55);
-  box-shadow:
-    inset -8px -10px 20px rgba(4, 8, 18, 0.78),
-    0 0 42px color-mix(in srgb, var(--orb-accent, #8ab4ff) 62%, transparent);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
 }
 
 .center-orb-title {
-  font-size: 11px;
-  font-weight: 600;
-  max-width: 76px;
+  position: absolute;
+  left: 50%;
+  bottom: -22px;
+  transform: translateX(-50%);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f6f9ff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
 }
 
+/* Clean Bare Floating Icons (Zero Square Box Clutter) */
 .saturn-sat {
   position: absolute;
   left: 0;
   top: 0;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
-  border: 1px solid rgba(138, 180, 255, 0.35);
-  background: rgba(14, 20, 38, 0.88);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, border-color 150ms ease;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
 .saturn-sat:hover,
 .saturn-sat.is-hovered {
-  border-color: #e8c98a;
-  box-shadow: 0 0 18px rgba(138, 180, 255, 0.48);
+  background: radial-gradient(circle, rgba(138, 180, 255, 0.28), transparent 72%);
+  border-color: rgba(232, 201, 138, 0.55);
 }
 
 .sat-img {
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
   object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
 }
 
 .sat-glyph {
-  font-size: 18px;
+  font-size: 24px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
 }
 
 .sat-label {
   position: absolute;
-  top: 47px;
+  top: 45px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 84px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(8, 12, 24, 0.78);
-  color: #eef4ff;
-  font-size: 10.5px;
+  max-width: 92px;
+  color: #f4f8ff;
+  font-size: 11px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.8);
   pointer-events: none;
 }
 
-.saturn-hint {
+.saturn-pager {
   position: absolute;
   left: 0;
-  top: 122px;
+  top: 148px;
   transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   white-space: nowrap;
   font-size: 11px;
-  color: rgba(232, 201, 138, 0.85);
-  background: rgba(8, 12, 24, 0.72);
-  padding: 3px 10px;
+  color: rgba(232, 201, 138, 0.92);
+  background: rgba(8, 12, 24, 0.62);
+  border: 1px solid rgba(138, 180, 255, 0.22);
+  padding: 2px 10px;
   border-radius: 999px;
-  pointer-events: none;
+}
+
+.pager-btn {
+  border: none;
+  background: transparent;
+  color: #f4f8ff;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0 4px;
 }
 </style>
