@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { initWorkbenchVisibilityListener } from '@/core/ui/useWindowVisibility';
+import milkyWayBg from '@/assets/wallpapers/milky-way.jpg';
+import orionNebulaBg from '@/assets/wallpapers/orion-nebula.jpg';
+import polarCosmosBg from '@/assets/wallpapers/polar-cosmos.jpg';
 import {
   applyPageTopologySnapshot,
   buildTopologyKey,
@@ -2430,9 +2433,27 @@ async function updateConfig(): Promise<void> {
 async function setWorkbenchMode(mode: 'glass' | 'stellar'): Promise<void> {
   if (!config.value) return;
   config.value.workbenchMode = mode;
+  config.value.minimalChrome = mode === 'stellar';
   await updateConfig();
-  showToast(mode === 'stellar' ? '已切换至「✦ 星空工作台」' : '已切换至「▣ 毛玻璃分类盒」');
+  showToast(
+    mode === 'stellar'
+      ? '已切换至「✦ 星空工作台」（已默认开启观星沉浸态）'
+      : '已切换至「▣ 毛玻璃分类盒」',
+  );
 }
+
+const STELLAR_WALLPAPERS: Array<{ id: 'milky-way' | 'orion-nebula' | 'polar-cosmos' | 'system'; name: string; url?: string }> = [
+  { id: 'milky-way', name: '深空银河', url: milkyWayBg },
+  { id: 'orion-nebula', name: '猎户星云', url: orionNebulaBg },
+  { id: 'polar-cosmos', name: '极夜星穹', url: polarCosmosBg },
+  { id: 'system', name: '透出系统壁纸' },
+];
+
+const activeStellarWallpaperUrl = computed(() => {
+  const id = config.value?.stellarWallpaperId ?? 'milky-way';
+  if (id === 'system') return '';
+  return STELLAR_WALLPAPERS.find((w) => w.id === id)?.url ?? milkyWayBg;
+});
 
 const topFrequentPaths = computed<Set<string>>(() => {
   const counts = workspacesData.value?.launchCounts ?? {};
@@ -2936,6 +2957,11 @@ onUnmounted(() => {
     @wheel="onShellWheel"
   >
     <div v-if="activeWorkspace?.background && activeWorkspace.background.mode !== 'system'" class="workspace-bg-layer" :style="workspaceBgStyle" />
+    <div
+      v-if="config?.workbenchMode === 'stellar' && activeStellarWallpaperUrl"
+      class="stellar-wallpaper-layer"
+      :style="{ backgroundImage: `url(${activeStellarWallpaperUrl})` }"
+    />
     <!-- Topbar (always visible) -->
     <div class="top-dock-area">
       <header class="topbar is-visible" @click.stop>
@@ -3259,6 +3285,7 @@ onUnmounted(() => {
       :show-clock="config.showClock !== false"
       :show-dock="config.showDock !== false"
       :zen-mode="zenMode"
+      :is-stellar-mode="config.workbenchMode === 'stellar'"
       @launch="handleLaunch"
       @reveal="handleReveal"
       @toggle-pin="handleTogglePin"
@@ -3553,6 +3580,25 @@ onUnmounted(() => {
                         <span>星图仪边框 · 星轨环绕 · 星座/引力/流星</span>
                       </div>
                     </button>
+                  </div>
+                  <div v-if="config.workbenchMode === 'stellar'" class="stellar-wp-picker">
+                    <span class="stellar-wp-label">星空模式专属壁纸</span>
+                    <div class="stellar-wp-grid">
+                      <button
+                        v-for="wp in STELLAR_WALLPAPERS"
+                        :key="wp.id"
+                        type="button"
+                        class="stellar-wp-btn"
+                        :class="{ active: (config.stellarWallpaperId ?? 'milky-way') === wp.id }"
+                        @click="config.stellarWallpaperId = wp.id; updateConfig()"
+                      >
+                        <span
+                          class="stellar-wp-thumb"
+                          :style="wp.url ? { backgroundImage: `url(${wp.url})` } : undefined"
+                        />
+                        <span>{{ wp.name }}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div class="settings-group">
@@ -6112,5 +6158,61 @@ onUnmounted(() => {
 .mode-card-info span {
   font-size: 11px;
   color: var(--sw-modal-muted);
+}
+
+.stellar-wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+
+.stellar-wp-picker {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stellar-wp-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sw-modal-muted);
+}
+
+.stellar-wp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stellar-wp-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--sw-modal-border);
+  background: var(--sw-modal-card);
+  color: var(--sw-modal-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.stellar-wp-btn.active {
+  border-color: var(--sw-accent);
+  box-shadow: 0 0 0 1px var(--sw-accent);
+}
+
+.stellar-wp-thumb {
+  width: 100%;
+  height: 36px;
+  border-radius: 6px;
+  background-size: cover;
+  background-position: center;
+  background-color: rgba(138, 180, 255, 0.1);
 }
 </style>

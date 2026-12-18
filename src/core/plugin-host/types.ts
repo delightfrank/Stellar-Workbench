@@ -34,6 +34,7 @@ export type IconSizePreset = 'compact' | 'standard' | 'large';
 export type FontScalePreset = 'small' | 'standard' | 'large';
 export type OrbStylePreset = 'orb' | 'pill' | 'cpu-ring';
 export type WorkbenchMode = 'glass' | 'stellar';
+export type StellarWallpaperId = 'milky-way' | 'orion-nebula' | 'polar-cosmos' | 'system';
 
 export interface WorkflowScene {
   id: string;
@@ -78,6 +79,7 @@ export interface WorkbenchConfig {
   starfieldEnabled?: boolean;
   starfieldIntensity?: number;
   workbenchMode?: WorkbenchMode;
+  stellarWallpaperId?: StellarWallpaperId;
 }
 
 export interface GridWidgetPlacement {
