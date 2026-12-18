@@ -12,6 +12,7 @@ const props = defineProps<{
   showClock: boolean;
   showDock?: boolean;
   zenMode?: boolean;
+  isStellarMode?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -70,6 +71,12 @@ const dateText = computed(() => {
 });
 
 const moonPhase = computed(() => getMoonPhaseInfo(now.value));
+
+function stellarArcOffset(idx: number, total: number): number {
+  if (!props.isStellarMode || total <= 1) return 0;
+  const t = (idx / (total - 1)) * 2 - 1; // -1 .. +1
+  return Math.round((t * t - 1) * 7); // gentle -7px arc in center
+}
 
 function isPinned(path: string): boolean {
   return props.pinnedPaths.includes(path);
@@ -154,14 +161,27 @@ onUnmounted(() => {
     <div
       v-if="!zenMode && showDock !== false && items.length > 0"
       class="dock-rail"
-      :class="{ 'is-drag-over': isDragOver }"
+      :class="{ 'is-drag-over': isDragOver, 'is-stellar-dock': isStellarMode }"
       data-drop-dock="true"
     >
+      <svg v-if="isStellarMode" class="stellar-dock-arc" viewBox="0 0 300 20" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="stellarDockArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="rgba(138, 180, 255, 0)" />
+            <stop offset="25%" stop-color="rgba(138, 180, 255, 0.32)" />
+            <stop offset="50%" stop-color="rgba(232, 201, 138, 0.62)" />
+            <stop offset="75%" stop-color="rgba(138, 180, 255, 0.32)" />
+            <stop offset="100%" stop-color="rgba(138, 180, 255, 0)" />
+          </linearGradient>
+        </defs>
+        <path d="M 10 16 Q 150 2 290 16" fill="none" stroke="url(#stellarDockArcGrad)" stroke-width="1.2" />
+      </svg>
       <button
         v-for="(item, idx) in items"
         :key="item.path"
         class="dock-item"
         type="button"
+        :style="isStellarMode ? { transform: `translateY(${stellarArcOffset(idx, items.length)}px)` } : undefined"
         :title="`${item.alias || item.name}${idx < 9 ? ` (Alt+${idx + 1})` : ''}`"
         @click.stop="emit('launch', item.path, false)"
         @contextmenu.stop="openCtx($event, item)"
@@ -452,5 +472,52 @@ onUnmounted(() => {
   align-items: center;
   gap: 3px;
   opacity: 0.92;
+}
+
+.dock-rail.is-stellar-dock {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 8px 16px 12px;
+}
+
+.dock-rail.is-stellar-dock::after {
+  display: none;
+}
+
+.stellar-dock-arc {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 18px;
+  pointer-events: none;
+}
+
+.dock-rail.is-stellar-dock .dock-item {
+  position: relative;
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.dock-rail.is-stellar-dock .dock-item::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(232, 201, 138, 0.8);
+  box-shadow: 0 0 6px rgba(232, 201, 138, 0.85);
+}
+
+.dock-rail.is-stellar-dock .dock-item:hover {
+  background: radial-gradient(circle, rgba(138, 180, 255, 0.24), transparent 72%);
+  border-color: rgba(232, 201, 138, 0.45);
 }
 </style>

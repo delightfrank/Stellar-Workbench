@@ -42,7 +42,7 @@ function planetForBox(w: GridWidgetPlacement, idx: number): string {
 const positions = ref<Record<string, { x: number; y: number }>>({});
 const hoveredOrbId = ref<string | null>(null);
 const expandedId = ref<string | null>(null);
-const pageOffset = ref(0);
+const currentPage = ref(0);
 const orbitAngle = ref(0);
 const hoveredSatPath = ref<string | null>(null);
 const contextSat = ref<{ item: DesktopItem; x: number; y: number } | null>(null);
@@ -220,7 +220,7 @@ function toggleExpand(id: string): void {
     expandedId.value = null;
   } else {
     expandedId.value = id;
-    pageOffset.value = 0;
+    currentPage.value = 0;
     orbitAngle.value = 0;
   }
 }
@@ -255,20 +255,31 @@ const expandedTotalItems = computed(() =>
   expandedOrb.value ? (props.itemsByWidget[expandedOrb.value.id]?.length ?? 0) : 0,
 );
 
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(expandedTotalItems.value / VISIBLE_SLOTS)),
+);
+
+const pageRangeStart = computed(() =>
+  expandedTotalItems.value === 0 ? 0 : currentPage.value * VISIBLE_SLOTS + 1,
+);
+
+const pageRangeEnd = computed(() =>
+  Math.min(expandedTotalItems.value, (currentPage.value + 1) * VISIBLE_SLOTS),
+);
+
 const expandedSatellites = computed(() => {
   if (!expandedOrb.value) return [];
   const allItems = props.itemsByWidget[expandedOrb.value.id] ?? [];
   const total = allItems.length;
   if (total === 0) return [];
 
-  const showCount = Math.min(VISIBLE_SLOTS, total);
-  const start = ((pageOffset.value % total) + total) % total;
+  const start = currentPage.value * VISIBLE_SLOTS;
+  const pageItems = allItems.slice(start, start + VISIBLE_SLOTS);
+  const showCount = pageItems.length;
   const cosT = Math.cos(TILT_RAD);
   const sinT = Math.sin(TILT_RAD);
 
-  const result = [];
-  for (let i = 0; i < showCount; i += 1) {
-    const item = allItems[(start + i) % total];
+  return pageItems.map((item, i) => {
     const theta = (i / showCount) * Math.PI * 2 + orbitAngle.value;
     const lx = Math.cos(theta) * RX;
     const ly = Math.sin(theta) * RY;
@@ -278,18 +289,17 @@ const expandedSatellites = computed(() => {
     const isFront = depth >= 0;
     const scale = 0.82 + ((depth + 1) / 2) * 0.34;
     const opacity = isFront ? 1 : 0.78 + ((depth + 1) / 2) * 0.18;
-    result.push({ item, x, y, depth, isFront, scale, opacity });
-  }
-  return result;
+    return { item, x, y, depth, isFront, scale, opacity };
+  });
 });
 
 function stepRing(delta: number): void {
-  const total = expandedTotalItems.value;
-  if (total <= VISIBLE_SLOTS) {
+  const pages = totalPages.value;
+  if (pages <= 1) {
     orbitAngle.value += delta * 0.42;
     return;
   }
-  pageOffset.value = (((pageOffset.value + delta) % total) + total) % total;
+  currentPage.value = (((currentPage.value + delta) % pages) + pages) % pages;
   orbitAngle.value += delta * 0.32;
 }
 
@@ -485,7 +495,17 @@ onUnmounted(() => {
       <!-- Minimal Pager for >6 Items -->
       <div v-if="expandedTotalItems > 6" class="saturn-pager">
         <button type="button" class="pager-btn" @click.stop="stepRing(-1)">‹</button>
-        <span>1–6 / {{ expandedTotalItems }} · 滚轮旋转</span>
+        <span>第 {{ currentPage + 1 }}/{{ totalPages }} 页 · {{ pageRangeStart }}–{{ pageRangeEnd }} / {{ expandedTotalItems }}</span>
+        <span class="pager-dots">
+          <button
+            v-for="p in totalPages"
+            :key="p"
+            type="button"
+            class="pager-dot"
+            :class="{ active: currentPage === p - 1 }"
+            @click.stop="currentPage = p - 1"
+          />
+        </span>
         <button type="button" class="pager-btn" @click.stop="stepRing(1)">›</button>
       </div>
     </div>
@@ -773,5 +793,26 @@ onUnmounted(() => {
   font-size: 14px;
   cursor: pointer;
   padding: 0 4px;
+}
+
+.pager-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pager-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: rgba(165, 200, 255, 0.3);
+  cursor: pointer;
+}
+
+.pager-dot.active {
+  background: #e8c98a;
+  box-shadow: 0 0 6px rgba(232, 201, 138, 0.85);
 }
 </style>

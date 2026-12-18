@@ -52,6 +52,10 @@ fn default_workbench_mode() -> String {
     "glass".to_string()
 }
 
+fn default_stellar_wallpaper_id() -> String {
+    "milky-way".to_string()
+}
+
 fn default_search_dirs() -> Vec<String> {
     let mut out = Vec::new();
     for dir in [dirs::desktop_dir(), dirs::document_dir(), dirs::download_dir()]
@@ -146,6 +150,8 @@ pub struct WorkbenchConfig {
     pub starfield_intensity: u32,
     #[serde(default = "default_workbench_mode")]
     pub workbench_mode: String,
+    #[serde(default = "default_stellar_wallpaper_id")]
+    pub stellar_wallpaper_id: String,
 }
 
 impl Default for WorkbenchConfig {
@@ -186,6 +192,7 @@ impl Default for WorkbenchConfig {
             starfield_enabled: true,
             starfield_intensity: 55,
             workbench_mode: "glass".to_string(),
+            stellar_wallpaper_id: "milky-way".to_string(),
         }
     }
 }
