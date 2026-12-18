@@ -73,6 +73,7 @@ export interface WorkbenchConfig {
   privacyPin?: string;
   preferredMonitorIndex?: number | null;
   onboardingCompleted?: boolean;
+  minimalChrome?: boolean;
 }
 
 export interface GridWidgetPlacement {
@@ -159,6 +160,7 @@ export interface IndexStats {
   totalFiles: number;
   indexing: boolean;
   version?: number;
+  everythingAvailable?: boolean;
 }
 
 export interface DiskMetric {

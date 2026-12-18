@@ -10,11 +10,19 @@ function clonePlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+export interface AutoRoutedEvent {
+  path: string;
+  name: string;
+  targetBoxId: string;
+  targetBoxTitle: string;
+}
+
 export interface ReconcileResult {
   data: WorkspacesData;
   newInboxPaths: string[];
   autoRoutedCount: number;
   prunedCount: number;
+  autoRoutedEvents: AutoRoutedEvent[];
 }
 
 /**
@@ -163,6 +171,7 @@ export function reconcileWorkspaceState(
   data: WorkspacesData,
   mergedItems: DesktopItem[],
   config: WorkbenchConfig,
+  options?: { isLiveRefresh?: boolean },
 ): ReconcileResult {
   const next: WorkspacesData = clonePlain(data);
   const availablePaths = new Set(mergedItems.map((i) => i.path));
@@ -202,6 +211,7 @@ export function reconcileWorkspaceState(
   const { validBoxIds, assignedPaths } = collectBoxInfo(next);
   const seenSet = new Set(next.seenPaths ?? []);
   const newInboxPaths: string[] = [];
+  const autoRoutedEvents: AutoRoutedEvent[] = [];
   let autoRoutedCount = 0;
 
   for (const item of mergedItems) {
@@ -222,6 +232,14 @@ export function reconcileWorkspaceState(
           assignedPaths.add(item.path);
           seenSet.add(item.path);
           autoRoutedCount += 1;
+          if (options?.isLiveRefresh) {
+            autoRoutedEvents.push({
+              path: item.path,
+              name: item.name,
+              targetBoxId: targetWidget.id,
+              targetBoxTitle: targetWidget.title,
+            });
+          }
           continue;
         }
       }
@@ -241,6 +259,7 @@ export function reconcileWorkspaceState(
     newInboxPaths,
     autoRoutedCount,
     prunedCount,
+    autoRoutedEvents,
   };
 }
 

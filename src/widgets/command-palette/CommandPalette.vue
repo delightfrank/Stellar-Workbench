@@ -26,6 +26,8 @@ const emit = defineEmits<{
   askAi: [prompt: string];
   quickCapture: [payload: { kind: 'todo' | 'note'; text: string }];
   runWorkbenchAction: [actionId: string];
+  quickLook: [path: string];
+  pinToDock: [path: string];
 }>();
 
 const WORKBENCH_ACTIONS: Array<{ id: string; name: string; subtitle: string; keywords: string }> = [
@@ -63,6 +65,42 @@ const fileHits = ref<IndexedFile[]>([]);
 const recentFiles = ref<IndexedFile[]>([]);
 const stats = ref<IndexStats>({ totalFiles: 0, indexing: false, version: 0 });
 const resultsContainerRef = ref<HTMLElement | null>(null);
+const paletteContext = ref<{ item: PaletteResult; x: number; y: number } | null>(null);
+
+function canRunResultAsAdmin(res: PaletteResult): boolean {
+  if (res.kind !== 'file' || res.isDir) return false;
+  const p = res.path.toLowerCase();
+  return ['.exe', '.lnk', '.bat', '.cmd', '.ps1', '.msi', '.msc'].some((ext) => p.endsWith(ext));
+}
+
+function openResultContextMenu(event: MouseEvent, res: PaletteResult): void {
+  if (res.kind !== 'file') return;
+  const menuW = 188;
+  const menuH = 230;
+  const x = Math.min(Math.max(8, event.clientX), Math.max(8, window.innerWidth - menuW - 8));
+  const y = Math.min(Math.max(8, event.clientY), Math.max(8, window.innerHeight - menuH - 8));
+  paletteContext.value = { item: res, x, y };
+}
+
+function closePaletteContext(): void {
+  paletteContext.value = null;
+}
+
+async function copyResultPath(path: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    // Ignore clipboard failure
+  }
+  closePaletteContext();
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (!isOpen) closePaletteContext();
+  },
+);
 
 const QUICK_CHIPS = [
   { label: '+ 待办', fill: '+ ' },
@@ -408,7 +446,7 @@ onMounted(() => {
 
 <template>
   <Transition name="sw-modal">
-    <div v-if="open" class="palette-mask" @click.self="emit('close')">
+    <div v-if="open" class="palette-mask" @mousedown="closePaletteContext" @click.self="emit('close')">
       <div class="palette-card" @keydown="onKeydown">
         <div class="palette-search-row">
           <MinimalIcon name="search" :size="17" class="palette-icon" />
@@ -492,6 +530,7 @@ onMounted(() => {
             :class="{ active: idx === activeIndex }"
             @mouseenter="activeIndex = idx"
             @click="executeResult(res, false)"
+            @contextmenu.prevent.stop="openResultContextMenu($event, res)"
           >
             <div class="result-icon-box">
               <img v-if="res.iconDataUrl" class="result-icon" :src="res.iconDataUrl" :alt="res.name" />
@@ -511,14 +550,52 @@ onMounted(() => {
           <span class="footer-status">
             <span class="status-dot" :class="{ indexing: stats.indexing }" />
             {{ stats.indexing ? '正在更新本地文件索引...' : `已离线索引 ${stats.totalFiles.toLocaleString()} 个本地文件` }}
+            <span class="engine-badge">{{ stats.everythingAvailable ? '⚡ Everything' : '内置索引' }}</span>
           </span>
           <span class="footer-hints">
-            <kbd class="kbd-cap">↑↓</kbd> 选择 · <kbd class="kbd-cap">Enter</kbd> 打开 · <kbd class="kbd-cap">Ctrl+Enter</kbd> 定位
+            <kbd class="kbd-cap">↑↓</kbd> 选择 · <kbd class="kbd-cap">Enter</kbd> 打开 · <kbd class="kbd-cap">右键</kbd> 更多
           </span>
         </footer>
       </div>
     </div>
   </Transition>
+
+  <Teleport to="body">
+    <div
+      v-if="paletteContext"
+      class="stellar-context-menu"
+      :style="{ left: `${paletteContext.x}px`, top: `${paletteContext.y}px`, zIndex: 220 }"
+      @mousedown.stop
+      @click.stop
+    >
+      <button type="button" @click="emit('launch', paletteContext.item.path, false); closePaletteContext()">
+        打开
+      </button>
+      <button
+        v-if="canRunResultAsAdmin(paletteContext.item)"
+        type="button"
+        @click="emit('launch', paletteContext.item.path, true); closePaletteContext()"
+      >
+        以管理员身份运行
+      </button>
+      <button
+        v-if="!paletteContext.item.isDir"
+        type="button"
+        @click="emit('quickLook', paletteContext.item.path); closePaletteContext(); emit('close')"
+      >
+        QuickLook 预览
+      </button>
+      <button type="button" @click="emit('reveal', paletteContext.item.path); closePaletteContext()">
+        打开所在位置
+      </button>
+      <button type="button" @click="copyResultPath(paletteContext.item.path)">
+        复制路径
+      </button>
+      <button type="button" @click="emit('pinToDock', paletteContext.item.path); closePaletteContext()">
+        固定到高频星轨
+      </button>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -876,5 +953,14 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.engine-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--sw-modal-card);
+  border: 1px solid var(--sw-modal-border);
+  color: var(--sw-modal-muted);
 }
 </style>

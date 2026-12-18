@@ -168,6 +168,36 @@ fn verify_downloaded_magic(path: &Path, is_portable: bool) -> Result<(), String>
     Ok(())
 }
 
+pub fn verify_sha256_match(actual: &str, expected: &str) -> bool {
+    let a = actual.trim().to_ascii_lowercase();
+    let e = expected.trim().to_ascii_lowercase();
+    a.len() == 64 && e.len() == 64 && a == e && a.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[cfg(windows)]
+fn compute_file_sha256_powershell(path: &Path) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-FileHash -LiteralPath $env:SW_HASH_PATH -Algorithm SHA256).Hash",
+        ])
+        .env("SW_HASH_PATH", path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("无法启动哈希校验: {e}"))?;
+
+    if !output.status.success() {
+        return Err("计算安装包 SHA-256 失败".to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 #[cfg(windows)]
 fn find_exe_recursive(dir: &Path) -> Option<PathBuf> {
     let entries = fs::read_dir(dir).ok()?;
@@ -194,6 +224,7 @@ fn apply_update_blocking(
     urls: Vec<String>,
     is_portable: bool,
     version: String,
+    expected_sha256: Option<String>,
 ) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
@@ -237,9 +268,36 @@ fn apply_update_blocking(
         match download_file_via_powershell(&app, url, &download_path, &label) {
             Ok(()) => match verify_downloaded_magic(&download_path, is_portable) {
                 Ok(()) => {
-                    downloaded_ok = true;
-                    active_source = label;
-                    break;
+                    if let Some(ref exp) = expected_sha256.as_deref().map(str::trim).filter(|s| s.len() == 64) {
+                        emit_progress(
+                            &app,
+                            "verifying",
+                            100,
+                            0,
+                            0,
+                            &label,
+                            "正在校验安装包 SHA-256 完整性…",
+                        );
+                        match compute_file_sha256_powershell(&download_path) {
+                            Ok(actual) if verify_sha256_match(&actual, exp) => {
+                                downloaded_ok = true;
+                                active_source = label;
+                                break;
+                            }
+                            Ok(_) => {
+                                let _ = fs::remove_file(&download_path);
+                                last_err = format!("{label} 安装包 SHA-256 校验失败，已自动拦截");
+                            }
+                            Err(e) => {
+                                let _ = fs::remove_file(&download_path);
+                                last_err = e;
+                            }
+                        }
+                    } else {
+                        downloaded_ok = true;
+                        active_source = label;
+                        break;
+                    }
                 }
                 Err(e) => last_err = e,
             },
@@ -363,11 +421,12 @@ pub async fn download_and_apply_update(
     urls: Vec<String>,
     is_portable: bool,
     version: String,
+    expected_sha256: Option<String>,
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || {
-            apply_update_blocking(app, urls, is_portable, version)
+            apply_update_blocking(app, urls, is_portable, version, expected_sha256)
         })
         .await
         .map_err(|e| format!("更新任务异常: {e}"))?
@@ -375,14 +434,14 @@ pub async fn download_and_apply_update(
 
     #[cfg(not(windows))]
     {
-        let _ = (app, urls, is_portable, version);
+        let _ = (app, urls, is_portable, version, expected_sha256);
         Err("一键静默更新仅支持 Windows".to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::validate_update_url;
+    use super::{validate_update_url, verify_sha256_match};
 
     #[test]
     fn test_validate_update_url_allowlist() {
@@ -397,5 +456,14 @@ mod tests {
         ));
         assert!(!validate_update_url("http://gitee.com/struggle2025/Stellar-Workbench/a.exe"));
         assert!(!validate_update_url("https://evil.example.com/setup.exe"));
+    }
+
+    #[test]
+    fn test_verify_sha256_match() {
+        let a = "2E08971B88FC1B95F69427D618B5E13850E9C09B0C8D5D725E1722DF7CDC6F97";
+        let b = "2e08971b88fc1b95f69427d618b5e13850e9c09b0c8d5d725e1722df7cdc6f97\r\n";
+        assert!(verify_sha256_match(a, b));
+        assert!(!verify_sha256_match(a, "deadbeef"));
+        assert!(!verify_sha256_match(a, "2E08971B88FC1B95F69427D618B5E13850E9C09B0C8D5D725E1722DF7CDC6F98"));
     }
 }

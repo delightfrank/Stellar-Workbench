@@ -18,7 +18,37 @@ export interface UpdateCheckResult {
   source?: 'gitee' | 'github';
   installerUrls?: string[];
   portableUrls?: string[];
+  installerSha256?: string;
+  portableSha256?: string;
   errorMessage?: string;
+}
+
+/**
+ * Extracts SHA-256 checksums for installer (.exe) and portable (.zip) assets
+ * from release notes text. Supports formats like:
+ * - `Stellar Workbench_1.17.0_x64-setup.exe` SHA256: `<64-hex>`
+ * - `<64-hex>  Stellar-Workbench-1.17.0-portable-x64.zip`
+ */
+export function parseReleaseSha256Map(body: string): {
+  installerSha256?: string;
+  portableSha256?: string;
+} {
+  if (!body) return {};
+  let installerSha256: string | undefined;
+  let portableSha256: string | undefined;
+  const lines = body.split(/\r?\n/);
+  for (const line of lines) {
+    const hashMatch = line.match(/\b([a-fA-F0-9]{64})\b/);
+    if (!hashMatch) continue;
+    const hash = hashMatch[1].toLowerCase();
+    const lower = line.toLowerCase();
+    if (!installerSha256 && (lower.includes('setup.exe') || lower.includes('安装包') || lower.includes('installer'))) {
+      installerSha256 = hash;
+    } else if (!portableSha256 && (lower.includes('portable') || lower.includes('.zip') || lower.includes('便携版'))) {
+      portableSha256 = hash;
+    }
+  }
+  return { installerSha256, portableSha256 };
 }
 
 export interface ReleaseAssetItem {
@@ -151,6 +181,11 @@ export async function checkLatestRelease(currentVersion: string): Promise<Update
     }
   }
 
+  const primaryHashes = parseReleaseSha256Map(primary.body || '');
+  const fallbackHashes = parseReleaseSha256Map(
+    (primarySource === 'gitee' ? githubData?.body : giteeData?.body) || '',
+  );
+
   return {
     status: cmp < 0 ? 'update-available' : 'up-to-date',
     currentVersion,
@@ -162,5 +197,7 @@ export async function checkLatestRelease(currentVersion: string): Promise<Update
     source: primarySource,
     installerUrls,
     portableUrls,
+    installerSha256: primaryHashes.installerSha256 || fallbackHashes.installerSha256,
+    portableSha256: primaryHashes.portableSha256 || fallbackHashes.portableSha256,
   };
 }
