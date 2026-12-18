@@ -27,33 +27,6 @@ function toggleTarget(path: string): void {
   selectedTargets.value = next;
 }
 
-const launchingWfId = ref<string | null>(null);
-const activeNodeStep = ref(-1);
-
-function constellationPoints(count: number): Array<{ x: number; y: number }> {
-  const n = Math.min(6, Math.max(1, count));
-  const xs = [20, 60, 102, 144, 186, 222];
-  const ys = [46, 22, 50, 18, 44, 24];
-  return Array.from({ length: n }, (_, i) => ({ x: xs[i], y: ys[i] }));
-}
-
-function triggerConstellation(wf: WorkflowScene): void {
-  launchingWfId.value = wf.id;
-  activeNodeStep.value = 0;
-  const total = Math.min(6, Math.max(1, wf.targets.length));
-  for (let i = 1; i < total; i += 1) {
-    setTimeout(() => {
-      if (launchingWfId.value === wf.id) activeNodeStep.value = i;
-    }, i * 110);
-  }
-  setTimeout(() => {
-    launchingWfId.value = null;
-    activeNodeStep.value = -1;
-    emit('runWorkflow', wf);
-    emit('close');
-  }, total * 110 + 120);
-}
-
 function submitNew(): void {
   const name = draftName.value.trim();
   if (!name || selectedTargets.value.size === 0) return;
@@ -100,30 +73,12 @@ function submitNew(): void {
       <div v-if="workflows.length === 0" class="wf-empty">
         暂无工作流场景，点击右上角「+ 新建」将常用软件组合打包一键启动
       </div>
-      <div v-for="wf in workflows" :key="wf.id" class="wf-item-col">
-        <div class="wf-item">
-          <button type="button" class="wf-run" @click="triggerConstellation(wf)">
-            <span>{{ wf.icon }} {{ wf.name }}</span>
-            <span class="wf-count">✦ {{ wf.targets.length }} 星</span>
-          </button>
-          <button type="button" class="wf-del" @click="emit('deleteWorkflow', wf.id)">✕</button>
-        </div>
-        <svg class="wf-constellation-svg" viewBox="0 0 240 62" preserveAspectRatio="none">
-          <polyline
-            :points="constellationPoints(wf.targets.length).map((p) => `${p.x},${p.y}`).join(' ')"
-            fill="none"
-            stroke="rgba(138, 180, 255, 0.36)"
-            stroke-width="1.2"
-          />
-          <circle
-            v-for="(pt, idx) in constellationPoints(wf.targets.length)"
-            :key="idx"
-            :cx="pt.x"
-            :cy="pt.y"
-            :r="launchingWfId === wf.id && activeNodeStep >= idx ? 4.2 : 2.8"
-            :fill="launchingWfId === wf.id && activeNodeStep >= idx ? '#e8c98a' : '#8ab4ff'"
-          />
-        </svg>
+      <div v-for="wf in workflows" :key="wf.id" class="wf-item">
+        <button type="button" class="wf-run" @click="emit('runWorkflow', wf); emit('close')">
+          <span>{{ wf.icon }} {{ wf.name }}</span>
+          <span class="wf-count">{{ wf.targets.length }} 项</span>
+        </button>
+        <button type="button" class="wf-del" @click="emit('deleteWorkflow', wf.id)">✕</button>
       </div>
     </div>
   </div>

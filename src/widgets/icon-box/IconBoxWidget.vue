@@ -318,23 +318,6 @@ const contextItem = ref<{
 } | null>(null);
 
 const viewMode = computed(() => props.widget.viewMode ?? 'grid');
-const orbitHoveredName = ref<string>('');
-
-const orbitNodes = computed(() => {
-  const list = displayItems.value.slice(0, 12);
-  const innerCount = Math.min(6, list.length);
-  const outerCount = Math.max(0, list.length - 6);
-  return list.map((item, idx) => {
-    const isOuter = idx >= 6;
-    const ringIdx = isOuter ? idx - 6 : idx;
-    const ringTotal = isOuter ? outerCount : innerCount;
-    const radius = isOuter ? 42 : 28;
-    const angle = (ringIdx / Math.max(1, ringTotal)) * Math.PI * 2 - Math.PI / 2;
-    const x = 50 + Math.cos(angle) * radius;
-    const y = 50 + Math.sin(angle) * radius;
-    return { item, x, y };
-  });
-});
 
 const folderOrbitNodes = computed(() => {
   const entries = filteredStackEntries.value.slice(0, 8);
@@ -755,10 +738,10 @@ function onBoxMouseMove(e: MouseEvent): void {
         <button
           class="icon-btn"
           type="button"
-          :title="viewMode === 'grid' ? '切换列表视图' : viewMode === 'list' ? (isStellarMode ? '切换星轨环绕视图' : '切换网格视图') : '切换网格视图'"
+          :title="viewMode === 'grid' ? '切换列表视图' : '切换网格视图'"
           @click.stop="emit('toggleViewMode', widget.id)"
         >
-          {{ viewMode === 'grid' ? '☰' : viewMode === 'list' ? (isStellarMode ? '✦' : '⊞') : '⊞' }}
+          {{ viewMode === 'grid' ? '☰' : '⊞' }}
         </button>
         <button
           class="icon-btn"
@@ -786,41 +769,6 @@ function onBoxMouseMove(e: MouseEvent): void {
     </div>
 
     <div v-else-if="bodyVisible" class="box-body" :class="viewMode">
-      <div v-if="viewMode === 'orbit'" class="orbit-stage">
-        <svg class="orbit-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <circle cx="50" cy="50" r="28" fill="none" stroke="rgba(138, 180, 255, 0.24)" stroke-width="0.45" stroke-dasharray="1.8 2" />
-          <circle v-if="displayItems.length > 6" cx="50" cy="50" r="42" fill="none" stroke="rgba(232, 201, 138, 0.2)" stroke-width="0.4" stroke-dasharray="1.5 2.4" />
-        </svg>
-        <div class="orbit-core">
-          <span class="orbit-core-title">{{ orbitHoveredName || widget.title }}</span>
-        </div>
-        <button
-          v-for="node in orbitNodes"
-          :key="node.item.path"
-          type="button"
-          class="orbit-sat"
-          :class="{ 'is-launching': launchingPath === node.item.path }"
-          :style="{ left: `${node.x}%`, top: `${node.y}%` }"
-          :title="`${node.item.alias || node.item.name}\n${node.item.path}`"
-          @mouseenter="orbitHoveredName = node.item.alias || node.item.name"
-          @mouseleave="orbitHoveredName = ''"
-          @click.stop="onItemClick($event, node.item)"
-          @dblclick.stop="triggerItemLaunch(node.item.path, false)"
-          @contextmenu.prevent.stop="openContextMenu($event, node.item)"
-        >
-          <img v-if="node.item.iconDataUrl" class="orbit-sat-img" :src="node.item.iconDataUrl" :alt="node.item.name" />
-          <span v-else class="orbit-sat-glyph">{{ glyphFor(node.item) }}</span>
-        </button>
-        <button
-          v-if="displayItems.length > 12"
-          type="button"
-          class="orbit-more-pill"
-          @click.stop="emit('toggleViewMode', widget.id)"
-        >
-          +{{ displayItems.length - 12 }} 星团
-        </button>
-      </div>
-      <template v-else>
       <div v-if="displayItems.length === 0" class="empty-hint">
         {{ widget.mappedFolderPath ? (loadingMapped ? '正在读取目录…' : '该文件夹为空') : widget.isInbox ? '拖入此处移回星尘收件箱' : '拖拽图标到此处进行收纳' }}
       </div>
@@ -872,7 +820,6 @@ function onBoxMouseMove(e: MouseEvent): void {
           title="高频一等星"
         />
       </button>
-      </template>
     </div>
 
     <Teleport to="body">
